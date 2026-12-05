@@ -1,0 +1,267 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Botfarm\Server\Scheduler;
+
+use Botfarm\Common\Clock;
+use Botfarm\Common\Protocol\Bundle;
+use Botfarm\Common\Protocol\BundleFile;
+use Botfarm\Common\Protocol\ClientSettings;
+use Botfarm\Common\Protocol\LeasedJob;
+use Botfarm\Common\Protocol\LeaseRequest;
+use Botfarm\Common\Protocol\LeaseResponse;
+use Botfarm\Common\Protocol\ProtocolException;
+use Botfarm\Server\Clients\Heartbeats;
+use Botfarm\Server\Store\Codes;
+use Botfarm\Server\Store\Jobs;
+use Botfarm\Server\Store\JobState;
+use Botfarm\Server\Store\Projects;
+use Botfarm\Server\Store\Record\Client;
+use Botfarm\Server\Store\Runs;
+use Botfarm\Server\Store\RunStatus;
+use Botfarm\Server\Store\Store;
+use Botfarm\Server\Store\StoreException;
+
+/**
+ * Hands out jobs (§4.5) and takes back the leases of clients that went quiet (§4.4).
+ *
+ * A lease is one transaction (`BEGIN IMMEDIATE`, so no other writer runs in between). Jobs go out
+ * in whole batches: each batch is `batch_size` jobs of one run (so of one code), and goes to the
+ * candidate run that is most behind on fair share at that moment. So one big lease (a prefetch) is
+ * split fairly between runs and still batches cleanly on the agent (Pavel, 2026-12-05).
+ */
+final class Scheduler
+{
+    /** §4.4: a lease lasts 5 min; each heartbeat's `held` pushes it on by as much. */
+    public const int LEASE_S = Heartbeats::LEASE_EXTENSION_S;
+
+    /** D-BF-11: no lease expires in the server's first 2 min, so returning agents can re-send `held`. */
+    public const int START_GRACE_S = 120;
+
+    /** §4.5 step 4: at most this many batches per worker in one lease. */
+    public const int BATCHES_PER_WORKER = 2;
+
+    private readonly Runs $runs;
+    private readonly Jobs $jobs;
+    private readonly Projects $projects;
+    private readonly Codes $codes;
+    private readonly RunLifecycle $lifecycle;
+
+    public function __construct(private readonly Store $store, private readonly Clock $clock)
+    {
+        $this->runs = new Runs($store);
+        $this->jobs = new Jobs($store);
+        $this->projects = new Projects($store);
+        $this->codes = new Codes($store);
+        $this->lifecycle = new RunLifecycle($store);
+    }
+
+    public function lease(Client $client, LeaseRequest $request): LeaseResponse
+    {
+        return $this->store->transaction(function () use ($client, $request): LeaseResponse {
+            $now = $this->clock->now();
+            $settings = self::settings($client);
+            $batches = self::workers($client, $settings) * self::BATCHES_PER_WORKER;
+            $want = $request->want;
+            if ($settings->paused || $want === 0 || $batches === 0) {
+                return new LeaseResponse([], []);
+            }
+            $candidates = $this->candidates($client, $settings);
+
+            /** @var array<string, list<int>> $leased job ids by run, in the order they were handed out */
+            $leased = [];
+            /** @var array<string, Candidate> $used */
+            $used = [];
+            while ($want > 0 && $batches > 0 && $candidates !== []) {
+                $key = self::pick($candidates);
+                $candidate = $candidates[$key];
+                $size = min($candidate->batchSize, $want);
+                $ids = $this->jobs->pendingIds($candidate->run->id, $size);
+                $changed = $this->jobs->lease($ids, $client->id, $now->modify('+' . self::LEASE_S . ' seconds'), $now);
+                if ($changed !== count($ids)) {
+                    // Can't happen inside BEGIN IMMEDIATE; if it ever does, roll the whole lease back
+                    throw new StoreException("Lease of run {$candidate->run->id}: chose " . count($ids) . " pending jobs, {$changed} changed");
+                }
+                if ($ids !== []) {
+                    $leased[$candidate->run->id] = [...$leased[$candidate->run->id] ?? [], ...$ids];
+                    $used[$candidate->run->id] = $candidate;
+                    $candidate->leased += count($ids);
+                    $want -= count($ids);
+                    $batches--;
+                }
+                if (count($ids) < $size) {
+                    unset($candidates[$key]); // its pending jobs ran out
+                }
+            }
+
+            return $this->reply($leased, $used, $now);
+        });
+    }
+
+    /**
+     * Returns leases that ran out to the queue, `attempt` unchanged (§4.4): their client went
+     * quiet. Nothing expires in the server's first {@see START_GRACE_S}. A job of a run being
+     * stopped is cancelled instead. Called by the ticker (B5).
+     *
+     * @return list<int> the jobs whose lease expired
+     */
+    public function expireLeases(\DateTimeImmutable $serverStartedAt): array
+    {
+        return $this->store->transaction(function () use ($serverStartedAt): array {
+            $now = $this->clock->now();
+            if ($now->getTimestamp() < $serverStartedAt->getTimestamp() + self::START_GRACE_S) {
+                return [];
+            }
+            $ids = $this->jobs->expiredLeaseIds($now);
+            $runs = [];
+            foreach ($this->jobs->byIds($ids) as $job) {
+                $runs[$job->runId] ??= $this->runs->get($job->runId)?->status;
+                $this->lifecycle->requeue($job, $runs[$job->runId], countAttempt: true, at: $now);
+            }
+            foreach (array_keys($runs) as $runId) {
+                $this->lifecycle->refresh($runId, $now);
+            }
+
+            return $ids;
+        });
+    }
+
+    /**
+     * §4.5 step 1: `queued` and `running` runs (a queued run has had no job leased yet, and this is
+     * how it starts), of a project the client may play, naming the client or any, whose
+     * requirements it meets, and whose code is bundled.
+     *
+     * @return array<string, Candidate> by run id
+     */
+    private function candidates(Client $client, ClientSettings $settings): array
+    {
+        $candidates = [];
+        foreach ($this->runs->all([RunStatus::Queued, RunStatus::Running]) as $run) {
+            $project = $this->projects->get($run->projectId);
+            $code = $this->codes->get($run->codeId);
+            if ($project === null || $code === null) {
+                // Foreign keys prevent it
+                // @codeCoverageIgnoreStart
+                throw new StoreException("Run {$run->id} points at a missing project or code");
+                // @codeCoverageIgnoreEnd
+            }
+            if (!in_array('*', $settings->projects, true) && !in_array($project->name, $settings->projects, true)) {
+                continue;
+            }
+            if ($run->clients !== null && !in_array($client->name, $run->clients, true)) {
+                continue;
+            }
+            $rules = ProjectRules::of($project);
+            if ($rules->requires->unmetBy($client->info) !== null) {
+                continue;
+            }
+            $vendor = $code->vendorKey === null ? null : $this->codes->vendor($code->vendorKey);
+            if ($code->srcSha256 === null || $code->srcBytes === null || $vendor === null) {
+                continue; // not bundled yet (C2): the agent couldn't play it
+            }
+            $bundle = new Bundle(
+                new BundleFile(self::srcUrl($project->name, $code->code), $code->srcSha256, $code->srcBytes),
+                new BundleFile(self::vendorUrl($vendor->key), $vendor->sha256, $vendor->bytes),
+            );
+            $candidates[$run->id] = new Candidate($run, $project->name, $code->code, $rules, $settings->batchSizeOverride ?? $rules->batchSize, $bundle);
+        }
+        foreach ($this->jobs->leasedCounts(array_keys($candidates)) as $runId => $count) {
+            $candidates[$runId]->leased = $count;
+        }
+
+        return $candidates;
+    }
+
+    /**
+     * §4.5 step 2: higher priority first; then the fewest jobs leased right now per unit of weight
+     * (fair share); then the older run.
+     *
+     * @param non-empty-array<string, Candidate> $candidates
+     */
+    private static function pick(array $candidates): string
+    {
+        $best = null;
+        foreach ($candidates as $key => $c) {
+            if ($best === null || self::before($c, $candidates[$best])) {
+                $best = $key;
+            }
+        }
+
+        return $best;
+    }
+
+    private static function before(Candidate $a, Candidate $b): bool
+    {
+        if ($a->run->priority !== $b->run->priority) {
+            return $a->run->priority > $b->run->priority;
+        }
+        if ($a->share() !== $b->share()) {
+            return $a->share() < $b->share();
+        }
+
+        return [$a->run->createdAt, $a->run->id] < [$b->run->createdAt, $b->run->id];
+    }
+
+    /**
+     * Starts the runs leased from for the first time, and builds the reply.
+     *
+     * @param array<string, list<int>> $leased
+     * @param array<string, Candidate> $used
+     */
+    private function reply(array $leased, array $used, \DateTimeImmutable $now): LeaseResponse
+    {
+        $jobs = [];
+        $bundles = [];
+        foreach ($leased as $runId => $ids) {
+            $candidate = $used[$runId];
+            if ($candidate->run->status === RunStatus::Queued) {
+                $this->runs->setStatus($runId, RunStatus::Running);
+            }
+            $this->runs->markStarted($runId, $now);
+            $bundles["{$candidate->project}/{$candidate->code}"] = $candidate->bundle;
+            foreach ($this->jobs->byIds($ids) as $job) {
+                if ($job->state !== JobState::Leased) {
+                    throw new StoreException("Job {$job->id} is {$job->state->value} right after its lease"); // @codeCoverageIgnore
+                }
+                $jobs[] = new LeasedJob(
+                    $job->id, $runId, $candidate->project, $candidate->code, $job->name, $job->data, $job->seed,
+                    $candidate->run->env, $candidate->batchSize, $candidate->rules->jobTimeoutS,
+                );
+            }
+        }
+
+        return new LeaseResponse($jobs, $bundles);
+    }
+
+    /** Relative to the server; the agent prefixes its server URL. Served by C2. */
+    public static function srcUrl(string $project, string $code): string
+    {
+        return "/api/agent/bundle/{$project}/{$code}/src.tar.gz";
+    }
+
+    public static function vendorUrl(string $key): string
+    {
+        return "/api/agent/bundle/vendor/{$key}.tar.gz";
+    }
+
+    private static function settings(Client $client): ClientSettings
+    {
+        try {
+            return ClientSettings::fromArray($client->settings, "clients.settings of {$client->name}");
+        } catch (ProtocolException $e) {
+            throw new StoreException($e->getMessage(), 0, $e); // the server's own data: a 500
+        }
+    }
+
+    /** `max_workers`, or the agent's automatic target (2 × threads, §7.4) when it is null. */
+    private static function workers(Client $client, ClientSettings $settings): int
+    {
+        if ($settings->maxWorkers !== null) {
+            return $settings->maxWorkers;
+        }
+        $threads = $client->info['threads'] ?? null;
+
+        return 2 * (is_int($threads) && $threads > 0 ? $threads : 1);
+    }
+}

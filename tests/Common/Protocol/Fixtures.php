@@ -111,7 +111,7 @@ final class Fixtures
             'bundles' => [
                 'nemesis/a1b2c3d4e5' => [
                     'src' => $file('/api/agent/bundle/nemesis/a1b2c3d4e5/src.tar.gz'),
-                    'vendor' => $file('/api/agent/bundle/nemesis/a1b2c3d4e5/vendor/abc.tar.gz'),
+                    'vendor' => $file('/api/agent/bundle/vendor/abc.tar.gz'),
                 ],
             ],
         ];

@@ -1,0 +1,322 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Botfarm\Tests\Server\Scheduler;
+
+use Botfarm\Common\Protocol\LeaseRequest;
+use Botfarm\Common\Protocol\ProjectCode;
+use Botfarm\Common\Time;
+use Botfarm\Server\Scheduler\Scheduler;
+use Botfarm\Server\Store\Clients;
+use Botfarm\Server\Store\JobState;
+use Botfarm\Server\Store\RunStatus;
+use Botfarm\Server\Store\StoreException;
+
+/** `Scheduler::lease` (§4.5) and lease expiry (§4.4, D-BF-11). */
+final class SchedulerTest extends SchedulerTestCase
+{
+    public function testALeaseHandsOutTheLowestPendingJobsAndStartsTheRun(): void
+    {
+        $run = $this->makeRun('nemesis', 30, ['env' => ['BOT_CANT_LOSE' => '0.5']]);
+        $laptop = $this->agent('attic-laptop');
+        self::assertSame(RunStatus::Queued, $this->runStatus($run));
+
+        $reply = $this->lease($laptop, 15);
+
+        self::assertCount(15, $reply->jobs);
+        $first = $reply->jobs[0];
+        self::assertSame(
+            [1, $run, 'nemesis', '0123456789', '2p, seed 1', [2, 1], 1, ['BOT_CANT_LOSE' => '0.5'], 10, 1800],
+            [$first->job, $first->run, $first->project, $first->code, $first->name, $first->data, $first->seed, $first->env, $first->batchSize, $first->jobTimeoutS],
+        );
+        self::assertSame(range(1, 15), array_map(static fn($j): int => $j->job, $reply->jobs));
+        self::assertSame(['nemesis/0123456789'], array_keys($reply->bundles));
+        $bundle = $reply->bundles['nemesis/0123456789']->toArray();
+        self::assertSame(['url' => '/api/agent/bundle/nemesis/0123456789/src.tar.gz', 'sha256' => str_repeat('c', 64), 'bytes' => 1234], $bundle['src']);
+        self::assertSame(['url' => '/api/agent/bundle/vendor/vk1.tar.gz', 'sha256' => str_repeat('d', 64), 'bytes' => 5000], $bundle['vendor']);
+
+        $job = $this->job(1);
+        self::assertSame([JobState::Leased, $laptop->id, 1], [$job->state, $job->clientId, $job->attempt]);
+        self::assertSame('2026-12-05T12:05:00Z', Time::format($job->leaseUntil ?? throw new \LogicException()));
+        self::assertSame('2026-12-05T12:00:00Z', Time::format($job->startedAt ?? throw new \LogicException()));
+        self::assertSame(RunStatus::Running, $this->runStatus($run));
+        self::assertSame('2026-12-05T12:00:00Z', Time::format($this->runs->get($run)->startedAt ?? throw new \LogicException()));
+        self::assertSame(JobState::Pending, $this->job(16)->state);
+    }
+
+    public function testTwoClientsShareOneRunWithoutOverlap(): void
+    {
+        $this->makeRun('nemesis', 50);
+        $laptop = $this->agent('attic-laptop');
+        $abroad = $this->agent('abroad');
+
+        $a = $this->leaseIds($laptop, 20);
+        $this->clock->advance(10);
+        $b = $this->leaseIds($abroad, 20);
+        $c = $this->leaseIds($laptop, 20);
+
+        self::assertSame(range(1, 20), $a);
+        self::assertSame(range(21, 40), $b);
+        self::assertSame(range(41, 50), $c, 'only what is left');
+        self::assertSame([], $this->leaseIds($abroad, 20));
+        self::assertSame($abroad->id, $this->job(21)->clientId);
+        self::assertSame($laptop->id, $this->job(50)->clientId);
+    }
+
+    public function testClientsTakeOnlyTheProjectsTheyAreAllowed(): void
+    {
+        $nemesis = $this->makeRun('nemesis', 20);
+        $robinson = $this->makeRun('robinson', 20);
+        $onlyRobinson = $this->agent('robinson-box', ['projects' => ['robinson']]);
+        $onlyNemesis = $this->agent('nemesis-box', ['projects' => ['nemesis']]);
+        $nothing = $this->agent('idle-box', ['projects' => []]);
+
+        $r = $this->lease($onlyRobinson, 40);
+        $n = $this->lease($onlyNemesis, 40);
+
+        self::assertSame([$robinson], array_values(array_unique(array_map(static fn($j): string => $j->run, $r->jobs))));
+        self::assertSame([$nemesis], array_values(array_unique(array_map(static fn($j): string => $j->run, $n->jobs))));
+        self::assertSame(['robinson/0123456789'], array_keys($r->bundles));
+        self::assertSame([], $this->leaseIds($nothing, 10));
+    }
+
+    public function testARunNamingItsClientsGoesOnlyToThem(): void
+    {
+        $this->makeRun('nemesis', 20, ['clients' => ['abroad']]);
+        $laptop = $this->agent('attic-laptop');
+        $abroad = $this->agent('abroad');
+
+        self::assertSame([], $this->leaseIds($laptop, 10));
+        self::assertSame(range(1, 10), $this->leaseIds($abroad, 10));
+    }
+
+    public function testHigherPriorityGoesFirst(): void
+    {
+        $low = $this->makeRun('nemesis', 20);
+        $high = $this->makeRun('robinson', 20, ['priority' => 5]);
+        $laptop = $this->agent('attic-laptop');
+
+        $reply = $this->lease($laptop, 30);
+
+        $runs = array_map(static fn($j): string => $j->run, $reply->jobs);
+        self::assertSame(array_merge(array_fill(0, 20, $high), array_fill(0, 10, $low)), $runs, 'the low run only gets what the high one cannot use');
+    }
+
+    public function testOneLeaseIsSplitByFairShareInWholeBatches(): void
+    {
+        $nemesis = $this->makeRun('nemesis', 100);
+        $robinson = $this->makeRun('robinson', 100);
+        $laptop = $this->agent('attic-laptop');
+
+        $reply = $this->lease($laptop, 40);
+
+        // Batches of 10 went to whichever run was behind: two each, the lowest ids of each run.
+        // The reply lists them by run, which is how the agent batches them anyway
+        self::assertSame([...range(1, 20), ...range(101, 120)], array_map(static fn($j): int => $j->job, $reply->jobs));
+        self::assertSame([$nemesis => 20, $robinson => 20], array_count_values(array_map(static fn($j): string => $j->run, $reply->jobs)));
+    }
+
+    public function testFairShareCountsWhatOtherClientsHoldAndTheRunsWeight(): void
+    {
+        $nemesis = $this->makeRun('nemesis', 200, ['weight' => 2.0]);
+        $robinson = $this->makeRun('robinson', 200);
+        $laptop = $this->agent('attic-laptop');
+        $abroad = $this->agent('abroad', ['projects' => ['robinson']]);
+        $this->lease($abroad, 30); // robinson: 30 leased
+
+        $counts = array_count_values(array_map(static fn($j): string => $j->run, $this->lease($laptop, 90)->jobs));
+
+        // Batch by batch to the lowest leased-per-weight: nemesis (weight 2) takes 6 batches to
+        // reach 60 / 2 = 30, robinson's 30; the tie goes to the older run (nemesis, 70 / 2 = 35);
+        // then robinson (30 → 40), then nemesis again (35 < 40)
+        self::assertSame([$nemesis => 80, $robinson => 10], $counts);
+    }
+
+    public function testAWeightOfZeroGoesLast(): void
+    {
+        $zero = $this->makeRun('nemesis', 20, ['weight' => 0.0]);
+        $normal = $this->makeRun('robinson', 20);
+        $laptop = $this->agent('attic-laptop');
+
+        $runs = array_map(static fn($j): string => $j->run, $this->lease($laptop, 30)->jobs);
+
+        self::assertSame(array_merge(array_fill(0, 20, $normal), array_fill(0, 10, $zero)), $runs);
+    }
+
+    public function testOlderRunWinsATie(): void
+    {
+        $older = $this->makeRun('nemesis', 20);
+        $this->clock->advance(60);
+        $this->makeRun('robinson', 20);
+
+        self::assertSame($older, $this->lease($this->agent('attic-laptop'), 10)->jobs[0]->run);
+    }
+
+    public function testAClientThatDoesNotMeetTheRequirementsGetsNothing(): void
+    {
+        $this->makeRun('nemesis', 20);
+
+        self::assertSame([], $this->leaseIds($this->agent('old-php', [], ['php_version' => '8.3.9']), 10));
+        self::assertSame([], $this->leaseIds($this->agent('no-mbstring', [], ['php_extensions' => ['mysqli']]), 10));
+        self::assertSame([], $this->leaseIds($this->agent('no-mysql', [], ['mysql_version' => null]), 10));
+        self::assertSame([], $this->leaseIds($this->agent('mysql-8.0', [], ['mysql_version' => '8.0.40']), 10));
+        self::assertCount(10, $this->leaseIds($this->agent('fine', [], ['php_version' => '8.5.0', 'php_extensions' => ['MySQLi', 'mbstring', 'pcntl']]), 10));
+    }
+
+    public function testACodeWithoutBundlesIsNotLeased(): void
+    {
+        $this->bundledProject('nemesis', [], bundled: false);
+        $this->makeRun('nemesis', 20);
+
+        self::assertSame([], $this->leaseIds($this->agent('attic-laptop'), 10));
+    }
+
+    public function testPausedDoneAndStoppedRunsAreNotLeased(): void
+    {
+        $paused = $this->makeRun('nemesis', 10);
+        $this->runs->setStatus($paused, RunStatus::Paused);
+        $done = $this->makeRun('robinson', 10);
+        $this->runs->setStatus($done, RunStatus::Done);
+        $stopped = $this->makeRun('bomb', 10);
+        $this->runs->setStatus($stopped, RunStatus::Stopped);
+
+        self::assertSame([], $this->leaseIds($this->agent('attic-laptop'), 30));
+    }
+
+    public function testNothingForAPausedClientAZeroWantOrZeroWorkers(): void
+    {
+        $this->makeRun('nemesis', 20);
+
+        self::assertSame([], $this->leaseIds($this->agent('paused', ['paused' => true]), 10));
+        self::assertSame([], $this->leaseIds($this->agent('wants-none'), 0));
+        self::assertSame([], $this->leaseIds($this->agent('no-workers', ['max_workers' => 0]), 10));
+        self::assertSame(JobState::Pending, $this->job(1)->state);
+    }
+
+    public function testWantIsCappedAtTwoBatchesPerWorker(): void
+    {
+        $this->makeRun('nemesis', 500);
+
+        // max_workers 3 × batch 10 × 2
+        self::assertCount(60, $this->leaseIds($this->agent('three', ['max_workers' => 3]), 500));
+        // max_workers null: 2 × threads (16 in the fixture) = 32 workers × 10 × 2 = 640, more than is left
+        self::assertCount(440, $this->leaseIds($this->agent('auto'), 1000));
+    }
+
+    public function testAutoWorkersWithoutThreadsInfoIsTwo(): void
+    {
+        $this->makeRun('nemesis', 100);
+
+        self::assertCount(40, $this->leaseIds($this->agent('unknown', [], ['threads' => null]), 100));
+    }
+
+    public function testBatchSizeOverrideReplacesTheManifests(): void
+    {
+        $this->makeRun('nemesis', 100);
+        $this->makeRun('robinson', 100);
+        $client = $this->agent('small', ['max_workers' => 1, 'batch_size_override' => 3]);
+
+        $reply = $this->lease($client, 100);
+
+        // 1 worker × 2 batches of 3, one per run (fair share)
+        self::assertSame([1, 2, 3, 101, 102, 103], array_map(static fn($j): int => $j->job, $reply->jobs));
+        self::assertSame([3], array_values(array_unique(array_map(static fn($j): int => $j->batchSize, $reply->jobs))));
+    }
+
+    public function testAPartialLastBatchStillCounts(): void
+    {
+        $this->makeRun('nemesis', 100);
+
+        self::assertSame(range(1, 15), $this->leaseIds($this->agent('one', ['max_workers' => 1]), 15));
+    }
+
+    public function testProjectsReadyIsAccepted(): void
+    {
+        $this->makeRun('nemesis', 10);
+        $reply = $this->scheduler->lease($this->agent('attic-laptop'), new LeaseRequest(10, [new ProjectCode('nemesis', '0123456789')]));
+
+        self::assertCount(10, $reply->jobs);
+        self::assertArrayHasKey('nemesis/0123456789', $reply->bundles, 'bundles always come along');
+    }
+
+    public function testBadClientSettingsAreTheServersFault(): void
+    {
+        $this->makeRun('nemesis', 10);
+        $client = $this->agent('broken');
+        (new Clients($this->store))->setSettings($client->id, ['paused' => 'no']);
+
+        $this->expectException(StoreException::class);
+        $this->expectExceptionMessage('clients.settings of broken');
+        $this->lease($this->getClient($client->id), 10);
+    }
+
+    public function testALeaseThatChangesFewerRowsThanChosenRollsBack(): void
+    {
+        $this->makeRun('nemesis', 20);
+        // Stands in for another writer: job 5's update silently does nothing
+        $this->store->script('CREATE TRIGGER skip_5 BEFORE UPDATE ON jobs WHEN OLD.id = 5 BEGIN SELECT RAISE(IGNORE); END');
+
+        try {
+            $this->lease($this->agent('attic-laptop'), 20);
+            self::fail('expected a StoreException');
+        } catch (StoreException $e) {
+            self::assertStringContainsString('chose 10 pending jobs, 9 changed', $e->getMessage());
+        }
+        self::assertSame(['pending' => 20, 'leased' => 0, 'done' => 0, 'error' => 0, 'cancelled' => 0], $this->jobs->countsByState('nemesis/20261205-120000'));
+    }
+
+    public function testExpiredLeasesGoBackToPendingWithTheirAttempt(): void
+    {
+        $run = $this->makeRun('nemesis', 20);
+        $laptop = $this->agent('attic-laptop');
+        $this->leaseIds($laptop, 20);
+        $serverStart = Time::parse('2026-12-05T11:00:00Z');
+
+        $this->clock->advance(Scheduler::LEASE_S);
+        self::assertSame([], $this->scheduler->expireLeases($serverStart), 'not before lease_until has passed');
+        $this->jobs->extendLeases($laptop->id, [1, 2], $this->clock->now()->modify('+5 minutes'));
+
+        $this->clock->advance(1);
+        $expired = $this->scheduler->expireLeases($serverStart);
+
+        self::assertSame(range(3, 20), $expired);
+        $job = $this->job(3);
+        self::assertSame([JobState::Pending, 1, null, $laptop->id], [$job->state, $job->attempt, $job->leaseUntil, $job->clientId]);
+        self::assertSame(JobState::Leased, $this->job(1)->state, 'held jobs were extended');
+        self::assertSame(RunStatus::Running, $this->runStatus($run));
+
+        $abroad = $this->agent('abroad');
+        self::assertSame(range(3, 12), $this->leaseIds($abroad, 10));
+        self::assertSame(2, $this->job(3)->attempt);
+    }
+
+    public function testNoLeaseExpiresInTheServersFirstTwoMinutes(): void
+    {
+        $this->makeRun('nemesis', 5);
+        $this->leaseIds($this->agent('attic-laptop'), 5);
+        $this->clock->advance(3600); // the Mac slept for an hour
+        $start = $this->clock->now();
+
+        $this->clock->advance(Scheduler::START_GRACE_S - 1);
+        self::assertSame([], $this->scheduler->expireLeases($start));
+        self::assertSame(JobState::Leased, $this->job(1)->state);
+
+        $this->clock->advance(1);
+        self::assertSame(range(1, 5), $this->scheduler->expireLeases($start));
+    }
+
+    public function testAnExpiredLeaseOfAStoppingRunIsCancelledAndTheRunStops(): void
+    {
+        $run = $this->makeRun('nemesis', 10);
+        $this->leaseIds($this->agent('attic-laptop'), 5);
+        $this->lifecycle->stop($run, $this->clock->now());
+        self::assertSame(RunStatus::Stopping, $this->runStatus($run));
+
+        $this->clock->advance(Scheduler::LEASE_S + 1);
+        $this->scheduler->expireLeases(Time::parse('2026-12-05T00:00:00Z'));
+
+        self::assertSame(JobState::Cancelled, $this->job(1)->state);
+        self::assertSame(RunStatus::Stopped, $this->runStatus($run));
+    }
+}

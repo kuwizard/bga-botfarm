@@ -76,7 +76,7 @@ idempotency key.
 | `POST /api/agent/lease` | `{want, projects_ready}` | `{jobs: [{job, run, project, code, name, data, seed, env, batch_size, job_timeout_s}], bundles: {"<project>/<code>": {src: {url, sha256, bytes}, vendor: {url, sha256, bytes}}}}` |
 | `POST /api/agent/results` | `{results: [{job, attempt, status: "pass\|fail\|error\|cancelled", entry?, failure?, error?: {kind: "crash\|timeout\|memory\|setup", text}, peak_mb?, rss_mb?, duration_ms?, finished_at}]}` (batched, up to 200) | `{accepted: [job…], duplicate: [job…], rejected: [{job, reason}]}` |
 | `POST /api/agent/ack` | `{command_ids: [...], outcome: {id: "done\|failed: …"}}` | `{}` |
-| `GET /api/agent/bundle/{project}/{code}/src.tar.gz`, `…/vendor/{key}.tar.gz` | | the file; `ETag` = sha256 |
+| `GET /api/agent/bundle/{project}/{code}/src.tar.gz`, `GET /api/agent/bundle/vendor/{key}.tar.gz` (the lease reply's `url`s, relative to the server) | | the file; `ETag` = sha256 |
 | `GET /api/agent/release/{version}.tar.gz` | | the agent release |
 | `GET /install.sh`, `/install-windows.ps1` (no bearer; enroll token in the query) | | installers (§9.2) |
 
@@ -134,9 +134,10 @@ pending ──lease──▶ leased(client, attempt, lease_until)
 - **A late result** for a job that went back to `pending` or to another client is accepted if the
   job isn't `done` yet. The other lease is then cancelled through `cancel_jobs` on its holder's
   next heartbeat.
-- **A second result** for a `done` job is stored as a duplicate. If its `status`, `round` or `end`
-  differs from the first, the cluster `nondeterminism` gets an entry: the same seed on the same
-  code must replay the same game, and a difference is a harness bug worth knowing about.
+- **A second result** for a `done` job is stored as a duplicate. If its `status`, or one of the
+  manifest's `results.tally` keys (`round`, `end` for Nemesis; `round` and `end` when it names
+  none), differs from the first, the cluster `nondeterminism` gets an entry: the same seed on the
+  same code must replay the same game, and a difference is a harness bug worth knowing about.
 - Run status: `queued` (no job leased yet), `running`, `paused` (no new leases; running games
   finish), `stopping` (cancel sent to holders), `done`, `stopped`. The ticker sets `done` when no
   job is `pending` or `leased`.
@@ -144,18 +145,23 @@ pending ──lease──▶ leased(client, attempt, lease_until)
 ### 4.5 Scheduling
 
 On `lease {want}` from client C:
-1. Candidate runs are `running` runs whose project is in C's `projects` (`*` = all registered).
+1. Candidate runs are `queued` and `running` runs (a lease is what starts a queued run) whose
+   code is bundled and whose project is in C's `projects` (`*` = all registered).
    The run's `clients` must include C, or be empty for "any". C must meet the manifest's
    `requires`: PHP version, extensions and MySQL major version, all reported at enroll and on each
    agent start.
 2. Order: higher `priority` first. Within the same priority, the run with the fewest jobs leased
    right now per unit of `weight` (default 1) goes first. This is fair share: two projects split C
    evenly, and a run on a small client doesn't starve the others.
-3. Jobs come from one run per lease call where possible, all from the same code, so they batch.
+3. Jobs go out in whole batches: `batch_size` jobs (the manifest's, or C's `batch_size_override`)
+   of one run, so of one code, so they batch on the agent. Each batch goes to the run first by
+   step 2 at that moment, so one big lease (a prefetch) is split fairly too (Pavel, 2026-12-05).
    Within a run, the lowest job ids go first (seed order), so a stopped run has played a
    contiguous prefix.
 4. `want` is the agent's free capacity plus its prefetch target (§7.6). The server caps it at
-   `max_workers × batch_size × 2`, or at the run's `offline_hours` share (§7.6).
+   `max_workers × batch_size × 2`, that is two batches per worker; `max_workers` null (auto) is
+   `2 × threads` from enroll, as the agent's own target (§7.4). The cap for a run with
+   `offline_hours` (§7.6) comes in E6.
 
 ### 4.6 A structured failure
 
@@ -276,6 +282,15 @@ Details §4.2–§4.3 leave open, as the DTOs implement them:
   `outcome` is `done`. Acking an unknown id, another client's, or one acked before changes nothing.
 - **Event times** are the agent's own (an event may wait in the spool); `last_seen` and the metrics
   minute are the server's receive time (§13.9).
+- **Results** (B4): a result is `rejected` when its job is unknown (`unknown job`), its `attempt`
+  is higher than the job's (never leased), or its `entry.seed` isn't the job's (another game was
+  played, §13.1). It is `duplicate` when the job is `done` already, whatever its status; the same
+  pass or fail re-sent by the client whose result was accepted isn't stored again. Otherwise it is
+  `accepted`; both mean the agent can drop it. An `error` moves the job only when it comes from
+  the job's current lease (that client, that attempt); otherwise it is only logged, once however
+  often it is re-sent. A `cancelled` likewise. A job that would go back to `pending` in a
+  `stopping` run is `cancelled` instead. A job's `finished_at` is the result's (the agent's time);
+  `received_at` is the server's.
 
 ### D-BF-11 · The server may sleep
 

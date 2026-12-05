@@ -12,7 +12,7 @@ use Botfarm\Common\Json;
  * A thin layer over PDO. Repositories hold the SQL; this class only opens the file with the farm's
  * PRAGMAs, binds parameters by type, and runs transactions.
  *
- * @phpstan-type Params array<int|string, scalar|null>
+ * @phpstan-type Params array<int|string, scalar|Blob|null>
  */
 final class Store
 {
@@ -195,6 +195,10 @@ final class Store
         foreach ($params as $key => $value) {
             // Typed binding: SQLite compares an integer column with a text '5' by affinity in a
             // WHERE, but not in every place (LIMIT, expressions), so ints go as ints
+            if ($value instanceof Blob) {
+                $statement->bindValue(is_int($key) ? $key + 1 : $key, $value->bytes, \PDO::PARAM_LOB);
+                continue;
+            }
             $type = match (true) {
                 $value === null => \PDO::PARAM_NULL,
                 is_int($value) => \PDO::PARAM_INT,

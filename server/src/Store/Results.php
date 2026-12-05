@@ -11,7 +11,7 @@ use Botfarm\Server\Store\Record\Duplicate;
 use Botfarm\Server\Store\Record\JobError;
 use Botfarm\Server\Store\Record\Result;
 
-/** What came back for a job: `results`, `duplicates` and `job_errors`. Ingest rules are B4's. */
+/** What came back for a job: `results`, `duplicates` and `job_errors`. Ingest rules are `Scheduler\ResultIngest`'s. */
 final class Results
 {
     public function __construct(private readonly Store $store)
@@ -90,6 +90,15 @@ final class Results
             'INSERT INTO job_errors (job_id, client_id, attempt, kind, text, at) VALUES (?, ?, ?, ?, ?, ?)',
             [$jobId, $clientId, $attempt, $kind->value, $text, Time::format($at)],
         );
+    }
+
+    /** Whether this error was recorded already: an agent re-sending its spool sends it again. */
+    public function hasError(int $jobId, int $clientId, int $attempt, ErrorKind $kind): bool
+    {
+        return $this->store->value(
+            'SELECT 1 FROM job_errors WHERE job_id = ? AND client_id = ? AND attempt = ? AND kind = ?',
+            [$jobId, $clientId, $attempt, $kind->value],
+        ) !== null;
     }
 
     /** @return list<JobError> oldest first */

@@ -8,7 +8,7 @@ use Botfarm\Common\Json;
 use Botfarm\Common\Time;
 use Botfarm\Server\Store\Record\Job;
 
-/** `jobs`: the games of each run. The lifecycle's rules (§4.4) are the scheduler's (B4). */
+/** `jobs`: the games of each run. The lifecycle's rules (§4.4) are in `Botfarm\Server\Scheduler`. */
 final class Jobs
 {
     /** Rows per INSERT when a run is created (D-BF-2). */
@@ -170,6 +170,64 @@ final class Jobs
             'UPDATE jobs SET state = ?, lease_until = NULL, finished_at = ? WHERE id IN (' . Store::placeholders(count($ids)) . ')',
             [$state->value, $finishedAt === null ? null : Time::format($finishedAt), ...$ids],
         );
+    }
+
+    /**
+     * Puts a job back in the queue, its lease cleared. A memory error doesn't count as an attempt
+     * (§4.4), so `$countAttempt` false gives back the one its lease took.
+     */
+    public function requeue(int $id, bool $countAttempt): int
+    {
+        return $this->store->execute(
+            "UPDATE jobs SET state = 'pending', lease_until = NULL, finished_at = NULL,
+                             attempt = CASE WHEN ? THEN attempt ELSE MAX(attempt - 1, 0) END
+             WHERE id = ?",
+            [$countAttempt, $id],
+        );
+    }
+
+    /**
+     * @param list<string> $runIds
+     * @return array<string, int> jobs leased right now per run; runs with none are left out
+     */
+    public function leasedCounts(array $runIds): array
+    {
+        if ($runIds === []) {
+            return [];
+        }
+        $counts = [];
+        $rows = $this->store->all(
+            "SELECT run_id, COUNT(*) AS n FROM jobs WHERE state = 'leased' AND run_id IN (" . Store::placeholders(count($runIds)) . ') GROUP BY run_id',
+            $runIds,
+        );
+        foreach ($rows as $row) {
+            $row = new Row($row, 'jobs');
+            $counts[$row->string('run_id')] = $row->int('n');
+        }
+
+        return $counts;
+    }
+
+    /** @return list<int> the run's jobs in that state, by id */
+    public function idsInState(string $runId, JobState $state): array
+    {
+        /** @var list<int> */
+        return array_column(
+            $this->store->all('SELECT id FROM jobs WHERE run_id = ? AND state = ? ORDER BY id', [$runId, $state->value]),
+            'id',
+        );
+    }
+
+    /** @return array<int, list<int>> the run's leased jobs by the client holding them */
+    public function leasedByClient(string $runId): array
+    {
+        $byClient = [];
+        foreach ($this->store->all("SELECT id, client_id FROM jobs WHERE run_id = ? AND state = 'leased' ORDER BY id", [$runId]) as $row) {
+            $row = new Row($row, 'jobs');
+            $byClient[$row->int('client_id')][] = $row->int('id');
+        }
+
+        return $byClient;
     }
 
     /** @return array<value-of<JobState>, int> every state, zero when none */

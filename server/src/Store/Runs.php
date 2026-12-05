@@ -8,7 +8,7 @@ use Botfarm\Common\Json;
 use Botfarm\Common\Time;
 use Botfarm\Server\Store\Record\Run;
 
-/** `runs`. Its jobs are in {@see Jobs}; status rules are the scheduler's (B4). */
+/** `runs`. Its jobs are in {@see Jobs}; status rules are `Scheduler\RunLifecycle`'s. */
 final class Runs
 {
     public function __construct(private readonly Store $store)
