@@ -10,6 +10,10 @@ use Botfarm\Common\SystemClock;
 use Botfarm\Common\Time;
 use Botfarm\Server\Clients\Enrollment;
 use Botfarm\Server\Http\App;
+use Botfarm\Server\Projects\ProjectError;
+use Botfarm\Server\Projects\ProjectRegistry;
+use Botfarm\Server\Store\Projects;
+use Botfarm\Server\Store\Record\Project;
 use Botfarm\Server\Store\Store;
 
 /**
@@ -20,6 +24,7 @@ use Botfarm\Server\Store\Store;
 final class Farm
 {
     public const int OK = 0;
+    public const int FAILED = 1;
     public const int USAGE = 2;
 
     private const string USAGE_TEXT = <<<'TXT'
@@ -30,6 +35,14 @@ final class Farm
               A one-time token for a new client, and the command that installs and enrolls it.
               --ttl     how long it stays valid: <n>s, <n>m, <n>h or <n>d (default 24h)
               --server  the URL clients reach this server at (default $BOTFARM_SERVER_URL)
+
+          project add <path> [--json]
+              Register the game repo at <path>: reads and validates its botfarm.json.
+          project list [--json]
+          project show <name> [--json]
+          project refresh <name> [--path <new-dir>] [--json]
+              Re-read the manifest from the repo. Runs keep the manifest they started with.
+              --path  the repo has moved: point the project (and its history) at <new-dir>
 
         TXT;
 
@@ -69,6 +82,7 @@ final class Farm
         try {
             return match ($command) {
                 'enroll-token' => $this->enrollToken(self::options($args, ['ttl', 'server'], ['json'])),
+                'project' => $this->project($args),
                 null, 'help', '--help', '-h' => $this->usage($command === null ? $this->err : $this->out, $command === null ? self::USAGE : self::OK),
                 default => throw new UsageError("Unknown command: {$command}"),
             };
@@ -76,7 +90,117 @@ final class Farm
             fwrite($this->err, "farm: {$e->getMessage()}\n\n" . self::USAGE_TEXT);
 
             return self::USAGE;
+        } catch (ProjectError $e) {
+            fwrite($this->err, "farm: {$e->getMessage()}\n");
+
+            return self::FAILED;
         }
+    }
+
+    /** @param list<string> $args after `project` */
+    private function project(array $args): int
+    {
+        $sub = array_shift($args);
+        $registry = new ProjectRegistry(new Projects($this->store), $this->clock);
+        if ($sub === 'list') {
+            $json = isset(self::options($args, [], ['json'])['json']);
+            $projects = $registry->all();
+            if ($json) {
+                fwrite($this->out, Json::encode(array_map(self::projectJson(...), $projects), 'project list') . "\n");
+            } elseif ($projects === []) {
+                fwrite($this->out, "No projects. Register one with `farm project add <path>`.\n");
+            } else {
+                foreach ($projects as $p) {
+                    fwrite($this->out, sprintf("%-20s %-32s %s\n", $p->name, $p->title ?? '', $p->repoPath));
+                }
+            }
+
+            return self::OK;
+        }
+        if (!in_array($sub, ['add', 'show', 'refresh'], true)) {
+            throw new UsageError($sub === null ? 'project needs add, list, show or refresh' : "Unknown project command: {$sub}");
+        }
+        $what = $sub === 'add' ? 'path' : 'name';
+        $argument = array_shift($args);
+        if ($argument === null || str_starts_with($argument, '--')) {
+            throw new UsageError("project {$sub} needs a {$what}");
+        }
+        $options = self::options($args, $sub === 'refresh' ? ['path'] : [], ['json']);
+        $json = isset($options['json']);
+
+        if ($sub === 'show') {
+            return $this->printProject($registry->get($argument), $json, null);
+        }
+        if ($sub === 'refresh') {
+            [$project, $changed] = $registry->refresh($argument, self::string($options, 'path'));
+
+            return $this->printProject($project, $json, $changed);
+        }
+
+        return $this->printProject($registry->add($argument), $json, null);
+    }
+
+    /** @param ?list<string> $changed what a refresh changed, null when it wasn't one */
+    private function printProject(Project $p, bool $json, ?array $changed): int
+    {
+        if ($json) {
+            fwrite($this->out, Json::encode(self::projectJson($p) + ($changed === null ? [] : ['changed' => $changed]), 'project') . "\n");
+
+            return self::OK;
+        }
+        $bot = self::section($p->manifest, 'bot');
+        $requires = self::section($p->manifest, 'requires');
+        $results = self::section($p->manifest, 'results');
+        $needs = array_filter([
+            isset($requires['php']) ? 'php ' . self::text($requires['php']) : null,
+            isset($requires['mysql']) ? 'mysql ' . self::text($requires['mysql']) : null,
+            self::list($requires['extensions'] ?? null) !== '' ? 'extensions ' . self::list($requires['extensions'] ?? null) : null,
+        ]);
+        $lines = [
+            ($changed === null ? '' : ($changed === [] ? 'Unchanged: ' : 'Refreshed (' . implode(', ', $changed) . '): ')) . "{$p->name}" . ($p->title === null ? '' : " · {$p->title}"),
+            ['repo', $p->repoPath],
+            ['added', Time::format($p->addedAt)],
+            ['requires', $needs === [] ? 'nothing' : implode('; ', $needs)],
+            ['list', self::list($bot['list'] ?? null, ' ')],
+            ['worker', self::list($bot['worker'] ?? null, ' ')],
+            ['batch', self::text($bot['batch_size'] ?? null) . ' games, ' . self::text($bot['job_timeout_s'] ?? null) . ' s per game, ~' . self::text($bot['worker_budget_mb'] ?? null) . ' MB per worker'],
+            ['schema', self::text($bot['schema_prefix'] ?? null)],
+            ['export', self::text($results['export_dir'] ?? null, 'off')],
+            ['tally', self::list($results['tally'] ?? null) === '' ? 'round, end (default)' : self::list($results['tally'] ?? null)],
+        ];
+        foreach ($lines as $line) {
+            fwrite($this->out, is_string($line) ? "{$line}\n" : sprintf("  %-9s %s\n", $line[0], $line[1]));
+        }
+
+        return self::OK;
+    }
+
+    /** @return array<string, mixed> */
+    private static function projectJson(Project $p): array
+    {
+        return ['name' => $p->name, 'title' => $p->title, 'repo_path' => $p->repoPath, 'added_at' => Time::format($p->addedAt), 'manifest' => $p->manifest];
+    }
+
+    /**
+     * @param array<string, mixed> $manifest
+     * @return array<string, mixed>
+     */
+    private static function section(array $manifest, string $key): array
+    {
+        $value = $manifest[$key] ?? null;
+
+        /** @var array<string, mixed> */
+        return is_array($value) ? $value : [];
+    }
+
+    private static function text(mixed $value, string $none = ''): string
+    {
+        return is_scalar($value) ? (string) $value : $none;
+    }
+
+    private static function list(mixed $value, string $glue = ', '): string
+    {
+        return is_array($value) ? implode($glue, array_map(static fn(mixed $v): string => self::text($v), $value)) : '';
     }
 
     /** @param array<string, string|true> $options */

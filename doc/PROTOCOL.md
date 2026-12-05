@@ -43,6 +43,16 @@ contract changes both (PLAN.md §0 rule 6).
 `splits` use a tiny expression language: `key.path (==|!=) (null|true|false|number|"string")`
 joined by `&&`. The server evaluates it, and it is not PHP `eval`.
 
+**Validation and defaults (C1).** A manifest is plain JSON (the comments above are this document's).
+Unknown keys are errors at every level, so a typo can't leave a default in place. Required: `name`,
+`bot.list`, `bot.worker`, `bot.schema_prefix`. Everything else may be left out and is stored with its
+default: `title` null, `requires` `{php: null, extensions: [], mysql: null}`, `bundle.exclude` `[]`,
+`bot.batch_size` 10, `bot.job_timeout_s` 1800, `bot.worker_budget_mb` 300, `bot.env` and
+`bot.env_allowed` empty, `results.export_dir` null (no export), `results.tally` `[]` (read as
+`round`, `end`, §4.4), `results.splits` `{}`, `replay` null. `bot.list` and `bot.worker` are argv
+lists, never shell strings. Paths (`bundle.exclude`, `results.export_dir`) are relative, inside the
+repo, with no `..`. `bot.schema_prefix` is `[A-Za-z0-9_]{1,40}`, env keys `[A-Z_][A-Z0-9_]*`.
+
 ### 4.2 The kit's files
 
 **`BOTFARM_JOBS`** (written by the agent), one line per game:

@@ -10,6 +10,7 @@ use Botfarm\Server\Cli\Farm;
 use Botfarm\Server\Http\Auth;
 use Botfarm\Server\Store\EnrollTokens;
 use Botfarm\Server\Store\Store;
+use Botfarm\Tests\Server\Projects\ManifestFixtures;
 use Botfarm\Tests\Server\Store\StoreTestCase;
 
 final class FarmTest extends StoreTestCase
@@ -18,6 +19,17 @@ final class FarmTest extends StoreTestCase
     private $out;
     /** @var resource */
     private $err;
+
+    /** @var list<string> */
+    private array $repos = [];
+
+    protected function tearDown(): void
+    {
+        foreach ($this->repos as $dir) {
+            @unlink("{$dir}/botfarm.json");
+            @rmdir($dir);
+        }
+    }
 
     protected function setUp(): void
     {
@@ -153,6 +165,167 @@ final class FarmTest extends StoreTestCase
         [$code, $out, $err] = $this->farm([]);
         self::assertSame([2, ''], [$code, $out]);
         self::assertStringStartsWith('Usage: farm <command>', $err);
+    }
+
+    /**
+     * A directory with a botfarm.json in it.
+     *
+     * @param array<string, mixed> $manifest
+     */
+    private function repo(array $manifest): string
+    {
+        $dir = sys_get_temp_dir() . '/botfarm-farm-repo-' . bin2hex(random_bytes(4));
+        mkdir($dir);
+        file_put_contents("{$dir}/botfarm.json", Json::encode($manifest));
+        $this->repos[] = $dir;
+
+        return (string) realpath($dir);
+    }
+
+    public function testProjectAddThenShowListAndRefresh(): void
+    {
+        $repo = $this->repo(ManifestFixtures::nemesis());
+
+        [$code, $out, $err] = $this->farm(['project', 'add', $repo]);
+        self::assertSame([0, ''], [$code, $err]);
+        self::assertSame(<<<TXT
+            nemesis · Nemesis: Retaliation
+              repo      {$repo}
+              added     2026-12-05T12:00:00Z
+              requires  php >=8.4; mysql 8.4; extensions mysqli, mbstring
+              list      php vendor/bin/botfarm-kit list --test BgaTools\\Tests\\Game\\RandomPlayTest --provider games --seed-arg 2
+              worker    php vendor/bin/phpunit -c tools/tests/phpunit.xml --group bot --filter RandomPlayTest --do-not-cache-result --no-progress
+              batch     10 games, 1800 s per game, ~300 MB per worker
+              schema    bga_harness_nemesis_bot
+              export    tools/bot-runs
+              tally     round, end
+
+            TXT, $out);
+
+        $this->out = self::memory();
+        [$code, $out] = $this->farm(['project', 'list']);
+        self::assertSame(0, $code);
+        self::assertSame(sprintf("%-20s %-32s %s\n", 'nemesis', 'Nemesis: Retaliation', $repo), $out);
+
+        $this->out = self::memory();
+        [$code, $out] = $this->farm(['project', 'show', 'nemesis']);
+        self::assertSame(0, $code);
+        self::assertStringStartsWith("nemesis · Nemesis: Retaliation\n", $out);
+
+        file_put_contents("{$repo}/botfarm.json", Json::encode(['title' => 'Nemesis'] + ManifestFixtures::nemesis()));
+        $this->out = self::memory();
+        [$code, $out] = $this->farm(['project', 'refresh', 'nemesis']);
+        self::assertSame(0, $code);
+        self::assertStringStartsWith("Refreshed (title): nemesis · Nemesis\n", $out);
+
+        $this->out = self::memory();
+        [, $out] = $this->farm(['project', 'refresh', 'nemesis']);
+        self::assertStringStartsWith("Unchanged: nemesis · Nemesis\n", $out);
+    }
+
+    public function testProjectRefreshWithPathFollowsAMovedRepo(): void
+    {
+        $this->farm(['project', 'add', $this->repo(ManifestFixtures::nemesis())]);
+        $new = $this->repo(ManifestFixtures::nemesis());
+
+        $this->out = self::memory();
+        [$code, $out] = $this->farm(['project', 'refresh', 'nemesis', '--path', $new]);
+
+        self::assertSame(0, $code);
+        self::assertStringStartsWith("Refreshed (repo_path): nemesis · Nemesis: Retaliation\n  repo      {$new}\n", $out);
+    }
+
+    public function testProjectShowOfAMinimalManifest(): void
+    {
+        $repo = $this->repo(ManifestFixtures::minimal());
+        $this->farm(['project', 'add', $repo]);
+
+        $this->out = self::memory();
+        [, $out] = $this->farm(['project', 'show', 'tiny']);
+
+        self::assertSame(<<<TXT
+            tiny
+              repo      {$repo}
+              added     2026-12-05T12:00:00Z
+              requires  nothing
+              list      php list.php
+              worker    php work.php
+              batch     10 games, 1800 s per game, ~300 MB per worker
+              schema    tiny_bot
+              export    off
+              tally     round, end (default)
+
+            TXT, $out);
+    }
+
+    public function testProjectJson(): void
+    {
+        $repo = $this->repo(ManifestFixtures::nemesis());
+
+        [$code, $out] = $this->farm(['project', 'add', $repo, '--json']);
+        $added = Json::decodeObject($out);
+        self::assertSame(0, $code);
+        self::assertSame(['name', 'title', 'repo_path', 'added_at', 'manifest'], array_keys($added));
+        self::assertSame([$repo, '2026-12-05T12:00:00Z', ManifestFixtures::nemesis()], [$added['repo_path'], $added['added_at'], $added['manifest']]);
+
+        $this->out = self::memory();
+        [, $out] = $this->farm(['project', 'list', '--json']);
+        self::assertSame([$added], Json::decode($out));
+
+        $this->out = self::memory();
+        [, $out] = $this->farm(['project', 'show', 'nemesis', '--json']);
+        self::assertSame($added, Json::decodeObject($out));
+
+        $this->out = self::memory();
+        [, $out] = $this->farm(['project', 'refresh', 'nemesis', '--json']);
+        self::assertSame($added + ['changed' => []], Json::decodeObject($out));
+    }
+
+    public function testProjectListWithNoProjects(): void
+    {
+        [$code, $out] = $this->farm(['project', 'list']);
+        self::assertSame([0, "No projects. Register one with `farm project add <path>`.\n"], [$code, $out]);
+    }
+
+    public function testAProjectProblemExits1WithJustTheMessage(): void
+    {
+        $manifest = ManifestFixtures::nemesis();
+        $manifest['bot']['batch_size'] = 0;
+        $repo = $this->repo($manifest);
+
+        [$code, $out, $err] = $this->farm(['project', 'add', $repo]);
+        self::assertSame([1, ''], [$code, $out]);
+        self::assertSame("farm: Invalid manifest in {$repo}: botfarm.json.bot.batch_size: expected at least 1, got 0\n", $err);
+        self::assertSame(0, $this->store->value('SELECT COUNT(*) FROM projects'));
+
+        $this->err = self::memory();
+        [$code, , $err] = $this->farm(['project', 'show', 'nope']);
+        self::assertSame([1, "farm: No project named \"nope\" (none registered; `farm project add <path>`)\n"], [$code, $err]);
+    }
+
+    /** @return iterable<string, array{list<string>, string}> */
+    public static function badProjectLines(): iterable
+    {
+        yield 'no subcommand' => [['project'], 'project needs add, list, show or refresh'];
+        yield 'unknown subcommand' => [['project', 'remove', 'x'], 'Unknown project command: remove'];
+        yield 'add without a path' => [['project', 'add'], 'project add needs a path'];
+        yield 'show without a name' => [['project', 'show', '--json'], 'project show needs a name'];
+        yield 'refresh without a name' => [['project', 'refresh'], 'project refresh needs a name'];
+        yield 'list with an argument' => [['project', 'list', 'x'], 'Unexpected argument: x'];
+        yield 'path only on refresh' => [['project', 'show', 'x', '--path', '/tmp'], 'Unknown option: --path'];
+        yield 'path without a value' => [['project', 'refresh', 'x', '--path'], '--path needs a value'];
+        yield 'show with an unknown option' => [['project', 'show', 'x', '--all'], 'Unknown option: --all'];
+    }
+
+    /** @param list<string> $args */
+    #[\PHPUnit\Framework\Attributes\DataProvider('badProjectLines')]
+    public function testBadProjectLinesExit2WithTheUsage(array $args, string $message): void
+    {
+        [$code, $out, $err] = $this->farm($args);
+
+        self::assertSame([2, ''], [$code, $out]);
+        self::assertStringStartsWith("farm: {$message}", $err);
+        self::assertStringContainsString('project add <path>', $err);
     }
 
     private static function removeHome(string $home): void

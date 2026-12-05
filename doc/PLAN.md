@@ -18,10 +18,11 @@ next one starts.** Each instance reads §0–§4, its own block's section and th
 names. It asks the open questions its commit depends on (§11) before writing code. When it finishes,
 it updates the "Current position" line below.
 
-**Current position:** B5 done (`server/src/Service`: `Ticker`, `Serve` (one `php -S` per
+**Current position:** C1 done (`server/src/Projects`: `Manifest`, `SplitExpression`, `ProjectRegistry`;
+`farm project add|list|show|refresh`; §4.1 gained its validation and defaults). Before it, B5 done (`server/src/Service`: `Ticker`, `Serve` (one `php -S` per
 address), `ServerCli` (`bin/botfarm-server start|stop|status|install-launchd|uninstall-launchd|
 serve|tick`), `Caffeinate`, `Launchd`; `Notify` interface; `/` placeholder; D-BF-11 extended to
-sleep, §4.4 and §4.7 updated). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11). Next: commit C1.
+sleep, §4.4 and §4.7 updated). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11). Next: commit C2.
 
 ---
 
@@ -308,6 +309,16 @@ kit must never pull the server into a game's vendor.
 
 `splits` use a tiny expression language: `key.path (==|!=) (null|true|false|number|"string")`
 joined by `&&`. The server evaluates it, and it is not PHP `eval`.
+
+**Validation and defaults (C1).** A manifest is plain JSON (the comments above are this document's).
+Unknown keys are errors at every level, so a typo can't leave a default in place. Required: `name`,
+`bot.list`, `bot.worker`, `bot.schema_prefix`. Everything else may be left out and is stored with its
+default: `title` null, `requires` `{php: null, extensions: [], mysql: null}`, `bundle.exclude` `[]`,
+`bot.batch_size` 10, `bot.job_timeout_s` 1800, `bot.worker_budget_mb` 300, `bot.env` and
+`bot.env_allowed` empty, `results.export_dir` null (no export), `results.tally` `[]` (read as
+`round`, `end`, §4.4), `results.splits` `{}`, `replay` null. `bot.list` and `bot.worker` are argv
+lists, never shell strings. Paths (`bundle.exclude`, `results.export_dir`) are relative, inside the
+repo, with no `..`. `bot.schema_prefix` is `[A-Za-z0-9_]{1,40}`, env keys `[A-Z_][A-Z0-9_]*`.
 
 ### 4.2 The kit's files
 
@@ -711,6 +722,20 @@ ticker logic against a `FrozenClock`. Process management is checked by hand: Pav
 against §4.1 with a hand-written validator that gives clear messages, and stores it. `farm project
 list|show|refresh <name>` (refresh re-reads the manifest; runs keep the manifest they started with,
 copied into the run at creation). Tests: valid and invalid manifests, every message.
+
+*As built* (`server/src/Projects`):
+- `Manifest::parse` validates and fills defaults (§4.1, "Validation and defaults"). It reads through
+  the protocol `Reader`, so a message starts with the bad field's path:
+  `botfarm.json.bot.batch_size: expected at least 1, got 0`. The first problem found is reported.
+- `SplitExpression::parse` reads `results.splits` into conditions; F3 evaluates them.
+- `ProjectRegistry` (`add`, `refresh`, `get`, `all`) stores the repo's real path and the validated
+  manifest. Nothing is stored when validation fails. A refresh can't rename a project (runs and jobs
+  refer to the name) and says which top-level keys changed.
+- `farm project add <path>|list|show <name>|refresh <name>`, each with `--json`. A project problem
+  exits 1 with just the message; a bad command line exits 2 with the usage.
+- `farm project refresh <name> --path <new-dir>` re-points a project whose repo moved; its runs,
+  failures and clusters stay attached. There is no `project remove`: a project's history (played
+  seeds, failures) hangs off its id, so deleting one is left out on purpose (Pavel, 2026-12-05).
 
 **C2 · Code bundles.** `Snapshot::take(repoPath): {commit, tree, code}`. Port
 `BotRemote::snapshot()` (a temporary index copied from the real one, `add -A`, `write-tree`,
