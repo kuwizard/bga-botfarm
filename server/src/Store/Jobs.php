@@ -1,0 +1,168 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Botfarm\Server\Store;
+
+use Botfarm\Common\Json;
+use Botfarm\Common\Time;
+use Botfarm\Server\Store\Record\Job;
+
+/** `jobs`: the games of each run. The lifecycle's rules (§4.4) are the scheduler's (B4). */
+final class Jobs
+{
+    /** Rows per INSERT when a run is created (D-BF-2). */
+    public const int INSERT_CHUNK = 500;
+
+    public function __construct(private readonly Store $store)
+    {
+    }
+
+    /**
+     * Inserts a run's games as `pending`, in one transaction, {@see INSERT_CHUNK} rows per
+     * statement. Ids follow the order given, so seed order is id order (§4.5 step 3).
+     *
+     * @param iterable<array{name: string, data: list<mixed>, seed: int}> $games
+     * @return int how many were inserted
+     */
+    public function insertMany(string $runId, iterable $games): int
+    {
+        return $this->store->transaction(function (Store $store) use ($runId, $games): int {
+            $count = 0;
+            $chunk = [];
+            foreach ($games as $game) {
+                $chunk[] = $game;
+                if (count($chunk) === self::INSERT_CHUNK) {
+                    $count += $this->insertChunk($store, $runId, $chunk);
+                    $chunk = [];
+                }
+            }
+            if ($chunk !== []) {
+                $count += $this->insertChunk($store, $runId, $chunk);
+            }
+
+            return $count;
+        });
+    }
+
+    /** @param non-empty-list<array{name: string, data: list<mixed>, seed: int}> $chunk */
+    private function insertChunk(Store $store, string $runId, array $chunk): int
+    {
+        $params = [];
+        foreach ($chunk as $game) {
+            array_push($params, $runId, $game['name'], Json::encode($game['data'], "job data of {$game['name']}"), $game['seed']);
+        }
+        $values = implode(', ', array_fill(0, count($chunk), "(?, ?, ?, ?, 'pending')"));
+
+        return $store->execute("INSERT INTO jobs (run_id, name, data, seed, state) VALUES {$values}", $params);
+    }
+
+    public function get(int $id): ?Job
+    {
+        $row = $this->store->one('SELECT * FROM jobs WHERE id = ?', [$id]);
+
+        return $row === null ? null : Job::fromRow($row);
+    }
+
+    /**
+     * @param list<int> $ids
+     * @return list<Job> by id; unknown ids are left out
+     */
+    public function byIds(array $ids): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+        $rows = $this->store->all('SELECT * FROM jobs WHERE id IN (' . Store::placeholders(count($ids)) . ') ORDER BY id', $ids);
+
+        return array_map(Job::fromRow(...), $rows);
+    }
+
+    /** @return list<int> the run's lowest pending ids */
+    public function pendingIds(string $runId, int $limit): array
+    {
+        /** @var list<int> */
+        return array_column(
+            $this->store->all("SELECT id FROM jobs WHERE run_id = ? AND state = 'pending' ORDER BY id LIMIT ?", [$runId, $limit]),
+            'id',
+        );
+    }
+
+    /**
+     * The lease UPDATE of PLAN.md B4: only jobs still `pending` change, so the caller compares the
+     * count with what it chose.
+     *
+     * @param list<int> $ids
+     * @return int how many were leased
+     */
+    public function lease(array $ids, int $clientId, \DateTimeImmutable $leaseUntil, \DateTimeImmutable $startedAt): int
+    {
+        if ($ids === []) {
+            return 0;
+        }
+
+        return $this->store->execute(
+            "UPDATE jobs SET state = 'leased', client_id = ?, attempt = attempt + 1, lease_until = ?, started_at = ?
+             WHERE id IN (" . Store::placeholders(count($ids)) . ") AND state = 'pending'",
+            [$clientId, Time::format($leaseUntil), Time::format($startedAt), ...$ids],
+        );
+    }
+
+    /**
+     * Pushes `lease_until` for the jobs a client still holds (a heartbeat's `held`). Jobs no longer
+     * leased to that client are left alone.
+     *
+     * @param list<int> $ids
+     */
+    public function extendLeases(int $clientId, array $ids, \DateTimeImmutable $until): int
+    {
+        if ($ids === []) {
+            return 0;
+        }
+
+        return $this->store->execute(
+            "UPDATE jobs SET lease_until = ? WHERE client_id = ? AND state = 'leased' AND id IN (" . Store::placeholders(count($ids)) . ')',
+            [Time::format($until), $clientId, ...$ids],
+        );
+    }
+
+    /** @return list<int> leased jobs whose lease ended before `$now` */
+    public function expiredLeaseIds(\DateTimeImmutable $now): array
+    {
+        /** @var list<int> */
+        return array_column(
+            $this->store->all("SELECT id FROM jobs WHERE state = 'leased' AND lease_until < ? ORDER BY id", [Time::format($now)]),
+            'id',
+        );
+    }
+
+    /**
+     * Sets the state and clears the lease. `client_id` and `attempt` stay: they say who held it
+     * last and how often it was tried.
+     *
+     * @param list<int> $ids
+     */
+    public function setState(array $ids, JobState $state, ?\DateTimeImmutable $finishedAt = null): int
+    {
+        if ($ids === []) {
+            return 0;
+        }
+
+        return $this->store->execute(
+            'UPDATE jobs SET state = ?, lease_until = NULL, finished_at = ? WHERE id IN (' . Store::placeholders(count($ids)) . ')',
+            [$state->value, $finishedAt === null ? null : Time::format($finishedAt), ...$ids],
+        );
+    }
+
+    /** @return array<value-of<JobState>, int> every state, zero when none */
+    public function countsByState(string $runId): array
+    {
+        $counts = array_fill_keys(array_map(static fn(JobState $s): string => $s->value, JobState::cases()), 0);
+        foreach ($this->store->all('SELECT state, COUNT(*) AS n FROM jobs WHERE run_id = ? GROUP BY state', [$runId]) as $row) {
+            $row = new Row($row, 'jobs');
+            $counts[$row->enum('state', JobState::class)->value] = $row->int('n');
+        }
+
+        return $counts;
+    }
+}

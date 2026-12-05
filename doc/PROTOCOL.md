@@ -212,6 +212,8 @@ CREATE TABLE releases   (version TEXT PRIMARY KEY, sha256 TEXT NOT NULL, bytes I
 CREATE TABLE server_meta (key TEXT PRIMARY KEY, value TEXT);   -- started_at, target_agent_version, ui settings
 ```
 All times are UTC ISO-8601 with `Z`. The UI shows local time.
+`server_meta` also holds the Migrator's record (B1): `migration.<file name without .sql>` →
+the time it was applied. A `metrics.minute` is the minute's time with `:00` seconds.
 
 ### 4.8 Wire details (fixed in A2, `common/src/Protocol`)
 

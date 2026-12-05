@@ -1,0 +1,94 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Botfarm\Server\Store;
+
+use Botfarm\Common\Json;
+use Botfarm\Common\Time;
+use Botfarm\Server\Store\Record\Run;
+
+/** `runs`. Its jobs are in {@see Jobs}; status rules are the scheduler's (B4). */
+final class Runs
+{
+    public function __construct(private readonly Store $store)
+    {
+    }
+
+    /**
+     * @param array<string, string> $env
+     * @param ?list<string> $clients client names; null = any
+     */
+    public function create(
+        string $id,
+        int $projectId,
+        int $codeId,
+        string $seeds,
+        int $total,
+        \DateTimeImmutable $createdAt,
+        RunStatus $status = RunStatus::Queued,
+        int $priority = 0,
+        float $weight = 1.0,
+        array $env = [],
+        ?string $onlyFilter = null,
+        ?array $clients = null,
+        ?float $offlineHours = null,
+        ?string $origin = null,
+        ?string $note = null,
+    ): void {
+        $this->store->execute(
+            'INSERT INTO runs (id, project_id, code_id, status, priority, weight, seeds, env, only_filter, clients,
+                               offline_hours, origin, total, created_at, note)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [
+                $id, $projectId, $codeId, $status->value, $priority, $weight, $seeds,
+                Store::jsonObject($env, 'run env'), $onlyFilter,
+                $clients === null ? null : Json::encode($clients, 'run clients'),
+                $offlineHours, $origin, $total, Time::format($createdAt), $note,
+            ],
+        );
+    }
+
+    public function get(string $id): ?Run
+    {
+        $row = $this->store->one('SELECT * FROM runs WHERE id = ?', [$id]);
+
+        return $row === null ? null : Run::fromRow($row);
+    }
+
+    /**
+     * @param list<RunStatus> $statuses empty = all
+     * @return list<Run> newest first
+     */
+    public function all(array $statuses = []): array
+    {
+        $where = $statuses === [] ? '' : 'WHERE status IN (' . Store::placeholders(count($statuses)) . ')';
+        $rows = $this->store->all(
+            "SELECT * FROM runs {$where} ORDER BY created_at DESC, id DESC",
+            array_map(static fn(RunStatus $s): string => $s->value, $statuses),
+        );
+
+        return array_map(Run::fromRow(...), $rows);
+    }
+
+    public function setStatus(string $id, RunStatus $status): void
+    {
+        $this->store->execute('UPDATE runs SET status = ? WHERE id = ?', [$status->value, $id]);
+    }
+
+    /** Sets `started_at` the first time only. */
+    public function markStarted(string $id, \DateTimeImmutable $at): void
+    {
+        $this->store->execute('UPDATE runs SET started_at = COALESCE(started_at, ?) WHERE id = ?', [Time::format($at), $id]);
+    }
+
+    public function markFinished(string $id, ?\DateTimeImmutable $at): void
+    {
+        $this->store->execute('UPDATE runs SET finished_at = ? WHERE id = ?', [$at === null ? null : Time::format($at), $id]);
+    }
+
+    public function setNote(string $id, ?string $note): void
+    {
+        $this->store->execute('UPDATE runs SET note = ? WHERE id = ?', [$note, $id]);
+    }
+}

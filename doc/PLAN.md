@@ -18,8 +18,8 @@ next one starts.** Each instance reads §0–§4, its own block's section and th
 names. It asks the open questions its commit depends on (§11) before writing code. When it finishes,
 it updates the "Current position" line below.
 
-**Current position:** A2 done (Common: Json, Clock, Time, Seeds, CodeId, Log, Protocol DTOs;
-wire details in §4.8). Q-BF-1…Q-BF-4 answered 2026-12-05 (§11). Next: commit B1.
+**Current position:** B1 done (Store, Migrator, migration 001, repositories in
+`server/src/Store`). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11). Next: commit B2.
 
 ---
 
@@ -476,6 +476,8 @@ CREATE TABLE releases   (version TEXT PRIMARY KEY, sha256 TEXT NOT NULL, bytes I
 CREATE TABLE server_meta (key TEXT PRIMARY KEY, value TEXT);   -- started_at, target_agent_version, ui settings
 ```
 All times are UTC ISO-8601 with `Z`. The UI shows local time.
+`server_meta` also holds the Migrator's record (B1): `migration.<file name without .sql>` →
+the time it was applied. A `metrics.minute` is the minute's time with `:00` seconds.
 
 ### 4.8 Wire details (fixed in A2, `common/src/Protocol`)
 
@@ -552,7 +554,7 @@ everything else to `Kernel::handle(Request): Response`. A small `Router` (method
 handler). `Request` (from globals, or built by hand in tests) and `Response` (json/html/file/stream
 with headers). `Auth`: the agent bearer token is checked against `clients.token_hash` (sha256, with
 `hash_equals`); UI requests are allowed from `127.0.0.1` and from the Tailscale address range
-`100.64.0.0/10`. An optional UI password comes in Q-BF-5. Errors become §4.3's JSON shape, and
+`100.64.0.0/10`, with no password (Q-BF-5). Errors become §4.3's JSON shape, and
 every exception is logged with a request id. Tests drive `Kernel` in-process; there is no real
 socket in unit tests.
 
@@ -1094,8 +1096,9 @@ edit is listed for Pavel; Claude doesn't edit skills unasked.
   `../bga-botfarm/packages/bot-kit`, symlinked (D-BF-6). It assumes every game repo sits next to
   `bga-botfarm` in `~/BGA/`. If it causes trouble, switch to a VCS repository; only D3/J2's
   `composer.json` lines and C2's vendor key change.
-- **Q-BF-5** (B2): dashboard auth. Proposed: none on localhost; on the tailnet, Tailscale identity
-  is enough, since only Pavel's devices are on it. Add a password anyway?
+- ~~**Q-BF-5**~~ CLOSED 2026-12-05 (Pavel): no dashboard password. UI requests are allowed from
+  localhost and the tailnet (`100.64.0.0/10`) only; Tailscale identity is enough, since only Pavel's
+  devices are on it.
 - **Q-BF-6** (F5): alerts beyond macOS notifications (Telegram bot, ntfy.sh to the phone)? Proposed:
   macOS only in F5; ntfy later if wanted.
 - **Q-BF-7** (H3): WSL's memory cap on the 16 GB laptop. Today 7.9 GB (the default half). With the

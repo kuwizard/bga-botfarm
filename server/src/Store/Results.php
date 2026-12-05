@@ -1,0 +1,100 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Botfarm\Server\Store;
+
+use Botfarm\Common\Protocol\ErrorKind;
+use Botfarm\Common\Protocol\ResultStatus;
+use Botfarm\Common\Time;
+use Botfarm\Server\Store\Record\Duplicate;
+use Botfarm\Server\Store\Record\JobError;
+use Botfarm\Server\Store\Record\Result;
+
+/** What came back for a job: `results`, `duplicates` and `job_errors`. Ingest rules are B4's. */
+final class Results
+{
+    public function __construct(private readonly Store $store)
+    {
+    }
+
+    /** @param ?array<string, mixed> $entry */
+    public function add(
+        int $jobId,
+        int $clientId,
+        ResultStatus $status,
+        ?array $entry,
+        \DateTimeImmutable $receivedAt,
+        ?int $durationMs = null,
+        ?float $peakMb = null,
+        ?float $rssMb = null,
+        ?int $failureId = null,
+    ): void {
+        $this->store->execute(
+            'INSERT INTO results (job_id, client_id, status, entry, duration_ms, peak_mb, rss_mb, failure_id, received_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [
+                $jobId, $clientId, $status->value, $entry === null ? null : Store::jsonObject($entry, 'result entry'),
+                $durationMs, $peakMb, $rssMb, $failureId, Time::format($receivedAt),
+            ],
+        );
+    }
+
+    public function get(int $jobId): ?Result
+    {
+        $row = $this->store->one('SELECT * FROM results WHERE job_id = ?', [$jobId]);
+
+        return $row === null ? null : Result::fromRow($row);
+    }
+
+    /** @return list<Result> not exported yet (D-BF-7), oldest job first */
+    public function unexported(int $limit): array
+    {
+        return array_map(
+            Result::fromRow(...),
+            $this->store->all('SELECT * FROM results WHERE exported_at IS NULL ORDER BY job_id LIMIT ?', [$limit]),
+        );
+    }
+
+    /** @param list<int> $jobIds */
+    public function markExported(array $jobIds, \DateTimeImmutable $at): int
+    {
+        if ($jobIds === []) {
+            return 0;
+        }
+
+        return $this->store->execute(
+            'UPDATE results SET exported_at = ? WHERE job_id IN (' . Store::placeholders(count($jobIds)) . ')',
+            [Time::format($at), ...$jobIds],
+        );
+    }
+
+    /** @param ?array<string, mixed> $entry */
+    public function addDuplicate(int $jobId, int $clientId, ?ResultStatus $status, ?array $entry, bool $differs, \DateTimeImmutable $at): int
+    {
+        return $this->store->insert(
+            'INSERT INTO duplicates (job_id, client_id, status, entry, differs, received_at) VALUES (?, ?, ?, ?, ?, ?)',
+            [$jobId, $clientId, $status?->value, $entry === null ? null : Store::jsonObject($entry, 'duplicate entry'), $differs, Time::format($at)],
+        );
+    }
+
+    /** @return list<Duplicate> oldest first */
+    public function duplicates(int $jobId): array
+    {
+        return array_map(Duplicate::fromRow(...), $this->store->all('SELECT * FROM duplicates WHERE job_id = ? ORDER BY id', [$jobId]));
+    }
+
+    public function addError(int $jobId, int $clientId, ?int $attempt, ErrorKind $kind, ?string $text, \DateTimeImmutable $at): int
+    {
+        return $this->store->insert(
+            'INSERT INTO job_errors (job_id, client_id, attempt, kind, text, at) VALUES (?, ?, ?, ?, ?, ?)',
+            [$jobId, $clientId, $attempt, $kind->value, $text, Time::format($at)],
+        );
+    }
+
+    /** @return list<JobError> oldest first */
+    public function errors(int $jobId): array
+    {
+        return array_map(JobError::fromRow(...), $this->store->all('SELECT * FROM job_errors WHERE job_id = ? ORDER BY id', [$jobId]));
+    }
+}
