@@ -12,6 +12,11 @@ The plan is [`doc/PLAN.md`](doc/PLAN.md); the contracts are [`doc/PROTOCOL.md`](
    `composer test` and `composer phpstan` until they are green. The "Done when" column of §12 is
    the acceptance check. Say which parts you could not check yourself (a WSL-only path, a second
    computer).
+   **Coverage: close to 100 %.** Pavel wants almost full line coverage of `server/src`,
+   `agent/src`, `common/src` and `packages/bot-kit/src`. Check it with `composer coverage`
+   before finishing. An uncovered line is a missing test, unless it can't run in a unit test (it
+   starts a real process, needs a real MySQL, or probes WSL or Windows). Keep such code thin, behind
+   an interface the tests fake, and list what stays uncovered, and why, in the summary.
 4. **Instrument, don't guess.** When something behaves unexpectedly on a real client, add a log
    line or a probe and look. Don't reason it out. (PLAN.md §1 is what guessing cost: the first two
    diagnoses of the freeze were wrong.)

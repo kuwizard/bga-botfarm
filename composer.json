@@ -39,6 +39,7 @@
     },
     "scripts": {
         "test": ["@putenv XDEBUG_MODE=off", "phpunit"],
-        "phpstan": ["@putenv XDEBUG_MODE=off", "phpstan analyse --no-progress --memory-limit=1G"]
+        "phpstan": ["@putenv XDEBUG_MODE=off", "phpstan analyse --no-progress --memory-limit=1G"],
+        "coverage": ["@putenv XDEBUG_MODE=coverage", "phpunit --coverage-text --coverage-html var/coverage"]
     }
 }

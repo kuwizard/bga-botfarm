@@ -213,6 +213,25 @@ CREATE TABLE server_meta (key TEXT PRIMARY KEY, value TEXT);   -- started_at, ta
 ```
 All times are UTC ISO-8601 with `Z`. The UI shows local time.
 
+### 4.8 Wire details (fixed in A2, `common/src/Protocol`)
+
+Details §4.2–§4.3 leave open, as the DTOs implement them:
+- **Times** on the wire are `2026-12-05T12:01:10Z`: UTC, to the second (`Botfarm\Common\Time`).
+- **Strict and lenient.** Bodies agents send, and the kit's lines, reject unknown keys. The
+  server's replies ignore them, so an agent one version behind keeps working until it updates. A
+  command's `kind` stays text for the same reason: the agent acks a kind it doesn't know as
+  `failed: …`. Its `args` may be left out (= `{}`).
+- **Null where nothing is known.** `metrics.cpu_pct` (the first sample needs two),
+  `metrics.mysql_rss_mb` (no MySQL), enroll's `location` and `mysql_version`, settings'
+  `max_workers` (auto). In a failure (§4.6) every key is present; `class` is null without an
+  exception (timeout, stuck), `frame`/`check` when unknown, `move`/`args` before the first move.
+- **Results are consistent.** `pass` and `fail` carry `entry`, whose `seed` is an integer and
+  whose `result` equals the status; `fail` carries `failure`; `error` carries `error`; nothing
+  else carries them. The same holds for a kit line.
+- **Names**: projects and clients match `[a-z0-9][a-z0-9-]*`; run ids
+  `<project>/<YYYYMMDD-HHMMSS>`; `env` keys `[A-Z_][A-Z0-9_]*` with string values; an ack's
+  `outcome` is `done` or `failed: <why>`, only for ids in `command_ids`.
+
 ### D-BF-11 · The server may sleep
 
 The Mac sleeps, restarts or closes its lid. While the server is down, agents keep playing what they

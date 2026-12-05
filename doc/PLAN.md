@@ -18,8 +18,8 @@ next one starts.** Each instance reads §0–§4, its own block's section and th
 names. It asks the open questions its commit depends on (§11) before writing code. When it finishes,
 it updates the "Current position" line below.
 
-**Current position:** A1 done (repo skeleton, CLAUDE.md, PROTOCOL.md). Q-BF-1…Q-BF-4 answered
-2026-12-05 (§11). Next: commit A2.
+**Current position:** A2 done (Common: Json, Clock, Time, Seeds, CodeId, Log, Protocol DTOs;
+wire details in §4.8). Q-BF-1…Q-BF-4 answered 2026-12-05 (§11). Next: commit B1.
 
 ---
 
@@ -34,6 +34,11 @@ it updates the "Current position" line below.
    `composer test` and `composer phpstan` until they are green. The "Done when" column of §12 is the
    acceptance check. Say which parts you could not check yourself (a WSL-only path, a second
    computer).
+   **Coverage: close to 100 %.** Pavel wants almost full line coverage of `server/src`,
+   `agent/src`, `common/src` and `packages/bot-kit/src`. Check it with `composer coverage`
+   before finishing. An uncovered line is a missing test, unless it can't run in a unit test (it
+   starts a real process, needs a real MySQL, or probes WSL or Windows). Keep such code thin, behind
+   an interface the tests fake, and list what stays uncovered, and why, in the summary.
 4. **Instrument, don't guess.** When something behaves unexpectedly on a real client, add a log
    line or a probe and look. Don't reason it out. (§1 is what guessing cost: the first two
    diagnoses of the freeze were wrong.)
@@ -471,6 +476,25 @@ CREATE TABLE releases   (version TEXT PRIMARY KEY, sha256 TEXT NOT NULL, bytes I
 CREATE TABLE server_meta (key TEXT PRIMARY KEY, value TEXT);   -- started_at, target_agent_version, ui settings
 ```
 All times are UTC ISO-8601 with `Z`. The UI shows local time.
+
+### 4.8 Wire details (fixed in A2, `common/src/Protocol`)
+
+Details §4.2–§4.3 leave open, as the DTOs implement them:
+- **Times** on the wire are `2026-12-05T12:01:10Z`: UTC, to the second (`Botfarm\Common\Time`).
+- **Strict and lenient.** Bodies agents send, and the kit's lines, reject unknown keys. The
+  server's replies ignore them, so an agent one version behind keeps working until it updates. A
+  command's `kind` stays text for the same reason: the agent acks a kind it doesn't know as
+  `failed: …`. Its `args` may be left out (= `{}`).
+- **Null where nothing is known.** `metrics.cpu_pct` (the first sample needs two),
+  `metrics.mysql_rss_mb` (no MySQL), enroll's `location` and `mysql_version`, settings'
+  `max_workers` (auto). In a failure (§4.6) every key is present; `class` is null without an
+  exception (timeout, stuck), `frame`/`check` when unknown, `move`/`args` before the first move.
+- **Results are consistent.** `pass` and `fail` carry `entry`, whose `seed` is an integer and
+  whose `result` equals the status; `fail` carries `failure`; `error` carries `error`; nothing
+  else carries them. The same holds for a kit line.
+- **Names**: projects and clients match `[a-z0-9][a-z0-9-]*`; run ids
+  `<project>/<YYYYMMDD-HHMMSS>`; `env` keys `[A-Z_][A-Z0-9_]*` with string values; an ack's
+  `outcome` is `done` or `failed: <why>`, only for ids in `command_ids`.
 
 ### D-BF-11 · The server may sleep
 
