@@ -18,8 +18,9 @@ next one starts.** Each instance reads §0–§4, its own block's section and th
 names. It asks the open questions its commit depends on (§11) before writing code. When it finishes,
 it updates the "Current position" line below.
 
-**Current position:** B1 done (Store, Migrator, migration 001, repositories in
-`server/src/Store`). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11). Next: commit B2.
+**Current position:** B2 done (Kernel, Router, Request/Response, Auth, static assets and
+`server/public/router.php` in `server/src/Http`; error codes in §4.8). Q-BF-1…Q-BF-5 answered
+2026-12-05 (§11). Next: commit B3.
 
 ---
 
@@ -497,6 +498,14 @@ Details §4.2–§4.3 leave open, as the DTOs implement them:
 - **Names**: projects and clients match `[a-z0-9][a-z0-9-]*`; run ids
   `<project>/<YYYYMMDD-HHMMSS>`; `env` keys `[A-Z_][A-Z0-9_]*` with string values; an ack's
   `outcome` is `done` or `failed: <why>`, only for ids in `command_ids`.
+- **Error codes** (B2), the `error` of §4.3's error reply; a client acts on the code, never on
+  the message: `bad_json` (400, the body isn't a JSON object), `bad_request` (400, the body breaks
+  the contract; the message starts with the bad field's path), `unauthorized` (401, the bearer
+  token is missing or unknown, or the client is retired), `forbidden` (403, a UI request from
+  outside localhost and `100.64.0.0/10`, or a cross-site write: a non-GET whose `Origin` isn't the
+  server), `not_found` (404), `method_not_allowed` (405, with `Allow`), `internal` (500). Later
+  commits may add codes. Every reply carries `X-Request-Id`; the server log has it on every
+  refused or failed request.
 
 ### D-BF-11 · The server may sleep
 

@@ -22,7 +22,7 @@ final class Log
 
     /**
      * @param ?string $file null writes no file, records only reach the listeners
-     * @param ?resource $fallback STDERR unless a test gives another stream
+     * @param ?resource $fallback stderr unless a test gives another stream
      */
     public function __construct(
         private readonly ?string $file,
@@ -30,7 +30,20 @@ final class Log
         private readonly LogLevel $minLevel = LogLevel::Info,
         $fallback = null,
     ) {
-        $this->fallback = $fallback ?? STDERR;
+        $this->fallback = $fallback ?? self::stderr();
+    }
+
+    /**
+     * The STDERR constant exists only in the `cli` SAPI: under `php -S` (`cli-server`), where the
+     * server runs, using it is a fatal error on every request. php://stderr works in both.
+     *
+     * @return resource
+     */
+    private static function stderr()
+    {
+        $stream = fopen('php://stderr', 'w');
+
+        return $stream !== false ? $stream : throw new \RuntimeException('Cannot open php://stderr');
     }
 
     /** @param \Closure(array{time: string, level: string, kind: string, text: string, context?: array<string, mixed>}): void $listener */
