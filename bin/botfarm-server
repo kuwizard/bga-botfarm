@@ -1,0 +1,10 @@
+#!/usr/bin/env php
+<?php
+
+/** The server's processes (D-BF-9, B5): everything is in Botfarm\Server\Service\ServerCli, which the tests drive. */
+
+declare(strict_types=1);
+
+require __DIR__ . '/../vendor/autoload.php';
+
+exit(Botfarm\Server\Service\ServerCli::main($argv, getenv(), STDOUT, STDERR));

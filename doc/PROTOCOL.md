@@ -130,7 +130,7 @@ pending ──lease──▶ leased(client, attempt, lease_until)
 ```
 - A heartbeat's `held` list extends `lease_until = now + 5 min` for each job it names.
 - The ticker returns expired leases to `pending` (attempt unchanged), except during the server's
-  own first 2 min after start (D-BF-11).
+  own first 2 min after start or wake (D-BF-11).
 - **A late result** for a job that went back to `pending` or to another client is accepted if the
   job isn't `done` yet. The other lease is then cancelled through `cancel_jobs` on its holder's
   next heartbeat.
@@ -245,6 +245,10 @@ CREATE TABLE server_meta (key TEXT PRIMARY KEY, value TEXT);   -- started_at, ta
 All times are UTC ISO-8601 with `Z`. The UI shows local time.
 `server_meta` also holds the Migrator's record (B1): `migration.<file name without .sql>` →
 the time it was applied. A `metrics.minute` is the minute's time with `:00` seconds.
+The server's processes (B5) keep their state there too: `started_at` (when `serve` started, or
+the ticker saw the Mac wake: D-BF-11's grace counts from it), `ticker.last_tick`,
+`ticker.caffeinate_pid`, and `server.listen` (`{"<address>:<port>": <pid>}` of the running `php -S`
+listeners).
 
 ### 4.8 Wire details (fixed in A2, `common/src/Protocol`)
 
@@ -296,7 +300,10 @@ Details §4.2–§4.3 leave open, as the DTOs implement them:
 
 The Mac sleeps, restarts or closes its lid. While the server is down, agents keep playing what they
 hold and spool results to disk (§7.6). On start, the ticker waits 2 min before declaring anyone
-lost or expiring a lease, so returning clients can re-send `held`. While any run is `running`, the
+lost or expiring a lease, so returning clients can re-send `held`. A Mac that sleeps and wakes
+restarts nothing, so a gap of over 60 s between two ticks counts as a start too (B5, Pavel,
+2026-12-05): otherwise the first tick after a night with the lid closed would declare every client
+lost and expire every lease. While any run is `running`, the
 server holds `caffeinate -is` (it prevents idle sleep and, on AC power, system sleep). This doesn't
 stop a closed lid on battery. For a night run with the Mac shut, `offline_hours` gives each client
 enough jobs up front (§7.6).

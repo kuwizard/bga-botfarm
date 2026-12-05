@@ -11,6 +11,7 @@ use Botfarm\Server\Api\AgentApi;
 use Botfarm\Server\Store\Clients;
 use Botfarm\Server\Store\Migrator;
 use Botfarm\Server\Store\Store;
+use Botfarm\Server\Ui\Pages;
 
 /**
  * The server wired together: what `server/public/router.php` runs for each request.
@@ -37,6 +38,7 @@ final class App
     {
         $router = new Router();
         AgentApi::register($router, $store, $clock);
+        Pages::register($router, $store, $clock);
 
         return new self(new Kernel($router, new Auth(new Clients($store)), $log, $requestId), new StaticFiles($assetsDir));
     }

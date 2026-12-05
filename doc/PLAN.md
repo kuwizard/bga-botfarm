@@ -18,10 +18,10 @@ next one starts.** Each instance reads §0–§4, its own block's section and th
 names. It asks the open questions its commit depends on (§11) before writing code. When it finishes,
 it updates the "Current position" line below.
 
-**Current position:** B4 done (`server/src/Scheduler`: `Scheduler` (lease, lease expiry),
-`ResultIngest`, `RunLifecycle` (refresh, pause, resume, stop); `Failures\Signature`;
-`/lease` and `/results`; §4.3–§4.5 and §4.8 updated). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11).
-Next: commit B5.
+**Current position:** B5 done (`server/src/Service`: `Ticker`, `Serve` (one `php -S` per
+address), `ServerCli` (`bin/botfarm-server start|stop|status|install-launchd|uninstall-launchd|
+serve|tick`), `Caffeinate`, `Launchd`; `Notify` interface; `/` placeholder; D-BF-11 extended to
+sleep, §4.4 and §4.7 updated). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11). Next: commit C1.
 
 ---
 
@@ -234,7 +234,7 @@ plays every failed game of the cluster again on current code. Claude works throu
 ```
 bga-botfarm/
   bin/farm                    CLI (server-side commands; runs on the Mac)
-  bin/botfarm-server          start | stop | status | install-launchd
+  bin/botfarm-server          start | stop | status | install-launchd | uninstall-launchd | serve | tick
   server/                     namespace Botfarm\Server
     public/router.php         php -S entry
     src/Http/ Store/ Api/ Ui/ Scheduler/ Bundles/ Export/ Failures/ Notify/
@@ -396,7 +396,7 @@ pending ──lease──▶ leased(client, attempt, lease_until)
 ```
 - A heartbeat's `held` list extends `lease_until = now + 5 min` for each job it names.
 - The ticker returns expired leases to `pending` (attempt unchanged), except during the server's
-  own first 2 min after start (D-BF-11).
+  own first 2 min after start or wake (D-BF-11).
 - **A late result** for a job that went back to `pending` or to another client is accepted if the
   job isn't `done` yet. The other lease is then cancelled through `cancel_jobs` on its holder's
   next heartbeat.
@@ -511,6 +511,10 @@ CREATE TABLE server_meta (key TEXT PRIMARY KEY, value TEXT);   -- started_at, ta
 All times are UTC ISO-8601 with `Z`. The UI shows local time.
 `server_meta` also holds the Migrator's record (B1): `migration.<file name without .sql>` →
 the time it was applied. A `metrics.minute` is the minute's time with `:00` seconds.
+The server's processes (B5) keep their state there too: `started_at` (when `serve` started, or
+the ticker saw the Mac wake: D-BF-11's grace counts from it), `ticker.last_tick`,
+`ticker.caffeinate_pid`, and `server.listen` (`{"<address>:<port>": <pid>}` of the running `php -S`
+listeners).
 
 ### 4.8 Wire details (fixed in A2, `common/src/Protocol`)
 
@@ -562,7 +566,10 @@ Details §4.2–§4.3 leave open, as the DTOs implement them:
 
 The Mac sleeps, restarts or closes its lid. While the server is down, agents keep playing what they
 hold and spool results to disk (§7.6). On start, the ticker waits 2 min before declaring anyone
-lost or expiring a lease, so returning clients can re-send `held`. While any run is `running`, the
+lost or expiring a lease, so returning clients can re-send `held`. A Mac that sleeps and wakes
+restarts nothing, so a gap of over 60 s between two ticks counts as a start too (B5, Pavel,
+2026-12-05): otherwise the first tick after a night with the lid closed would declare every client
+lost and expire every lease. While any run is `running`, the
 server holds `caffeinate -is` (it prevents idle sleep and, on AC power, system sleep). This doesn't
 stop a closed lid on battery. For a night run with the Mac shut, `offline_hours` gives each client
 enough jobs up front (§7.6).
@@ -672,6 +679,31 @@ Also `stop` and `status`. `install-launchd` writes `~/Library/LaunchAgents/dev.b
 `127.0.0.1` plus the address from `tailscale ip -4` when Tailscale is present (D-BF-4). Tests: the
 ticker logic against a `FrozenClock`. Process management is checked by hand: Pavel runs `start`,
 `status`, `stop`.
+
+*As built* (`server/src/Service`, Pavel's answers of 2026-12-05):
+- **One `php -S` per address.** One `php -S` listens on one address only, so `serve` is a small
+  supervisor: one listener per address (each with 8 workers), started again with backoff (1 s up
+  to 30 s) when it exits, and the addresses looked up again every minute (Tailscale may come up
+  after the server at boot). `start` and launchd run `serve` and `tick`, both in the foreground.
+- **Listeners are stopped by process group.** A SIGTERM to the `php -S` master leaves its workers
+  serving as orphans (seen by hand). Each listener runs in a group of its own (`posix_setsid`,
+  then `pcntl_exec`), and stopping signals the group. `stop` also kills listeners left behind by a
+  `serve` that was killed, using their pids from `server_meta`.
+- `php -S` runs with `-q` (no line per request) and `error_log=logs/php-errors.log` (fatal errors
+  are still kept).
+- Without the plists, `start`/`stop`/`status` use pid files in `~/.botfarm/server/run/`. With them,
+  they go through `launchctl`. `install-launchd` also loads the jobs; `uninstall-launchd` removes
+  them. The plists name the `php` on the PATH (`/opt/homebrew/bin/php`), not the versioned
+  `PHP_BINARY`, so they survive `brew upgrade php`.
+- **Sleep counts as a start** (D-BF-11): a gap of over 60 s between ticks resets `started_at`.
+- `caffeinate -is -w <ticker pid>`: it exits by itself if the ticker dies.
+- The ticker writes `client_lost` when a client becomes lost and `client_back` when it returns. It
+  writes no event when lost turns into offline after 30 min. It reads the last of the two from
+  `events`, so a restarted ticker doesn't repeat one. Pruning runs hourly, not every 5 s.
+- `Notify` is an interface with a `NullNotify` (F5 builds the real one). The ticker calls
+  `afterTick()` once its events are written.
+- `/` is a placeholder page until F2; `status` probes it.
+- Overrides for tests and a second server: `BOTFARM_SERVER_PORT`, `BOTFARM_SERVER_BIND`.
 
 ### 6.2 C · Projects and code
 

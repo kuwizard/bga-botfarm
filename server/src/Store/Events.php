@@ -42,6 +42,22 @@ final class Events
         return array_map(Event::fromRow(...), $this->store->all($sql, $params));
     }
 
+    /**
+     * The latest event of a client with one of these kinds, e.g. whether its last word on being
+     * lost was `client_lost` or `client_back`.
+     *
+     * @param non-empty-list<string> $kinds
+     */
+    public function lastOfKinds(int $clientId, array $kinds): ?Event
+    {
+        $row = $this->store->one(
+            'SELECT * FROM events WHERE client_id = ? AND kind IN (' . Store::placeholders(count($kinds)) . ') ORDER BY id DESC LIMIT 1',
+            [$clientId, ...$kinds],
+        );
+
+        return $row === null ? null : Event::fromRow($row);
+    }
+
     /** @return int how many were deleted */
     public function pruneBefore(\DateTimeImmutable $before): int
     {

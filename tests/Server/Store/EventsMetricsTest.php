@@ -37,6 +37,21 @@ final class EventsMetricsTest extends StoreTestCase
         self::assertSame([$both, $done, $lost], array_map(fn($e) => $e->id, $events->recent(10)));
     }
 
+    public function testLastOfKinds(): void
+    {
+        $client = $this->client();
+        $other = $this->client('other');
+        $events = new Events($this->store);
+        $events->add($client, null, EventLevel::Warn, 'client_lost', 'lost', $this->clock->now());
+        $back = $events->add($client, null, EventLevel::Info, 'client_back', 'back', $this->clock->now());
+        $events->add($client, null, EventLevel::Info, 'worker_crash', 'crash', $this->clock->now());
+        $events->add($other, null, EventLevel::Warn, 'client_lost', 'lost', $this->clock->now());
+
+        self::assertSame($back, $events->lastOfKinds($client, ['client_lost', 'client_back'])?->id);
+        self::assertSame('lost', $events->lastOfKinds($client, ['client_lost'])?->text);
+        self::assertNull($events->lastOfKinds($other, ['client_back']));
+    }
+
     public function testMinute(): void
     {
         self::assertSame('2026-12-05T12:01:00Z', Metrics::minute(Time::parse('2026-12-05T12:01:59Z')));

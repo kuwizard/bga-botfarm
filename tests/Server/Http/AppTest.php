@@ -71,7 +71,7 @@ final class AppTest extends TestCase
         $asset = $app->handle(new Request('GET', '/assets/app.css'));
         self::assertSame([200, 'body{}', null], [$asset->status, $asset->body(), $asset->header('X-Request-Id')]);
 
-        $other = $app->handle(new Request('GET', '/'));
+        $other = $app->handle(new Request('GET', '/nothing'));
         self::assertSame([404, 'r'], [$other->status, $other->header('X-Request-Id')]);
     }
 
