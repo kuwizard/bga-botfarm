@@ -63,9 +63,9 @@ final class RouterScriptTest extends TestCase
         [$status, $headers, $body] = $this->request('POST', '/api/agent/heartbeat', '{}', ['X-Botfarm-Agent: 0.1.0']);
 
         // A fatal error comes back as a 200 with PHP's HTML error page, so check the shape, not only the status
-        self::assertSame(404, $status, "Body: {$body}\nServer stderr: " . $this->serverOutput());
+        self::assertSame(401, $status, "Body: {$body}\nServer stderr: " . $this->serverOutput());
         self::assertSame('application/json; charset=utf-8', $headers['content-type'] ?? null);
-        self::assertSame(['error' => 'not_found', 'message' => 'No route for POST /api/agent/heartbeat'], Json::decodeObject($body));
+        self::assertSame(['error' => 'unauthorized', 'message' => 'Missing "Authorization: Bearer <token>"'], Json::decodeObject($body));
         $id = $headers['x-request-id'] ?? '';
         self::assertMatchesRegularExpression('/^[0-9a-f]{12}$/', $id);
 

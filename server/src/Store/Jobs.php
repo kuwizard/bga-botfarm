@@ -126,6 +126,24 @@ final class Jobs
         );
     }
 
+    /**
+     * Returns every job leased to the client to `pending` at once, `attempt` unchanged: the
+     * client said goodbye on shutdown (§4.3), so none of them will be played there.
+     *
+     * @return list<int> the jobs released
+     */
+    public function releaseClient(int $clientId): array
+    {
+        /** @var list<int> $ids */
+        $ids = array_column(
+            $this->store->all("SELECT id FROM jobs WHERE client_id = ? AND state = 'leased' ORDER BY id", [$clientId]),
+            'id',
+        );
+        $this->setState($ids, JobState::Pending);
+
+        return $ids;
+    }
+
     /** @return list<int> leased jobs whose lease ended before `$now` */
     public function expiredLeaseIds(\DateTimeImmutable $now): array
     {

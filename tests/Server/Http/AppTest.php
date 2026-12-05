@@ -52,8 +52,8 @@ final class AppTest extends TestCase
         self::assertNotNull((new Meta(Store::open("{$this->dir}/state.db")))->get('migration.001_init'));
 
         // Errors are logged to the home's log
-        $response = $app->handle(new Request('POST', '/api/agent/heartbeat'));
-        self::assertSame([404, '{"error":"not_found","message":"No route for POST /api/agent/heartbeat"}'], [$response->status, $response->body()]);
+        $response = $app->handle(new Request('POST', '/api/agent/nothing'));
+        self::assertSame([404, '{"error":"not_found","message":"No route for POST /api/agent/nothing"}'], [$response->status, $response->body()]);
         $log = (string) file_get_contents("{$this->dir}/logs/server.log");
         self::assertStringContainsString('"kind":"http_refused"', $log);
         self::assertStringContainsString('"request":"' . $response->header('X-Request-Id') . '"', $log);
@@ -66,7 +66,7 @@ final class AppTest extends TestCase
     {
         mkdir("{$this->dir}/assets", 0777, true);
         file_put_contents("{$this->dir}/assets/app.css", 'body{}');
-        $app = App::create(Store::memory(), new Log(null, new FrozenClock()), "{$this->dir}/assets", static fn(): string => 'r');
+        $app = App::create(Store::memory(), new Log(null, new FrozenClock()), new FrozenClock(), "{$this->dir}/assets", static fn(): string => 'r');
 
         $asset = $app->handle(new Request('GET', '/assets/app.css'));
         self::assertSame([200, 'body{}', null], [$asset->status, $asset->body(), $asset->header('X-Request-Id')]);

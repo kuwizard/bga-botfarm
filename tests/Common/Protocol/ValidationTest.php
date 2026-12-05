@@ -31,6 +31,31 @@ final class ValidationTest extends TestCase
         $result = fn(array $change, int $i = 0) => ['results' => [array_replace($results['results'][$i], $change)]];
         $resultWithout = fn(string $key, int $i) => ['results' => [array_diff_key($results['results'][$i], [$key => 0])]];
 
+        yield 'stopping without a goodbye' => [
+            HeartbeatRequest::class,
+            array_replace($heartbeat, ['state' => 'stopping']),
+            'heartbeat.goodbye: missing; a heartbeat with state stopping is the goodbye and says why',
+        ];
+        yield 'stopping with a null goodbye' => [
+            HeartbeatRequest::class,
+            array_replace($heartbeat, ['state' => 'stopping', 'goodbye' => null]),
+            'heartbeat.goodbye: missing; a heartbeat with state stopping is the goodbye and says why',
+        ];
+        yield 'a goodbye while working' => [
+            HeartbeatRequest::class,
+            array_replace($heartbeat, ['goodbye' => ['reason' => 'shutdown']]),
+            'heartbeat.goodbye: only with state stopping, got state working',
+        ];
+        yield 'a goodbye with an unknown reason' => [
+            HeartbeatRequest::class,
+            array_replace($heartbeat, ['state' => 'stopping', 'goodbye' => ['reason' => 'tired']]),
+            'heartbeat.goodbye.reason: expected one of shutdown|restart, got "tired"',
+        ];
+        yield 'a goodbye with an unknown key' => [
+            HeartbeatRequest::class,
+            array_replace($heartbeat, ['state' => 'stopping', 'goodbye' => ['reason' => 'restart', 'in' => 5]]),
+            'heartbeat.goodbye: unknown key in',
+        ];
         yield 'not an object' => [HeartbeatRequest::class, 'hello', 'heartbeat: expected an object, got "hello"'];
         yield 'a list, not an object' => [HeartbeatRequest::class, [1, 2], 'heartbeat: expected an object, got an array'];
         yield 'unknown key' => [HeartbeatRequest::class, $heartbeat + ['extra' => 1], 'heartbeat: unknown key extra'];
@@ -50,7 +75,7 @@ final class ValidationTest extends TestCase
         yield 'bad enum' => [
             HeartbeatRequest::class,
             array_replace($heartbeat, ['state' => 'sleeping']),
-            'heartbeat.state: expected one of idle|working|draining|updating|preparing, got "sleeping"',
+            'heartbeat.state: expected one of idle|working|draining|updating|preparing|stopping, got "sleeping"',
         ];
         yield 'bad time' => [
             HeartbeatRequest::class,

@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Botfarm\Server\Http;
 
+use Botfarm\Common\Clock;
 use Botfarm\Common\Log;
 use Botfarm\Common\SystemClock;
+use Botfarm\Server\Api\AgentApi;
 use Botfarm\Server\Store\Clients;
 use Botfarm\Server\Store\Migrator;
 use Botfarm\Server\Store\Store;
@@ -31,9 +33,10 @@ final class App
      *
      * @param ?\Closure(): string $requestId a fixed id in tests
      */
-    public static function create(Store $store, Log $log, string $assetsDir = self::ASSETS, ?\Closure $requestId = null): self
+    public static function create(Store $store, Log $log, Clock $clock, string $assetsDir = self::ASSETS, ?\Closure $requestId = null): self
     {
         $router = new Router();
+        AgentApi::register($router, $store, $clock);
 
         return new self(new Kernel($router, new Auth(new Clients($store)), $log, $requestId), new StaticFiles($assetsDir));
     }
@@ -45,12 +48,25 @@ final class App
      */
     public static function fromEnvironment(array $env): self
     {
-        $home = self::home($env);
         $clock = new SystemClock();
-        $store = Store::open("{$home}/state.db");
+        $store = self::openStore($env, $clock);
+        $home = self::home($env);
+
+        return self::create($store, new Log("{$home}/logs/server.log", $clock), $clock);
+    }
+
+    /**
+     * The server home's database, with new migrations applied: for the server and the `farm` CLI,
+     * which works on the same file directly, so it works while the server is stopped.
+     *
+     * @param array<string, mixed> $env `getenv()`
+     */
+    public static function openStore(array $env, Clock $clock): Store
+    {
+        $store = Store::open(self::home($env) . '/state.db');
         (new Migrator($store, $clock))->migrate();
 
-        return self::create($store, new Log("{$home}/logs/server.log", $clock));
+        return $store;
     }
 
     /** @param array<string, mixed> $env */

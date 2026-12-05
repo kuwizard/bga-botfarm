@@ -1,0 +1,10 @@
+#!/usr/bin/env php
+<?php
+
+/** The server-side CLI (D-BF-9): everything is in Botfarm\Server\Cli\Farm, which the tests drive. */
+
+declare(strict_types=1);
+
+require __DIR__ . '/../vendor/autoload.php';
+
+exit(Botfarm\Server\Cli\Farm::main($argv, getenv(), STDOUT, STDERR));

@@ -7,7 +7,7 @@ namespace Botfarm\Server\Store;
 use Botfarm\Common\Time;
 use Botfarm\Server\Store\Record\Client;
 
-/** `clients`. Enrollment and status rules are B3's. */
+/** `clients`. Enrollment and status rules are in `Botfarm\Server\Clients`. */
 final class Clients
 {
     public function __construct(private readonly Store $store)
@@ -77,6 +77,20 @@ final class Clients
         $this->store->execute(
             'UPDATE clients SET last_seen = ?, last_heartbeat = ?, agent_version = ? WHERE id = ?',
             [Time::format($at), Store::jsonObject($heartbeat, 'heartbeat'), $agentVersion, $id],
+        );
+    }
+
+    /**
+     * Enrolling again under a name that exists: a new token, the new machine's info, and no longer
+     * retired. Settings, history and `last_seen` stay.
+     *
+     * @param array<string, mixed> $info
+     */
+    public function reenroll(int $id, ?string $location, string $tokenHash, array $info, string $agentVersion): void
+    {
+        $this->store->execute(
+            'UPDATE clients SET location = ?, token_hash = ?, info = ?, agent_version = ?, retired_at = NULL WHERE id = ?',
+            [$location, $tokenHash, Store::jsonObject($info, 'client info'), $agentVersion, $id],
         );
     }
 

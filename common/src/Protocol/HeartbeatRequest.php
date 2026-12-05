@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Botfarm\Common\Protocol;
 
-/** `POST /api/agent/heartbeat`, every 5 s (§4.3). Strict. */
+/**
+ * `POST /api/agent/heartbeat`, every 5 s, and once more when the agent stops: the goodbye, with
+ * `state: stopping` and a `goodbye` (§4.3). Strict; `goodbye` comes with `stopping` and only with it.
+ */
 final readonly class HeartbeatRequest implements Dto
 {
     /**
@@ -22,30 +25,39 @@ final readonly class HeartbeatRequest implements Dto
         public array $projectsReady,
         public array $events,
         public int $spooled,
+        public ?Goodbye $goodbye = null,
     ) {
     }
 
     public static function fromArray(mixed $data, ?string $path = null): static
     {
         $r = Reader::of($data, $path ?? 'heartbeat', [
-            'agent_version', 'state', 'metrics', 'held', 'running', 'projects_ready', 'events', 'spooled',
+            'agent_version', 'state', 'goodbye', 'metrics', 'held', 'running', 'projects_ready', 'events', 'spooled',
         ], strict: true);
+        $state = $r->enum('state', AgentState::class);
+        $goodbye = $r->dtoOrNull('goodbye', Goodbye::class, optional: true);
+        if (($state === AgentState::Stopping) !== ($goodbye !== null)) {
+            throw new ProtocolException($goodbye === null
+                ? "{$r->path('goodbye')}: missing; a heartbeat with state stopping is the goodbye and says why"
+                : "{$r->path('goodbye')}: only with state stopping, got state {$state->value}");
+        }
 
         return new static(
             $r->string('agent_version'),
-            $r->enum('state', AgentState::class),
+            $state,
             $r->dto('metrics', Metrics::class),
             $r->intList('held', min: 1),
             $r->dtoList('running', RunningJob::class),
             $r->dtoList('projects_ready', ProjectCode::class),
             $r->dtoList('events', Event::class),
             $r->int('spooled', min: 0),
+            $goodbye,
         );
     }
 
     public function toArray(): array
     {
-        return [
+        $array = [
             'agent_version' => $this->agentVersion,
             'state' => $this->state->value,
             'metrics' => $this->metrics->toArray(),
@@ -55,5 +67,10 @@ final readonly class HeartbeatRequest implements Dto
             'events' => array_map(fn(Event $e) => $e->toArray(), $this->events),
             'spooled' => $this->spooled,
         ];
+        if ($this->goodbye !== null) {
+            $array['goodbye'] = $this->goodbye->toArray();
+        }
+
+        return $array;
     }
 }

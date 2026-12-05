@@ -72,7 +72,7 @@ idempotency key.
 | Endpoint | Body | Reply |
 |---|---|---|
 | `POST /api/agent/enroll` (no bearer; `enroll_token` in body) | `{enroll_token, name, location, hostname, os, arch, wsl: bool, cpus, threads, mem_total_mb, php_version, php_extensions[], mysql_version, agent_version}` | `{client_id, token}` (token shown once, stored hashed) |
-| `POST /api/agent/heartbeat` every 5 s | `{agent_version, state: "idle\|working\|draining\|updating\|preparing", metrics: {cpu_pct, load1, mem_total_mb, mem_avail_mb, swap_total_mb, swap_used_mb, disk_free_mb, php_rss_mb, mysql_rss_mb, workers, host?: {mem_avail_mb, mem_total_mb}}, held: [job ids queued or running], running: [{job, pid, rss_mb, started_at}], projects_ready: [{project, code}], events: [{time, level: "info\|warn\|error", kind, text}], spooled: n}` | `{server_time, settings: {max_workers, projects[], paused, mem_floor_pct, offline_buffer_min, batch_size_override?}, commands: [{id, kind, args}], agent_target: {version, sha256} \| null}` |
+| `POST /api/agent/heartbeat` every 5 s, and once more on stop (the goodbye, below) | `{agent_version, state: "idle\|working\|draining\|updating\|preparing\|stopping", goodbye?: {reason: "shutdown\|restart"}, metrics: {cpu_pct, load1, mem_total_mb, mem_avail_mb, swap_total_mb, swap_used_mb, disk_free_mb, php_rss_mb, mysql_rss_mb, workers, host?: {mem_avail_mb, mem_total_mb}}, held: [job ids queued or running], running: [{job, pid, rss_mb, started_at}], projects_ready: [{project, code}], events: [{time, level: "info\|warn\|error", kind, text}], spooled: n}` | `{server_time, settings: {max_workers, projects[], paused, mem_floor_pct, offline_buffer_min, batch_size_override?}, commands: [{id, kind, args}], agent_target: {version, sha256} \| null}` |
 | `POST /api/agent/lease` | `{want, projects_ready}` | `{jobs: [{job, run, project, code, name, data, seed, env, batch_size, job_timeout_s}], bundles: {"<project>/<code>": {src: {url, sha256, bytes}, vendor: {url, sha256, bytes}}}}` |
 | `POST /api/agent/results` | `{results: [{job, attempt, status: "pass\|fail\|error\|cancelled", entry?, failure?, error?: {kind: "crash\|timeout\|memory\|setup", text}, peak_mb?, rss_mb?, duration_ms?, finished_at}]}` (batched, up to 200) | `{accepted: [job…], duplicate: [job…], rejected: [{job, reason}]}` |
 | `POST /api/agent/ack` | `{command_ids: [...], outcome: {id: "done\|failed: …"}}` | `{}` |
@@ -84,7 +84,32 @@ idempotency key.
 - `online`: under 15 s;
 - `lagging`: 15–60 s;
 - `lost`: over 60 s while the server has been up for more than 2 min (D-BF-11);
-- `offline`: lost for over 30 min, or the agent said goodbye on shutdown.
+- `offline`: lost for over 30 min, or the agent said goodbye with `reason: shutdown`.
+
+`restarting` is shown alongside, as `paused` is: the agent said goodbye with `reason: restart`.
+
+**The goodbye** is the last heartbeat, with `state: "stopping"` and a `goodbye` field. It is not a
+separate endpoint. The agent sends it from its SIGTERM/SIGINT handler (systemd/launchd stop, Ctrl-C)
+and before the exit 75 of a self-update (§7.7), in this order:
+1. stop leasing;
+2. kill running workers (SIGTERM, then SIGKILL after 3 s), with no result for their games;
+3. post the results already in the outbox, with a 3 s timeout;
+4. send the goodbye, with a 3 s timeout. Its body still carries `held`;
+5. exit.
+
+The whole sequence stays under 10 s, well inside systemd's 90 s stop timeout.
+- `reason: shutdown` (a signal from outside: Pavel stopped the service, Windows or WSL is going
+  down): the server returns **every job leased to the client to `pending` at once**, with `attempt`
+  unchanged, sets the client `offline`, and writes a `client_stopped` event, not `client_lost`, so
+  F5 sends no alert. After a 200 reply the agent empties `spool/held.json`, so it doesn't resume those
+  jobs. If the goodbye fails, `held.json` stays: on the next start the agent resumes them, and if the
+  server re-leased them meanwhile, the duplicate rules of §4.4 apply.
+- `reason: restart` (a self-update, the `restart_agent` command, the launcher's rollback): the
+  agent keeps `held.json` and resumes it on start (§7.2 E6). The server keeps the leases and
+  extends them by 5 min once. It shows `restarting` instead of `lagging` or `lost` for up to 2 min.
+  After that the normal statuses apply.
+- A crash, a kill -9, or a power cut sends no goodbye. That is the normal `lagging → lost →
+  offline` path, with leases expiring 5 min after the last heartbeat.
 
 `paused`, `draining` and `updating` are shown alongside.
 
@@ -240,7 +265,17 @@ Details §4.2–§4.3 leave open, as the DTOs implement them:
   outside localhost and `100.64.0.0/10`, or a cross-site write: a non-GET whose `Origin` isn't the
   server), `not_found` (404), `method_not_allowed` (405, with `Allow`), `internal` (500). Later
   commits may add codes. Every reply carries `X-Request-Id`; the server log has it on every
-  refused or failed request.
+  refused or failed request. An enroll token that is unknown, used or expired is `unauthorized`
+  too (B3).
+- **The goodbye** (B3): `goodbye` comes with `state: "stopping"` and only with it; either one
+  alone is `bad_request`. The reply to a goodbye carries no commands: they wait for the agent's
+  next start. The server keeps a `restart` goodbye's window as `restarting_until` in
+  `clients.last_heartbeat`; the next heartbeat replaces the body, and the window with it.
+- **Commands** (B3) go out once, and again on a later heartbeat if not acked 60 s after they were
+  sent, so an agent may see an id twice and treats an id it acked as done. An ack's id without an
+  `outcome` is `done`. Acking an unknown id, another client's, or one acked before changes nothing.
+- **Event times** are the agent's own (an event may wait in the spool); `last_seen` and the metrics
+  minute are the server's receive time (§13.9).
 
 ### D-BF-11 · The server may sleep
 
