@@ -1,0 +1,1195 @@
+# BF · Botfarm: one product for the BGA test harness and the random-play bot
+
+> **BF · A standalone repo (working name `bga-botfarm`) that runs the random-play bot of any of
+> Pavel's BGA games on any number of computers, and shows it all in one web page.** A server on
+> Pavel's Mac hands out games to play, keeps every result and failure in a database, and serves the
+> dashboard. A client agent on each computer (the attic laptop, a computer abroad with no public
+> address, the Mac itself) plays the games it is given, for the projects it is allowed, and updates
+> itself in seconds. The game repos keep only their own tests and a small manifest.
+> *Deliverable (BF):* from the dashboard, Pavel starts a 5000-seed Nemesis run on two clients and a
+> Robinson run on a third. He watches progress, rate, ETA, memory and online status per client, and
+> stops or syncs a run with one click. He reads the failures grouped into clusters with notes, and
+> replays a cluster on new code with one click. No shell script runs on the clients.
+
+This plan was written on 2026-12-05 in the Nemesis repo, after the attic laptop's freezes (§1), and
+moved to this repo's `doc/PLAN.md` in A1. Same working rhythm as the Robinson T-plans: **one commit
+per row of §12, each by a fresh Claude instance, staged by Claude and committed by Pavel before the
+next one starts.** Each instance reads §0–§4, its own block's section and the files its commit row
+names. It asks the open questions its commit depends on (§11) before writing code. When it finishes,
+it updates the "Current position" line below.
+
+**Current position:** A1 done (repo skeleton, CLAUDE.md, PROTOCOL.md). Q-BF-1…Q-BF-4 answered
+2026-12-05 (§11). Next: commit A2.
+
+---
+
+## 0. How to use this plan (for every Claude instance)
+
+1. **Read first:** §0–§4 in full, the section of your block (§5–§10), your row in §12, and every
+   file your row lists under "Read before". Files in the game repos are named by path from
+   `~/BGA/<repo>/`.
+2. **Never `git commit` or `git push`.** Stage with `git add` (always add new files in the same
+   turn). Finish by saying what changed, what is staged, and what Pavel should check by hand.
+3. **Tests come with the commit.** Every commit adds PHPUnit tests for what it builds, and runs
+   `composer test` and `composer phpstan` until they are green. The "Done when" column of §12 is the
+   acceptance check. Say which parts you could not check yourself (a WSL-only path, a second
+   computer).
+4. **Instrument, don't guess.** When something behaves unexpectedly on a real client, add a log
+   line or a probe and look. Don't reason it out. (§1 is what guessing cost: the first two
+   diagnoses of the freeze were wrong.)
+5. **Port, don't reinvent.** Several pieces exist already in the game repos, debugged the hard way
+   (SSH quirks, WSL keep-alive, MySQL in RAM, the GC fix). Each section says what to port from
+   where. Read the original and keep its comments' reasons in the new code.
+6. **The contracts in §4 are fixed.** If a commit needs a contract changed (an endpoint, a table, a
+   manifest key), change §4 of this plan in the same commit and say so in the summary.
+7. **Questions.** If something in your row is unclear or contradicts the code, stop and ask Pavel.
+   Don't pick silently.
+
+---
+
+## 1. Why: what happened, and what it taught
+
+The bot already runs on another computer: `composer bot-remote` in Nemesis and Robinson
+(`tools/tests/Game/BotRemote.php`, 715 lines). It works over SSH: a working-tree snapshot is
+git-pushed to a clone there, then ParaTest is launched with `setsid`, and `sync` brings
+`runs.jsonl` lines and failure files back. It has these problems:
+
+| Problem | Seen | Consequence for Botfarm |
+|---|---|---|
+| **Copied per project.** Harness and bot files exist in 3 repos (Nemesis, Robinson, Bomb Busters) and a 4th is coming. `Db.php`, `DbState.php`, `Jsonc.php`, `bga_tables.sql`, `bootstrap.php`, `paratest-timed.php` are identical; `BotRemote.php` differs by 84 lines, `BotRuns.php` by 70, `start-db.sh` by 27–49. Each fix has to be ported by hand (the 2026-12-05 fix still isn't in Robinson). | 2026-12 | One repo. Game repos depend on it (§6.1, §10). |
+| **The laptop froze for hours, night after night.** ParaTest builds one data set per game: 5000 seeds × 5 = 25,000 test objects, all held by PHPUnit. PHP's GC frees little each run, so it raises its threshold (30,001 → 100,001) and per-move cyclic garbage piles up. Workers grew to ~450 MB each; 16 of them overflowed WSL's 7.9 GB, and Linux swapped onto the vhdx (the "System" process at 450 MB/s on Windows). The WSL kernel journal (`journalctl -b -1 -k`) showed page allocation failures with swap full. Fixed in Nemesis with `RandomPlayTest::GC_EVERY = 25` and `--max-batch-size=20`: PHP flat at 2.87 GB after 55 min, where it had been 5.6 GB at 30 min. | 2026-12-05 | **No giant data provider ever again**: the agent gives each worker process a small batch of games and then a fresh process (§4.4). The **agent watches memory itself** and backs off before the kernel has to (§7.5). |
+| **Nobody saw it.** The run was "playing" for hours and only 100 games came back. Checking meant SSH plus `ps`, and SSH hung when the laptop was thrashing. | 2026-12-05 | Heartbeats with memory, swap and the RSS of PHP and MySQL, every 5 s, to a dashboard. "Lost" shows within a minute (§4.3, §8). |
+| **Seeds picked from a stale log.** `new:N` reads the Mac's `runs.jsonl`. When a sync failed, the next run replayed seeds the laptop had already played. | 2026-12-05 | The server is the only record of what was played. Seeds are picked there (§6.3). |
+| **SSH on Windows is fragile.** cmd.exe cuts the command line at 8191 characters. Quotes get mangled, so scripts go over as base64. `-t` loses output. `pkill -f` over SSH kills its own session. scp hangs. A `wsl.exe` has to be started through WMI just to keep the distro awake. | 2026-11/12 | Clients make outbound HTTP calls only. The agent is a systemd service inside WSL. SSH is kept for emergencies only, over Tailscale (§9). |
+| **A computer abroad has no public address.** Neither does the Mac. | upcoming | Tailscale on every machine: a private network where every machine reaches every other, through NAT, with no ports opened (§9.1). |
+| **`doc/test-failures.md` doesn't scale.** It is hand-written in each repo and grows to many MB, so it can't be read. 1,084 failure files sit in Nemesis alone (49 MB in `tools/bot-runs/`). `tools/replay-failures.sh` greps them. | 2026-12 | A failures database: every failure is stored and grouped into clusters, and each cluster has a status, notes, the code it was fixed in, and a replay button (§10). |
+
+Numbers measured this session, for sizing:
+- A game makes ~13,000 queries. MySQL runs native, not in a container: a round trip is 0.03 ms
+  natively, 0.2–0.35 ms in a container.
+- Twice as many workers as threads is fastest, because a game waits on MySQL between requests: 16
+  games took 173 s with 2× workers and 222 s with 1×.
+- At `-p 2` a game takes ~25 s of one worker on average (86 games in 1079 s). Branch games are much
+  longer.
+- MySQL's RSS levels off at ~1.6–1.7 GB with a 1 GB buffer pool. With `GC_EVERY`, a worker's RSS
+  stays at ~150–190 MB.
+- MySQL's data on an old SSD hit flush stalls of up to 197 s. Its datadir lives in `/dev/shm` on
+  Linux now (`tools/harness/start-db.sh`).
+
+---
+
+## 2. What it is
+
+```
+                 Pavel's Mac  (Tailscale: mac.<tailnet>.ts.net)
+ ┌───────────────────────────────────────────────────────────────────────┐
+ │  farm CLI ─────────┐                                                   │
+ │  (farm run …)      ▼                                                   │
+ │               botfarm server  ── php -S :8787 (router.php) ──┐         │
+ │               ├─ SQLite (state.db: runs, jobs, results,      │         │
+ │               │   failures, clusters, clients, metrics)      │         │
+ │               ├─ bundles/ (code + vendor tarballs)           │         │
+ │               ├─ ticker (leases, offline detection, alerts)  │         │
+ │               └─ export → ~/BGA/<game>/tools/bot-runs/       │         │
+ │                                                              │         │
+ │  browser: http://localhost:8787  (dashboard)  ◀──────────────┘         │
+ │  agent (optional: the Mac is a client too)                             │
+ └───────────────────────────────▲───────────────────────────────────────┘
+                                 │ HTTPS-free HTTP inside the tailnet (WireGuard-encrypted)
+         ┌───────────────────────┼─────────────────────────────┐
+         │ outbound only         │                             │
+ ┌───────┴──────────┐   ┌────────┴─────────┐          ┌────────┴─────────┐
+ │ attic laptop     │   │ computer abroad  │          │ …                │
+ │ Windows + WSL    │   │ no public IP     │          │                  │
+ │  botfarm-agent   │   │  botfarm-agent   │          │                  │
+ │  (systemd)       │   │                  │          │                  │
+ │  ├ MySQL 8.4.4   │   │  ├ MySQL         │          │                  │
+ │  │ (/dev/shm)    │   │  ├ workers ×N    │          │                  │
+ │  ├ workers ×N:   │   │  └ workspaces    │          │                  │
+ │  │ phpunit on a  │   └──────────────────┘          └──────────────────┘
+ │  │ batch of games│
+ │  └ workspaces/   │   projects allowed per client: nemesis, robinson, …
+ └──────────────────┘
+```
+
+- **Server** (`server/`, PHP 8.4): the only state. Agents never talk to each other.
+- **Agent** (`agent/`, PHP 8.4 CLI daemon): it enrolls, sends a heartbeat every 5 s, leases jobs,
+  runs MySQL and the workers, uploads results and updates itself.
+- **Kit** (`packages/bot-kit/`, a Composer package): the small piece inside each game repo. It
+  lists a run's games, plays a batch of them under PHPUnit, and writes each result as one JSON
+  line. Shipped to clients inside the code bundle's `vendor/`.
+- **Harness package** (`packages/harness/`, block K, later): the fake BGA and the MySQL helpers
+  shared by every game. Until block K, each game keeps its own harness. Botfarm does not depend on
+  it.
+- **CLI** (`bin/farm`): the same actions as the dashboard, plus JSON output for Claude.
+- **Dashboard**: server-rendered HTML and vanilla JS, polling a JSON endpoint every 2 s.
+
+The **unit of work is one game**: a PHPUnit data set such as `5p coop, seed 7` of
+`RandomPlayTest`, on one exact code. A **run** is the set of games for one project on one code,
+created by `farm run` or from the dashboard. Several runs, for several projects, can be active at
+once. Each client takes jobs only from the projects it is allowed (§4.5).
+
+---
+
+## 3. Decisions
+
+### D-BF-1 · PHP everywhere, no framework
+
+Server, agent, CLI and kit are all PHP 8.4. Reasons: Pavel reads and maintains PHP; every client
+needs PHP anyway, since the games are PHP; the code that already exists (BotRemote, BotRuns,
+start-db, setup-bot-linux) ports directly. Dependencies: `ext-pdo_sqlite`, `ext-curl`,
+`ext-pcntl`, `ext-posix`, `ext-zlib`/`ext-phar` for tarballs. Dev only: `phpunit/phpunit ^12` and
+`phpstan/phpstan` (level 8, strict rules for new code). **No** Laravel, Symfony, ReactPHP or Node
+build step.
+
+*Rejected:* Go for the agent (a single static binary, easy to self-update). It would be nicer for
+distribution, but it means a second language for Pavel, and the agent still has to drive PHP and
+MySQL on every client. Self-update works fine for a directory of PHP files (§7.7).
+
+### D-BF-2 · SQLite on the server, one file
+
+`~/.botfarm/server/state.db`, WAL mode, `busy_timeout=5000`, `foreign_keys=ON`. One writer at a
+time is plenty: N clients × one heartbeat every 5 s, plus results. The 25,000 jobs of a run are
+inserted in one transaction, 500 rows per statement. A failure's text is stored gzip-compressed.
+
+### D-BF-3 · HTTP polling, no websockets
+
+Agents call the server: a heartbeat every 5 s and a lease when they have capacity. Commands for the
+agent ("stop these jobs", "update", "drain") ride back on the heartbeat reply, so the longest a
+command waits is 5 s. The dashboard polls `/api/ui/state` every 2 s with an ETag. Polling keeps
+`php -S` workable: no request stays open. `PHP_CLI_SERVER_WORKERS=8` is enough for one user and a
+handful of clients.
+
+### D-BF-4 · Tailscale is the network
+
+Every machine (the Mac, each client, and Pavel's phone if he wants) joins Pavel's tailnet (free
+personal plan). The server binds to `127.0.0.1` and the Mac's Tailscale address only, never to the
+LAN or the internet. Tailscale handles NAT on both sides, so the computer abroad needs nothing
+opened. It also gives:
+- stable names (`attic-laptop.<tailnet>.ts.net`), so BotRemote's host-key LAN scan is not needed;
+- **Tailscale SSH** into any client for emergencies. This answers "connect to it and see it": the
+  dashboard shows the exact `ssh` command for each client.
+
+On top of that, every agent call carries a per-client bearer token (§4.3). Being on the tailnet is
+not enough to post results.
+
+*Rejected:* port-forwarding on the home router (it exposes the server, and the Mac's LAN address
+changes); a Cloudflare tunnel (public by default and extra moving parts); a reverse SSH tunnel from
+each client (fragile, and the same SSH pains as today).
+
+### D-BF-5 · A worker is a short-lived PHPUnit process on a small batch
+
+The agent writes a batch of up to `batch_size` games (default 10, set in the manifest) to a file.
+It starts the project's worker command (normally `phpunit … --filter RandomPlayTest`) with
+`BOTFARM_JOBS=<that file>`. The test's data provider, through the kit's trait, yields exactly those
+games. When the batch is done the process exits, and the next batch gets a new process. So:
+- the data provider never holds more than 10 data sets, and memory can't build up across games
+  (the root cause in §1);
+- the game code and its PHPUnit assertions stay as they are: the bot still runs locally with
+  `composer bot`;
+- per-game crash isolation is good enough: a fatal error loses at most the rest of a batch, and
+  those games are re-queued (§7.4);
+- process start costs ~0.3–0.5 s per batch (bootstrap plus claiming a harness schema), which is
+  under 0.5 % of ten ~25 s games.
+
+ParaTest is not used by the farm. The agent is the parallel runner.
+
+### D-BF-6 · The code bundle carries `vendor/`
+
+The server packs two tarballs per code: **src** (the snapshot's tree, as BotRemote sends it today:
+tracked plus untracked-not-ignored files, minus the manifest's `bundle.exclude`) and **vendor**
+(the Mac's `vendor/` with symlinks dereferenced, keyed by `sha1(composer.lock + kit version)`, so
+it is cached across runs). Clients need neither Composer nor GitHub access. The kit can be a
+Composer *path* repository pointing at `../bga-botfarm/packages/bot-kit` on the Mac (D-BF-9).
+Everything in vendor is pure PHP (phpunit, paratest, the kit), so it runs on any client with the
+required PHP. Composer's `platform_check.php` still guards the version.
+
+### D-BF-7 · The server is the record; the game repo gets an export
+
+Every result goes into `state.db`. For compatibility (`composer bot-report`, `bot.php`'s report,
+the replay commands, existing habits), the server also **exports** each result to the project's
+own `tools/bot-runs/runs.jsonl`, in today's line format, with `client` and `job` added. A failed
+game's text goes to `tools/bot-runs/failures/…txt` under today's path pattern. Export runs as
+results arrive (the server is on the same Mac). If the repo path is missing it waits, and the
+dashboard's **Sync** button (§8.3) runs it on demand. "Sync" also asks every agent to upload its
+spooled results at once (§7.6).
+
+### D-BF-8 · Failures live in a database, clustered
+
+This replaces `doc/test-failures.md` in every repo. Each failed game stores a structured failure
+(§4.6). A **signature** groups failures into **clusters**. A cluster has a status, Markdown notes
+with history, links to commits and bug ids, the code it was fixed in, and a **Replay** action that
+plays every failed game of the cluster again on current code. Claude works through the CLI
+(`farm failures --json`, `farm cluster note …`), never through a growing Markdown file (§10).
+
+### D-BF-9 · Repo layout
+
+```
+bga-botfarm/
+  bin/farm                    CLI (server-side commands; runs on the Mac)
+  bin/botfarm-server          start | stop | status | install-launchd
+  server/                     namespace Botfarm\Server
+    public/router.php         php -S entry
+    src/Http/ Store/ Api/ Ui/ Scheduler/ Bundles/ Export/ Failures/ Notify/
+    templates/ assets/        dashboard HTML/CSS/JS (no build)
+    migrations/NNN_*.sql
+  agent/                      namespace Botfarm\Agent (also shipped to clients as a release)
+    bin/botfarm-agent         enroll | run | status | self-test
+    src/Http/ Metrics/ Mysql/ Workspace/ Workers/ Guard/ Spool/ Update/
+    install/                  install.sh, install-windows.ps1, systemd unit, launchd plist
+  common/                     namespace Botfarm\Common: protocol DTOs, CodeId, Seeds, Json
+  packages/bot-kit/           composer package kuwizard/bga-bot-kit (namespace Botfarm\Kit)
+  packages/harness/           block K
+  tests/                      Server/ Agent/ Common/ Kit/ Integration/
+  doc/PLAN.md                 this plan
+  doc/PROTOCOL.md             §4, kept in step with the code
+  CLAUDE.md                   working agreements for the repo (copied from §0)
+```
+
+One Composer root for server, agent, common and tests. `packages/bot-kit` has its own
+`composer.json`, since game repos require it. It has no dependency on the rest of the repo: the
+kit must never pull the server into a game's vendor.
+
+### D-BF-10 · Names
+
+- Run ids are `<project>/<YYYYMMDD-HHMMSS>`. The time part is exported to the game as `BOT_RUN`,
+  as today.
+- Client names come from the installer (`attic-laptop`), with a free-text "location" label.
+- Code ids keep today's format, `<commit10>` or `<commit10>+<8 hex>`. The hash now comes from
+  the snapshot tree (`git write-tree` on the temporary index) instead of `git diff HEAD`, so an
+  untracked new file changes the id too: today it doesn't, although the file is shipped. The
+  change is noted in each game's README when it migrates (J1).
+
+---
+
+## 4. Contracts
+
+### 4.1 The project manifest: `botfarm.json` at the game repo's root
+
+```jsonc
+{
+  "name": "nemesis",                       // [a-z0-9-]+, unique on the server
+  "title": "Nemesis: Retaliation",
+  "requires": { "php": ">=8.4", "extensions": ["mysqli", "mbstring"], "mysql": "8.4" },
+  "bundle": { "exclude": ["img/", "doc/", "tools/bot-runs/", "tools/bga-client/", "node_modules/"] },
+  "bot": {
+    // Prints the run's games, one JSON object per line: {"name", "data", "seed"}. Run in the repo on the Mac.
+    "list":   ["php", "vendor/bin/botfarm-kit", "list", "--test", "BgaTools\\Tests\\Game\\RandomPlayTest",
+               "--provider", "games", "--seed-arg", "2"],
+    // Plays $BOTFARM_JOBS, writes one JSON line per game to $BOTFARM_RESULTS. Run in the extracted bundle.
+    "worker": ["php", "vendor/bin/phpunit", "-c", "tools/tests/phpunit.xml", "--group", "bot",
+               "--filter", "RandomPlayTest", "--do-not-cache-result", "--no-progress"],
+    "batch_size": 10,
+    "job_timeout_s": 1800,                 // one game; a branched game is the longest
+    "worker_budget_mb": 300,               // expected peak RSS of one worker, for sizing (§7.5)
+    "schema_prefix": "bga_harness_nemesis_bot",
+    "env": { "HARNESS_TRACE": "0", "XDEBUG_MODE": "off" },
+    "env_allowed": ["BOT_CANT_LOSE", "BOT_BRANCH", "HARNESS_SNAPSHOTS", "HARNESS_KEEP_DB"]
+  },
+  "results": {
+    "export_dir": "tools/bot-runs",        // D-BF-7; null to turn export off
+    "tally": ["round", "end"],             // keys of a result counted on the run page
+    "splits": {                             // optional sub-tallies, as bot.php's report
+      "Branches": "branch.index != null",
+      "Can't-lose": "branch == null && cantLose == true"
+    }
+  },
+  // How to play one game again locally; {seed} {name} {env} come from the result
+  "replay": "BOT_SEEDS={seed} {env} composer bot -- --filter '{name},'"
+}
+```
+
+`splits` use a tiny expression language: `key.path (==|!=) (null|true|false|number|"string")`
+joined by `&&`. The server evaluates it, and it is not PHP `eval`.
+
+### 4.2 The kit's files
+
+**`BOTFARM_JOBS`** (written by the agent), one line per game:
+```json
+{"job": 81234, "name": "5p coop, seed 7", "data": [5, "coop", 7]}
+```
+**`BOTFARM_RESULTS`** (appended by the kit, one line per finished game, `LOCK_EX`):
+```json
+{"job": 81234, "status": "pass|fail", "entry": { …today's runs.jsonl fields… },
+ "failure": null | { …§4.6… }, "peak_mb": 143.2, "duration_ms": 23411}
+```
+`entry` is opaque to the agent and the server, except `seed` and `result`. The server also reads
+the manifest's `tally` and `splits` keys from it.
+
+Worker environment, set by the agent: `BOTFARM_JOBS`, `BOTFARM_RESULTS`, `BOT_RUN` (time part of
+the run id), `BOT_CODE`, `HARNESS_DB_SCHEMA=<schema_prefix>` (the harness claims slots under it
+with `GET_LOCK`, as now), the manifest's `env`, the run's own `env` (only keys from
+`env_allowed`), and `BOTFARM_CLIENT=<client name>`.
+
+### 4.3 Agent ↔ server API
+
+All agent calls are `POST`s with JSON bodies, except downloads. They carry
+`Authorization: Bearer <client token>` and `X-Botfarm-Agent: <version>`. Errors come back as
+`{"error": "<code>", "message": "…"}` with 4xx/5xx. Every call is idempotent or carries an
+idempotency key.
+
+| Endpoint | Body | Reply |
+|---|---|---|
+| `POST /api/agent/enroll` (no bearer; `enroll_token` in body) | `{enroll_token, name, location, hostname, os, arch, wsl: bool, cpus, threads, mem_total_mb, php_version, php_extensions[], mysql_version, agent_version}` | `{client_id, token}` (token shown once, stored hashed) |
+| `POST /api/agent/heartbeat` every 5 s | `{agent_version, state: "idle\|working\|draining\|updating\|preparing", metrics: {cpu_pct, load1, mem_total_mb, mem_avail_mb, swap_total_mb, swap_used_mb, disk_free_mb, php_rss_mb, mysql_rss_mb, workers, host?: {mem_avail_mb, mem_total_mb}}, held: [job ids queued or running], running: [{job, pid, rss_mb, started_at}], projects_ready: [{project, code}], events: [{time, level: "info\|warn\|error", kind, text}], spooled: n}` | `{server_time, settings: {max_workers, projects[], paused, mem_floor_pct, offline_buffer_min, batch_size_override?}, commands: [{id, kind, args}], agent_target: {version, sha256} \| null}` |
+| `POST /api/agent/lease` | `{want, projects_ready}` | `{jobs: [{job, run, project, code, name, data, seed, env, batch_size, job_timeout_s}], bundles: {"<project>/<code>": {src: {url, sha256, bytes}, vendor: {url, sha256, bytes}}}}` |
+| `POST /api/agent/results` | `{results: [{job, attempt, status: "pass\|fail\|error\|cancelled", entry?, failure?, error?: {kind: "crash\|timeout\|memory\|setup", text}, peak_mb?, rss_mb?, duration_ms?, finished_at}]}` (batched, up to 200) | `{accepted: [job…], duplicate: [job…], rejected: [{job, reason}]}` |
+| `POST /api/agent/ack` | `{command_ids: [...], outcome: {id: "done\|failed: …"}}` | `{}` |
+| `GET /api/agent/bundle/{project}/{code}/src.tar.gz`, `…/vendor/{key}.tar.gz` | | the file; `ETag` = sha256 |
+| `GET /api/agent/release/{version}.tar.gz` | | the agent release |
+| `GET /install.sh`, `/install-windows.ps1` (no bearer; enroll token in the query) | | installers (§9.2) |
+
+**Client status**, computed from `last_seen` while the server is up:
+- `online`: under 15 s;
+- `lagging`: 15–60 s;
+- `lost`: over 60 s while the server has been up for more than 2 min (D-BF-11);
+- `offline`: lost for over 30 min, or the agent said goodbye on shutdown.
+
+`paused`, `draining` and `updating` are shown alongside.
+
+**Command kinds:** `cancel_jobs {jobs}`, `drain` (finish held jobs, lease nothing), `undrain`,
+`update_agent {version, sha256, mode: "drain|now"}`, `restart_agent`, `flush_spool`,
+`purge_workspace {project?}`, `restart_mysql`, `collect_diagnostics` (§7.5: journal excerpt,
+`free -m`, top processes; the result comes back as an event).
+
+### 4.4 Job lifecycle
+
+```
+pending ──lease──▶ leased(client, attempt, lease_until)
+   ▲                  │ result pass/fail ─────────▶ done
+   │                  │ result error (crash|timeout|setup) ─▶ attempt < 3 ? pending : error
+   │                  │ result error (memory)  ─▶ pending (doesn't count as an attempt; logged)
+   │                  │ result cancelled ─────────▶ cancelled
+   └── lease expired (client lost) ◀──┘
+```
+- A heartbeat's `held` list extends `lease_until = now + 5 min` for each job it names.
+- The ticker returns expired leases to `pending` (attempt unchanged), except during the server's
+  own first 2 min after start (D-BF-11).
+- **A late result** for a job that went back to `pending` or to another client is accepted if the
+  job isn't `done` yet. The other lease is then cancelled through `cancel_jobs` on its holder's
+  next heartbeat.
+- **A second result** for a `done` job is stored as a duplicate. If its `status`, `round` or `end`
+  differs from the first, the cluster `nondeterminism` gets an entry: the same seed on the same
+  code must replay the same game, and a difference is a harness bug worth knowing about.
+- Run status: `queued` (no job leased yet), `running`, `paused` (no new leases; running games
+  finish), `stopping` (cancel sent to holders), `done`, `stopped`. The ticker sets `done` when no
+  job is `pending` or `leased`.
+
+### 4.5 Scheduling
+
+On `lease {want}` from client C:
+1. Candidate runs are `running` runs whose project is in C's `projects` (`*` = all registered).
+   The run's `clients` must include C, or be empty for "any". C must meet the manifest's
+   `requires`: PHP version, extensions and MySQL major version, all reported at enroll and on each
+   agent start.
+2. Order: higher `priority` first. Within the same priority, the run with the fewest jobs leased
+   right now per unit of `weight` (default 1) goes first. This is fair share: two projects split C
+   evenly, and a run on a small client doesn't starve the others.
+3. Jobs come from one run per lease call where possible, all from the same code, so they batch.
+   Within a run, the lowest job ids go first (seed order), so a stopped run has played a
+   contiguous prefix.
+4. `want` is the agent's free capacity plus its prefetch target (§7.6). The server caps it at
+   `max_workers × batch_size × 2`, or at the run's `offline_hours` share (§7.6).
+
+### 4.6 A structured failure
+
+The kit builds it from the failing test (D2):
+```json
+{
+  "kind": "exception|assertion|validate|payload|timeout|stuck",
+  "class": "LogicException",
+  "message": "Nothing to pick from",            // first line, as today
+  "frame": "modules/php/Actions/RevealPlayerObjectives.php:88",   // first frame inside the game's code, null if none
+  "check": "B2",                                 // Validate/Payloads rule id when the game has one
+  "move": 107,                                   // index of the failing move
+  "moves_tail": ["…20 last moves…"],
+  "args": { … the args the last move was picked from … },
+  "trace": ["…last 10 requests' traces…"],
+  "text": "…the full text exactly as today's failure file…"
+}
+```
+**Signature** (G1) = `sha1(kind | class | normalize(message) | frame-without-line | check)`.
+`normalize` replaces numbers, ids and quoted values with placeholders
+(`/\b\d+\b/ → N`, `'…' → '…'`, `#\d+ → #N`), lowercases and squeezes whitespace. Pavel can merge
+and split clusters by hand (G2). The signature only gives the first grouping.
+
+### 4.7 Server tables (migration 001, extended by later commits only via new migrations)
+
+```sql
+CREATE TABLE projects   (id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, title TEXT, repo_path TEXT NOT NULL,
+                         manifest TEXT NOT NULL /* json */, added_at TEXT NOT NULL);
+CREATE TABLE codes      (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES projects,
+                         code TEXT NOT NULL, commit_sha TEXT NOT NULL, tree_sha TEXT NOT NULL,
+                         src_sha256 TEXT, src_bytes INTEGER, vendor_key TEXT, created_at TEXT NOT NULL,
+                         UNIQUE(project_id, code));
+CREATE TABLE vendors    (key TEXT PRIMARY KEY, sha256 TEXT NOT NULL, bytes INTEGER NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE runs       (id TEXT PRIMARY KEY /* nemesis/20261205-120110 */, project_id INTEGER NOT NULL REFERENCES projects,
+                         code_id INTEGER NOT NULL REFERENCES codes, status TEXT NOT NULL, priority INTEGER NOT NULL DEFAULT 0,
+                         weight REAL NOT NULL DEFAULT 1, seeds TEXT NOT NULL /* compact spec */, env TEXT NOT NULL /* json */,
+                         only_filter TEXT, clients TEXT /* json list or null */, offline_hours REAL,
+                         origin TEXT /* cli|ui|replay:<cluster> */, total INTEGER NOT NULL,
+                         created_at TEXT NOT NULL, started_at TEXT, finished_at TEXT, note TEXT);
+CREATE TABLE jobs       (id INTEGER PRIMARY KEY, run_id TEXT NOT NULL REFERENCES runs, name TEXT NOT NULL,
+                         data TEXT NOT NULL /* json */, seed INTEGER NOT NULL, state TEXT NOT NULL,
+                         client_id INTEGER REFERENCES clients, attempt INTEGER NOT NULL DEFAULT 0,
+                         lease_until TEXT, started_at TEXT, finished_at TEXT);
+CREATE INDEX jobs_run_state ON jobs(run_id, state, id);
+CREATE INDEX jobs_lease     ON jobs(state, lease_until);
+CREATE TABLE results    (job_id INTEGER PRIMARY KEY REFERENCES jobs, client_id INTEGER NOT NULL, status TEXT NOT NULL,
+                         entry TEXT /* json */, duration_ms INTEGER, peak_mb REAL, rss_mb REAL,
+                         failure_id INTEGER REFERENCES failures, received_at TEXT NOT NULL, exported_at TEXT);
+CREATE TABLE duplicates (id INTEGER PRIMARY KEY, job_id INTEGER NOT NULL, client_id INTEGER NOT NULL,
+                         status TEXT, entry TEXT, differs INTEGER NOT NULL, received_at TEXT NOT NULL);
+CREATE TABLE job_errors (id INTEGER PRIMARY KEY, job_id INTEGER NOT NULL, client_id INTEGER NOT NULL, attempt INTEGER,
+                         kind TEXT NOT NULL, text TEXT, at TEXT NOT NULL);
+CREATE TABLE failures   (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, job_id INTEGER, code_id INTEGER,
+                         seed INTEGER NOT NULL, name TEXT NOT NULL, env TEXT, kind TEXT, class TEXT, message TEXT,
+                         frame TEXT, check_id TEXT, move INTEGER, signature TEXT NOT NULL,
+                         cluster_id INTEGER REFERENCES clusters, text_gz BLOB NOT NULL, detail TEXT /* json rest */,
+                         source TEXT NOT NULL /* farm|import */, at TEXT NOT NULL);
+CREATE INDEX failures_cluster ON failures(cluster_id, at);
+CREATE TABLE clusters   (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, signature TEXT, title TEXT NOT NULL,
+                         status TEXT NOT NULL DEFAULT 'new' /* new|investigating|fix-pending|fixed|regressed|wontfix|flaky */,
+                         fixed_in_commit TEXT, fixed_at TEXT, merged_into INTEGER REFERENCES clusters,
+                         first_seen TEXT, last_seen TEXT, count INTEGER NOT NULL DEFAULT 0, links TEXT /* json */);
+CREATE TABLE signatures (signature TEXT PRIMARY KEY, cluster_id INTEGER NOT NULL REFERENCES clusters);  -- many → one after merges
+CREATE TABLE cluster_notes (id INTEGER PRIMARY KEY, cluster_id INTEGER NOT NULL, author TEXT NOT NULL /* pavel|claude */,
+                         body TEXT NOT NULL /* markdown */, at TEXT NOT NULL);
+CREATE TABLE clients    (id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, location TEXT, token_hash TEXT NOT NULL,
+                         info TEXT NOT NULL /* json from enroll */, settings TEXT NOT NULL /* json */,
+                         agent_version TEXT, last_seen TEXT, last_heartbeat TEXT /* json, latest only */,
+                         enrolled_at TEXT NOT NULL, retired_at TEXT);
+CREATE TABLE commands   (id INTEGER PRIMARY KEY, client_id INTEGER NOT NULL, kind TEXT NOT NULL, args TEXT,
+                         created_at TEXT NOT NULL, sent_at TEXT, acked_at TEXT, outcome TEXT);
+CREATE TABLE events     (id INTEGER PRIMARY KEY, client_id INTEGER, run_id TEXT, level TEXT NOT NULL, kind TEXT NOT NULL,
+                         text TEXT NOT NULL, at TEXT NOT NULL);
+CREATE TABLE metrics    (client_id INTEGER NOT NULL, minute TEXT NOT NULL, cpu_pct REAL, mem_avail_mb INTEGER,
+                         swap_used_mb INTEGER, php_rss_mb INTEGER, mysql_rss_mb INTEGER, workers INTEGER,
+                         games INTEGER, PRIMARY KEY(client_id, minute));   -- 1-min rollup, 14 days kept
+CREATE TABLE enroll_tokens (token_hash TEXT PRIMARY KEY, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, used_by INTEGER);
+CREATE TABLE releases   (version TEXT PRIMARY KEY, sha256 TEXT NOT NULL, bytes INTEGER NOT NULL, created_at TEXT NOT NULL, note TEXT);
+CREATE TABLE server_meta (key TEXT PRIMARY KEY, value TEXT);   -- started_at, target_agent_version, ui settings
+```
+All times are UTC ISO-8601 with `Z`. The UI shows local time.
+
+### D-BF-11 · The server may sleep
+
+The Mac sleeps, restarts or closes its lid. While the server is down, agents keep playing what they
+hold and spool results to disk (§7.6). On start, the ticker waits 2 min before declaring anyone
+lost or expiring a lease, so returning clients can re-send `held`. While any run is `running`, the
+server holds `caffeinate -is` (it prevents idle sleep and, on AC power, system sleep). This doesn't
+stop a closed lid on battery. For a night run with the Mac shut, `offline_hours` gives each client
+enough jobs up front (§7.6).
+
+---
+
+## 5. Block A · Foundations
+
+**A1 · Repo skeleton.** `composer.json` (PHP `>=8.4`; `ext-pdo_sqlite`, `ext-curl`, `ext-pcntl`,
+`ext-posix`, `ext-zlib`; dev deps PHPUnit 12 and PHPStan; autoload `Botfarm\Server\` →
+`server/src`, `Botfarm\Agent\` → `agent/src`, `Botfarm\Common\` → `common/src`). Scripts `test`
+and `phpstan`. Add `phpunit.xml`, `phpstan.neon` (level 8, all of `server/src agent/src
+common/src packages/bot-kit/src`), and `.gitignore` (`vendor/`, `.phpunit.cache`, `var/`).
+`CLAUDE.md` gets §0 rules 2–7 plus "Pavel commits; never `git stash` on a dirty tree; never
+`error_log()`: log through `Botfarm\Common\Log`". Also `README.md` (what it is, a link to
+`doc/PLAN.md`) and `doc/PROTOCOL.md` (§4 copied verbatim). One smoke test.
+
+**A2 · Common.** `common/src`:
+- `Json` (encode/decode with flags, throws `JsonException` with context);
+- `Clock` (an interface plus `SystemClock` and `FrozenClock` for tests; every time read in server
+  and agent goes through it);
+- `Seeds` (port `BotRuns::parseSeeds` and `bot.php`'s `compactSeeds` exactly, plus a `newSeeds`
+  helper that takes a set of played seeds);
+- `CodeId` (parse/format `<commit10>[+<8hex>]`);
+- `Log` (JSON lines to a file, levels, `context` arrays; the agent forwards warnings and errors as
+  heartbeat events);
+- `Protocol\*` DTOs for every body in §4.3 and §4.2, with `fromArray()` (validates types, rejects
+  unknown keys in the strict DTOs) and `toArray()`. Strict validation makes a bad agent fail loudly
+  instead of corrupting the DB.
+
+Tests: a round trip for each DTO, the seed specs from `BotRuns` tests and edge cases (`1-3,7`,
+ranges of size 1, 5000 seeds compacting to `1-5000`), and CodeId.
+
+---
+
+## 6. Block B/C · Server
+
+### 6.1 B · Core
+
+**B1 · Store.** `Store` (PDO SQLite; `transaction(callable)`; PRAGMAs from D-BF-2;
+`Store::open($path)` creates the directory). `Migrator` applies `server/migrations/NNN_*.sql` in
+order and records them in `server_meta`. Migration 001 = §4.7. Repositories, one class per
+aggregate (`Projects`, `Codes`, `Runs`, `Jobs`, `Results`, `Clients`, `Commands`, `Events`,
+`Metrics`): only SQL lives here, and no rules. Tests: in-memory SQLite, migration idempotence, a
+bulk insert of 25,000 jobs in under 2 s (assert it, it is the run-creation path).
+
+**B2 · HTTP kernel.** `server/public/router.php` serves `assets/` as static files and sends
+everything else to `Kernel::handle(Request): Response`. A small `Router` (method + pattern →
+handler). `Request` (from globals, or built by hand in tests) and `Response` (json/html/file/stream
+with headers). `Auth`: the agent bearer token is checked against `clients.token_hash` (sha256, with
+`hash_equals`); UI requests are allowed from `127.0.0.1` and from the Tailscale address range
+`100.64.0.0/10`. An optional UI password comes in Q-BF-5. Errors become §4.3's JSON shape, and
+every exception is logged with a request id. Tests drive `Kernel` in-process; there is no real
+socket in unit tests.
+
+**B3 · Enrollment, heartbeat, commands.**
+- `farm enroll-token [--ttl 24h]` prints a one-time token and the install one-liner (§9.2).
+- `/enroll` consumes the token and creates the client with default settings
+  `{max_workers: null (= auto), projects: ["*"], paused: false, mem_floor_pct: 12, offline_buffer_min: 60}`.
+- `/heartbeat` stores `last_seen`, `last_heartbeat` and the metrics rollup (upserting the current
+  minute's row, with `games` accumulated from results), events, and lease extensions (§4.4). It
+  returns settings, unsent commands (marked `sent_at`) and `agent_target`.
+- `/ack` records outcomes. `ClientStatus::of(client, now, serverStartedAt)` implements §4.3's
+  statuses.
+
+Tests: every status boundary, re-enrolling with a used token, a heartbeat from a retired client
+(401), commands delivered exactly once with redelivery when unacked after 60 s.
+
+**B4 · Queue.** `Scheduler::lease(client, want)` implements §4.5, in one transaction:
+`UPDATE jobs SET state='leased', client_id=?, attempt=attempt+1, lease_until=? WHERE id IN (…)
+AND state='pending'`, after choosing the ids, and it checks the changed-rows count. `Results::ingest`
+applies §4.4, all of it: late results, duplicates, errors and retries, and memory errors not
+counting as attempts. It creates the `failures` row (clustering is wired in G1; until then
+`cluster_id` is null) and marks the result for export. `Runs::refreshStatus`. Tests (the core of
+the server, so be thorough): two clients sharing one run; two runs of different projects with
+clients restricted per project; priority; fair share; requirements mismatch; lease expiry;
+the 2-min start grace; a late result after a re-lease; a duplicate that differs; three crashes
+leading to `error`; cancel; pause.
+
+**B5 · Ticker and service.** `bin/botfarm-server start` launches `php -S <bind>:8787
+server/public/router.php` with `PHP_CLI_SERVER_WORKERS=8`, plus `bin/botfarm-server tick`, a loop
+every 5 s that:
+- expires leases and refreshes run statuses;
+- turns `lost` into `offline` and writes `client_lost`/`client_back` events;
+- prunes metrics older than 14 days and events older than 30;
+- holds or releases `caffeinate -is` (spawned and killed by pid, D-BF-11);
+- calls `Notify` (§8.5).
+
+Also `stop` and `status`. `install-launchd` writes `~/Library/LaunchAgents/dev.botfarm.server.plist`
+(and `…ticker.plist`), with `KeepAlive` and logs in `~/.botfarm/server/logs/`. The bind address is
+`127.0.0.1` plus the address from `tailscale ip -4` when Tailscale is present (D-BF-4). Tests: the
+ticker logic against a `FrozenClock`. Process management is checked by hand: Pavel runs `start`,
+`status`, `stop`.
+
+### 6.2 C · Projects and code
+
+**C1 · Project registry.** `farm project add <path>` reads and validates `<path>/botfarm.json`
+against §4.1 with a hand-written validator that gives clear messages, and stores it. `farm project
+list|show|refresh <name>` (refresh re-reads the manifest; runs keep the manifest they started with,
+copied into the run at creation). Tests: valid and invalid manifests, every message.
+
+**C2 · Code bundles.** `Snapshot::take(repoPath): {commit, tree, code}`. Port
+`BotRemote::snapshot()` (a temporary index copied from the real one, `add -A`, `write-tree`,
+`commit-tree -p HEAD`); the real index is never touched. Code id per D-BF-10.
+`Bundler::src(project, snapshot)` runs `git archive --format=tar <commit>`, filtered by
+`bundle.exclude` (pathspec `:(exclude)`), gzipped, to `~/.botfarm/server/bundles/<project>/<code>/src.tar.gz`
+with its sha256. `Bundler::vendor(project)` hashes `composer.lock`, plus the kit's version read from
+`vendor/composer/installed.json`, into the key. A missing key is built with `tar -czhf` (`-h`
+dereferences the kit's path-repo symlink) from the Mac repo's `vendor/`; `vendor/bin` proxies have
+to keep working (check `vendor/bin/phpunit` runs from the extracted tree). Bundles are kept for codes
+of the last 10 runs per project, and vendors still referenced. Endpoints from §4.3 stream the file
+with an ETag. Tests: a temporary git repo fixture covering untracked files included, ignored files
+excluded, `exclude` honoured, the index left unchanged, and the same tree giving the same code id.
+Measure Nemesis's src and vendor sizes and write them here.
+
+**C3 · Runs.**
+`farm run <project> [--seeds new:5000|1-20|…] [--env K=V]… [--only '<regex on name>'] [--clients a,b] [--priority N] [--weight W] [--offline-hours H] [--replace] [--note "…"]`:
+1. snapshot and bundle (C2);
+2. `seeds`: `new:N` picks the N lowest seeds this project has never played on any code, from
+   `jobs` plus imported history (C4). This is the same rule as `BotRuns::newSeeds`, but the server
+   is the source;
+3. enumerate the games by running the manifest's `list` in the Mac repo with `BOT_SEEDS=<compact>`,
+   and keep the lines whose name matches `--only`;
+4. insert the run and its jobs;
+5. `--replace` stops the project's other active runs first (today's behaviour of starting a remote
+   run). Without it, both runs share the clients.
+
+It prints the run id, the game count, and the dashboard URL. `farm stop|pause|resume <run>`.
+`RunService` holds all of this; the CLI and the UI (F1) both call it. Tests: run creation with a
+fake `list` command, `new:` excluding played seeds, `--only`, `--replace`.
+
+**C4 · Export and import.**
+- `Exporter::pending()` appends each un-exported result's `entry` (plus `client` and `job`) to
+  `<repo>/<export_dir>/runs.jsonl`, and writes each failure's `text` to the path today's
+  `BotRuns::writeFailure` would give (`failures/<players>p-<variant>-seed<seed>-<code>.txt`; ask the
+  kit for the path, which the result line carries as `entry.file`). It stamps `exported_at`, runs
+  from the ticker every 5 s, and is idempotent.
+- `farm import <project>` loads the existing `runs.jsonl` and failure files into `jobs`/`results`/
+  `failures` with `source=import`, under a synthetic run per original `run` value (status `done`).
+  So `new:` and clusters see the past, and Nemesis's 17,912 lines and 1,084 failure files are not
+  lost. It is idempotent by (run, name, seed, code).
+
+Tests: export format byte-identical to `BotRuns::record` for a pass line and a fail line (take a
+real line as fixture), and the import→export round trip.
+
+### 6.3 Seeds, again
+
+`new:N` runs on the server **only**. The local `composer bot` (no farm) keeps reading the repo's
+`runs.jsonl`. Since the server exports into it, local runs also skip seeds the farm played.
+
+---
+
+## 7. Block D/E · Kit and agent
+
+### 7.1 D · The kit (`packages/bot-kit`, `Botfarm\Kit`)
+
+**D1 · Cases and results.**
+- `trait FarmCases`: `protected static function farmCases(callable $fallback): iterable`. When
+  `BOTFARM_JOBS` is set, it yields `name => data` from that file; otherwise it yields from the
+  game's own generator. The game's provider becomes
+  `return self::farmCases(fn() => self::gamesFromSeeds());`.
+- `FarmResults::record(int $job, string $status, array $entry, ?array $failure, float $peakMb, int $durationMs)`
+  appends §4.2's line. It finds `job` from the current data set name via a map loaded from
+  `BOTFARM_JOBS`.
+- `bin/botfarm-kit list --test <class> --provider <method> --seed-arg <i>` calls the static
+  provider with `BOT_SEEDS` from the environment and prints `{name, data, seed}` lines. Don't load
+  PHPUnit's runner; call the static method directly. Autoload is found from the cwd's
+  `vendor/autoload.php`.
+
+Tests: a fake test class in `packages/bot-kit/tests`.
+
+**D2 · Failures and memory.**
+- `FailureReport::fromThrowable(\Throwable $e, array $context): array` builds §4.6: the first game
+  frame is the first trace frame under the configured game dir (`modules/php` by default); `check`
+  is taken from Validate/Payloads messages by a configurable regex (`/^\[?([A-Z]\d+)\]?/`); `text`
+  is whatever the game already writes to its failure file.
+- `MemoryHygiene::afterMove(int $moves)` holds the GC_EVERY logic of
+  `RandomPlayTest.php` (`gc_collect_cycles()` every 25 moves), with the comment explaining why
+  ported verbatim.
+- `MemoryHygiene::startGame()` calls `memory_reset_peak_usage()`; `peakMb()` reads the peak.
+
+Tests: a failure built from a nested exception, frames outside the game dir skipped.
+
+**D3 · Nemesis adapter (in the Nemesis repo).**
+- `composer.json`: a path repository `../bga-botfarm/packages/bot-kit` (`symlink: true`) and
+  `require-dev kuwizard/bga-bot-kit: "*@dev"`.
+- `RandomPlayTest`: the provider through `FarmCases`; `MemoryHygiene` replaces the inline
+  `GC_EVERY` (keep the reason in a one-line comment pointing at the kit); on finish,
+  `BotRuns::record` → if `BOTFARM_RESULTS` is set, `FarmResults::record` with the entry and
+  `FailureReport`, else unchanged.
+- `botfarm.json` as in §4.1.
+
+Check by hand: `BOT_SEEDS=1-2 php vendor/bin/botfarm-kit list …` prints 10 lines; a hand-written
+`BOTFARM_JOBS` with 2 lines plus `BOTFARM_RESULTS=/tmp/r.jsonl` running the worker command plays 2
+games and writes 2 lines; `composer bot` with no farm env behaves exactly as before (same
+`runs.jsonl` lines).
+
+### 7.2 E · Agent overview
+
+One process, `botfarm-agent run`, with a loop that ticks every 250 ms:
+```
+every tick:   reap finished workers; read new lines of each worker's results file → outbox
+every 5 s:    heartbeat (send outbox events, held, metrics; receive settings/commands/target)
+when outbox:  POST /results (batched); on failure → spool to disk
+when capacity: lease (§7.6 sizing) → prepare bundles → start workers
+guard:        memory check every 2 s (§7.5)
+```
+Files live under `~/.botfarm/agent/`: `agent.json` (server URL, client id, token, chmod 600),
+`releases/<version>/`, `current` (symlink), `previous`, `workspaces/`, `mysql/`, `spool/`,
+`logs/`. Everything is non-blocking: `proc_open` workers, `curl_multi` HTTP with a 10 s timeout,
+and a failure backs off at 1 s, 2 s, 4 s … up to 30 s. A server that can't be reached never stops
+the games.
+
+**E1 · Skeleton.**
+- `botfarm-agent enroll --server URL --token T --name N [--location L]` gathers the §4.3 enroll
+  fields. `php_extensions` comes from `get_loaded_extensions()`, `mysql_version` from the MySQL
+  manager's binary (E2), and `wsl` from `WSL_DISTRO_NAME` or `/proc/version`.
+- `run` is the loop with heartbeat only: no jobs yet.
+- `Metrics`: Linux reads `/proc/meminfo`, `/proc/stat` (CPU % between two samples) and
+  `/proc/loadavg`, plus `df -Pk` of the workspace dir. PHP RSS is the sum of the workers'
+  `/proc/<pid>/status` VmRSS; MySQL RSS comes from its pid file. macOS uses `sysctl hw.memsize`,
+  `vm_stat`, and `ps -o rss= -p`.
+- On WSL, once a minute, an optional host sample:
+  `powershell.exe -NoProfile -Command "(Get-CimInstance Win32_OperatingSystem) | Select FreePhysicalMemory,TotalVisibleMemorySize | ConvertTo-Json"`
+  (~1 s, run asynchronously). It shows whether Windows itself is short, not just WSL.
+- `status` prints the local state.
+
+Tests: the parsers against captured `/proc` and `vm_stat` fixtures (capture real ones from the
+laptop and the Mac in this commit and save them under `tests/Agent/fixtures/`).
+
+**E2 · MySQL manager.** Port `tools/harness/start-db.sh` (Nemesis's version, which has the RAM
+datadir and the stale-lock fix; diff Robinson's and Bomb Busters' versions and keep anything only
+they have) into `Mysql`:
+- **find** the binary: `$BOTFARM_MYSQLD`, `~/.botfarm/mysql/bin/mysqld` (the installer's), Homebrew
+  `mysql@8.4`, then `PATH`;
+- **datadir**: `/dev/shm/botfarm-mysql` on Linux, `~/.botfarm/agent/mysql/data` on macOS (keep the
+  comment about the 197 s flush stalls);
+- **init** with `--initialize-insecure`, then set the root password `root`, which the harnesses
+  expect;
+- **flags**: the same flags as start-db.sh (binlog off, `innodb_flush_log_at_trx_commit=0`,
+  doublewrite off, port 3307, socket under `~/.botfarm/agent/mysql/`), plus
+  `--innodb-buffer-pool-size` from settings (default 1 GB);
+- a stale `mysql.sock.lock` is cleared when no mysqld runs on that datadir;
+- **health**: a `mysqli` connect every 10 s, restarting after 3 failures, with an event;
+- `restart_mysql` command.
+
+If a MySQL on 3307 is already up and wasn't started by the agent (the old start-db.sh's, or
+another user's), use it and say so in an event; don't kill it. Tests: the flag builder and
+datadir choice; the start itself is checked by hand on the Mac (`botfarm-agent mysql start|status|stop`
+subcommands for that).
+
+**E3 · Workspaces.** `Workspace::ensure(project, code, bundles)`:
+- download src and vendor (resumable with `Range` if the server supports it; otherwise a plain
+  retry), verify sha256, extract src to `workspaces/<project>/<code>/` and vendor to
+  `workspaces/_vendor/<key>/vendor`, then symlink `<code>/vendor → ../../_vendor/<key>/vendor`;
+- a `.ready` marker is written last; until then the heartbeat state is `preparing`;
+- check `requires` locally (PHP version, extensions) and refuse with a `setup` error result if they
+  aren't met;
+- GC keeps the 3 newest codes per project plus any held by a job, and vendors still linked;
+- when disk is short (under 2 GB free), stop leasing and raise an event.
+
+Tests: a fake server serving a real small tarball; sha mismatch; interrupted extraction (no
+`.ready`) retried; GC.
+
+**E4 · Workers.** `Pool`:
+- `target = settings.max_workers ?? 2 × threads` (the measured optimum, §1), lowered by the guard
+  (§7.5);
+- jobs held per (run, code) are cut into batches of `batch_size`. For each batch it writes
+  `spool/batches/<id>.jobs.jsonl`, sets §4.2's environment, and `proc_open`s the manifest's
+  `worker` argv with cwd = the code's workspace. stdout and stderr go to
+  `logs/workers/<batch>.log`, which is rotated and capped;
+- results: tail `<id>.results.jsonl` by offset each tick, and each complete line goes to the outbox
+  at once (live progress);
+- on exit, every job of the batch without a result becomes an `error {kind: crash, text: <last 4 KB of the log>}`;
+- timeout: the oldest job without a result after `job_timeout_s` kills the worker (SIGTERM, then
+  SIGKILL after 5 s), that job becomes `timeout`, and the rest of the batch is re-batched;
+- `cancel_jobs`: remove the jobs from queued batches; a running batch containing one is killed and
+  its other jobs re-batched;
+- `drain`: lease nothing, finish what is held, then report `idle`.
+
+Tests: a fake worker script (a PHP file that reads `BOTFARM_JOBS` and writes results with
+configurable delays, crashes and hangs) driven through the real `Pool`.
+
+**E5 · Memory guard.** Every 2 s:
+- `avail% = mem_avail / mem_total` (WSL: the WSL view; the host view is shown on the dashboard
+  only);
+- `avail% < mem_floor_pct` (12) or swap used grew by over 256 MB in 5 min → **stop leasing** and
+  lower the target by 1 every 30 s while it persists (a `memory_pressure` event);
+- `avail% < mem_floor_pct / 2` (6) → **kill the newest worker** at once. Its unfinished jobs get
+  `error {kind: memory}`: re-queued, no attempt counted (§4.4). Event `memory_kill`, level error;
+- recovery: avail% above floor + 8 for 2 min raises the target by 1, up to the configured target;
+- **sizing at start**:
+  `auto_target = min(2 × threads, floor((mem_total − mysql_buffer − 1 GB) / worker_budget_mb))`
+  using the largest `worker_budget_mb` of the projects allowed. The laptop: 7.9 GB, minus 1 GB, minus
+  1 GB, over 300 MB, is 19, so 16 (2 × 8) applies;
+- **previous boot**: on start, on Linux with `journalctl` available, read
+  `journalctl -b -1 -k --no-pager | grep -iE 'out of memory|page allocation failure|oom-kill'`. Any
+  hit becomes an error event `previous_boot_oom` with up to 20 lines. That is what found §1's cause,
+  and now it shows on the dashboard by itself;
+- `collect_diagnostics` sends `free -m`, `vmstat 1 3`, the top 10 processes by RSS, and the
+  journal excerpt.
+
+Tests: the guard's state machine against scripted metric sequences.
+
+**E6 · Offline and spool.**
+- **Prefetch**: held jobs ≥ running plus `ceil(rate_per_min × offline_buffer_min)`, where rate is
+  the measured games per minute over the last 10 min (before any measurement: `target × 2`). If the
+  run has `offline_hours`, the agent asks for its share up front:
+  `rate × 60 × offline_hours`, and the server caps it at the run's pending count × the client's
+  share of total fleet rate.
+- **Spool**: results that fail to post are appended to `spool/results.jsonl`, sent oldest first on
+  reconnect, and the file is truncated only after a 200 reply. `flush_spool` forces it.
+- On start, the agent re-reads unsent spool and held jobs (`spool/held.json`, rewritten on every
+  change) and resumes them. A restart (update, crash, reboot) loses at most the games in progress.
+- **Integration test** (`tests/Integration/FarmTest.php`): a real server (`php -S` on a random
+  port, temporary DB), a real agent with the fake worker and a fake project. It covers: create a
+  run of 200 jobs, two agents, kill the server for 10 s mid-run, restart it, kill one agent, and
+  end with every job done exactly once, its duplicates recorded, and the counts right. This test is
+  the main guard for the whole system; keep it under 60 s.
+
+**E7 · Agent releases and self-update.** See §7.7.
+
+### 7.7 Self-update ("quick client updates")
+
+- `farm agent publish [--note "…"]` tars `agent/` + `common/` + `vendor/` (production deps only,
+  `composer install --no-dev` into a temp dir) as `release/<version>.tar.gz`. The version is
+  `<farm-commit10>[+<8hex>]`, as code ids. It registers the release and sets it as target (or
+  `--no-target`).
+- The heartbeat reply carries `agent_target`. When it differs from the running version and auto
+  update is on (the default; can be turned off per client), the agent downloads, verifies,
+  extracts to `releases/<version>/`, and runs `releases/<version>/bin/botfarm-agent self-test`
+  (it loads every class, parses the config and reaches the server). It then waits per `mode`:
+  `drain` (default: running batches finish, held jobs that haven't started stay held and resume
+  after the restart) or `now` (running batches killed, their jobs `error {kind: memory}`, which
+  doesn't count as an attempt). Then it swaps the `current` symlink (keeping `previous`) and
+  exits 75.
+- **Launcher**: systemd `ExecStart=~/.botfarm/agent/bin/launcher` is a 30-line sh script. It runs
+  `current/bin/botfarm-agent run`; if that exits non-zero within 60 s three times in a row, it
+  switches `current` back to `previous` and sends a `rollback` event at the next start. It always
+  restarts, through systemd's `Restart=always`.
+- A **game-code** fix is not an agent update. It's a new run: `farm run nemesis --replace` (or the
+  dashboard's "Restart on current code", F3) stops the old run's pending jobs, and clients pick up
+  the new bundle on their next lease, within seconds.
+
+Tests: the update state machine with a fake release; the launcher's rollback with a release whose
+`run` exits 1 at once (shell test run by PHPUnit through `proc_open`).
+
+---
+
+## 8. Block F · Dashboard
+
+**Design.** One page app without a framework. `server/templates/*.php` render the shell, and
+`assets/app.js` (ES modules, no build) polls `/api/ui/state?since=<etag>` every 2 s and re-renders
+the parts that changed. Charts are inline SVG sparklines drawn by a 60-line helper; no chart
+library. CSS: tokens on `:root`, light and dark through `prefers-color-scheme`, system font,
+dense tables. It must work at phone width (Pavel checking from bed through Tailscale on the
+phone). Load the `frontend-design` skill before F2.
+
+**F1 · UI API.**
+- `GET /api/ui/state` returns everything the overview needs, in one JSON:
+  - clients: status, settings, latest metrics, sparkline data (last 60 min from `metrics`), held
+    and running counts, version, last event;
+  - active and recent runs: counts per state, per-client done counts, rate over 10 min, ETA,
+    failures, top clusters;
+  - the target agent version;
+  - the server's start time.
+  
+  ETag is the max of change counters kept in `server_meta`, bumped on writes.
+- Actions are `POST /api/ui/...`:
+  - runs: `runs/{id}/stop|pause|resume|priority|clients`, `runs/{id}/restart-on-current` (C3
+    `--replace` with the same seeds and settings, on a new snapshot), `runs` (create: the same
+    fields as `farm run`);
+  - clients: `clients/{id}/settings`, `clients/{id}/command` (`drain|undrain|restart_agent|flush_spool|purge_workspace|restart_mysql|collect_diagnostics`),
+    `clients/{id}/update`, `clients/{id}/retire`;
+  - `sync` (D-BF-7: `flush_spool` to every online client, then `Exporter::pending()` now, replying
+    with the counts);
+  - `agent/target`.
+  
+  Every action goes through the same services as the CLI. Tests: the shape of `state` against a
+  seeded DB, and each action's effect.
+
+**F2 · Overview page** (`/`).
+- **Top bar**: total games/min, games done today, active runs, clients online / total, and a
+  **Sync** button with its last result.
+- **Clients**: one card each, showing
+  - a status dot (online, lagging, lost, offline, paused, draining, updating) and the name;
+  - the location;
+  - projects allowed;
+  - workers running / target, games/min;
+  - a memory bar (used, available, swap in red) with the PHP and MySQL RSS split;
+  - CPU %;
+  - a 60-min sparkline of available memory;
+  - version (amber when it isn't the target);
+  - "last seen 3 s ago";
+  - the last warning event.
+  
+  Click through to the client page.
+- **Runs**: one row each, showing project, code, note, and a progress bar segmented
+  pass/fail/error/running/pending with numbers; a per-client "done" chip list; rate, ETA, and
+  started at. Buttons: **Stop**, **Pause/Resume**, **Restart on current code**.
+- **New failures**: clusters with new members in the last 24 h. Click through to the cluster page.
+- A **New run** form (project, seeds, env, only, clients, priority, offline hours, note).
+
+**F3 · Run page** (`/runs/{id}`): the header with status and buttons as F2. Then:
+- per-client table: done, failed, errors, games/min, mean duration, peak RSS;
+- tallies by the manifest's `tally` and `splits`, exactly as `bot.php report()` prints them (port
+  the rendering logic: `tally()` with its sort order);
+- failures of this run grouped by cluster, each linked;
+- job errors (crash, timeout, memory) with text;
+- a duration histogram;
+- the "seeds" spec, env and code, with a copy button for the `farm run` command that would
+  re-create the run.
+
+**F4 · Client page** (`/clients/{id}`):
+- 24 h charts of available memory with swap, PHP and MySQL RSS, workers, games/min, and CPU;
+- running jobs with RSS and age;
+- the event log (filter by level);
+- a settings form (max workers, or auto with the computed value shown; projects allowed, as
+  checkboxes of registered projects; mem floor; offline buffer; paused; auto-update);
+- command buttons (§4.3);
+- the copyable `ssh <user>@<name>` (Tailscale) command and the enroll info (OS, threads, PHP,
+  MySQL).
+
+**F5 · Alerts** (`Notify`, used by the ticker): macOS notifications through
+`osascript -e 'display notification …'` for:
+- a client lost for over 2 min, and when it's back;
+- `memory_kill` and `previous_boot_oom`;
+- a run finished, with a summary;
+- a new cluster;
+- an agent rollback.
+
+They are rate-limited (one per kind per client per 10 min) and can be turned off per kind in
+`server_meta`. Other channels come in Q-BF-6.
+
+---
+
+## 9. Block H · Network and installation
+
+### 9.1 Tailscale
+
+**H1 · Tailscale, documented and checked.**
+`doc/NETWORK.md`:
+1. install Tailscale on the Mac (App Store or standalone); log in;
+2. on each client, install it **inside WSL** (`curl -fsSL https://tailscale.com/install.sh | sh`,
+   `sudo tailscale up --ssh`). WSL needs systemd enabled (`/etc/wsl.conf`: `[boot] systemd=true`).
+   Inside WSL is chosen over the Windows app because the agent and SSH both live in Linux; with the
+   Windows app, WSL2's NAT would sit between them;
+3. enable MagicDNS; turn off key expiry for the client machines (the admin console), so the
+   computer abroad doesn't drop off after 180 days;
+4. the server URL is `http://<mac>.<tailnet>.ts.net:8787`.
+
+Then the dashboard's "connect" command for a client is `ssh <user>@<client>` through Tailscale SSH.
+
+`bin/botfarm-server doctor` checks that Tailscale is up, the bind addresses, that a client can
+connect (`tailscale ping`), and the clock skew reported by heartbeats. **Spike before H2**: on the
+attic laptop, check that Tailscale inside WSL survives a Windows reboot and a WSL shutdown, and
+reconnects after Windows sleep. Write the result here.
+
+### 9.2 Installers
+
+**H2 · Linux / WSL client installer.** `agent/install/install.sh`, served by the server at
+`/install.sh?token=<enroll token>`. It is idempotent, and absorbs `tools/harness/setup-bot-linux.sh`.
+Port it and keep every comment's reason (C.UTF-8, sudo prompt check, PHP 8.4 or Ubuntu's 8.5, libaio
+names, glibc2.28 MySQL builds, the libncurses issue), minus Composer, plus `php-curl`, `php-sqlite3`
+(not needed on the client; skip it), `php-pcntl` (built into Ubuntu's cli). Steps:
+1. packages;
+2. MySQL 8.4.4 tarball into `~/.botfarm/mysql`;
+3. the agent's current release from the server, into `~/.botfarm/agent/releases/`, then `current`;
+4. `botfarm-agent enroll`;
+5. a systemd **user** unit `botfarm-agent.service` (`Restart=always`, `KillMode=control-group`,
+   `MemoryMax` unset) plus `loginctl enable-linger $USER`, so it runs without a login;
+6. start, then print the dashboard link.
+
+On WSL it then prints the Windows steps (H3).
+
+**H3 · Windows host script.** `agent/install/install-windows.ps1` (run once as the user, in an
+elevated PowerShell):
+- writes `%UserProfile%\.wslconfig`:
+  ```
+  [wsl2]
+  memory=<Q-BF-7>
+  swap=2GB
+  vmIdleTimeout=-1
+  ```
+  then reports `wsl --shutdown` is needed;
+- a Scheduled Task "Botfarm keep WSL" at logon and at startup (whether or not the user is logged
+  on) running `wsl.exe -d <distro> --exec /bin/sleep infinity`, hidden. It replaces BotRemote's
+  WMI trick: WSL shuts the distro down ~15 s after its last Windows-side client, and this task is
+  that client;
+- power plan: never sleep on AC (`powercfg /change standby-timeout-ac 0`);
+- optional: Windows Update active hours set to the night.
+
+It prints what it changed. Pavel runs it once on the laptop. Check by hand: reboot the laptop
+without logging in; it reappears on the dashboard within 2 min.
+
+**H4 · Mac client mode.** `agent/install/install-mac.sh`: Homebrew `mysql@8.4` (already there for
+the harness), the agent under `~/.botfarm/agent`, and a launchd agent `dev.botfarm.agent.plist`. By
+default it is paused (`settings.paused = true`), so the Mac only plays when Pavel un-pauses it on
+the dashboard; it is his work machine.
+
+---
+
+## 10. Block G · Failures database (replaces `doc/test-failures.md`)
+
+**G1 · Clusters.** `Failures\Signature::of(array $failure): string` per §4.6.
+`Failures\Clusterer::assign(failureId)`:
+- an existing signature → that cluster (following `merged_into`);
+- a new one → a new cluster `status=new` with `title = class: normalized message @ frame`.
+
+If the cluster was `fixed` and the failure's code contains `fixed_in_commit`
+(`git -C <repo> merge-base --is-ancestor <fixed> <failure commit>`), the status becomes `regressed`
+and alerts. If the code doesn't contain the fix, the failure counts as "on old code", with no change
+of status: a run still playing an old code (§1's run `20261130-232354`) doesn't reopen anything.
+
+Wired into `Results::ingest` and `farm import`. `farm failures recluster <project>` re-runs it
+after the normalizer changes, keeping manual merges.
+
+Tests: fixtures are real failure texts copied from Nemesis `tools/bot-runs/failures/` (pick ~30
+covering the clusters A–I named in its current `doc/test-failures.md`). Assert they group as
+written there: that file is the ground truth for the normalizer.
+
+**G2 · Triage model.**
+- Statuses: `new → investigating → fix-pending → fixed`, plus `regressed`, `wontfix`, `flaky`.
+- **Notes**: Markdown, append-only with author and time; the latest is shown first. Editing writes
+  a new note.
+- **Links**: commits, BGA bug ids, other clusters.
+- `fixed_in_commit` is set when marking fixed (required).
+- **Merge** A into B: signatures move, A gets `merged_into=B`, counts recomputed.
+- **Split**: move selected failures to a new cluster, and pin their signature there.
+
+Services plus CLI:
+```
+farm failures <project> [--status new,regressed] [--since 7d] [--json]
+farm cluster show <id> [--json] [--samples 3]      # notes, counts per code, sample texts
+farm cluster note <id> [--author claude] <markdown | -> # from stdin
+farm cluster status <id> <status> [--fixed-in <commit>]
+farm cluster merge <from> <into> | split <id> --failures 1,2,3
+farm failure show <id> [--json]                     # full text
+```
+`--json` output is stable and documented in `doc/PROTOCOL.md`, so Claude instances can triage
+with it. Tests for every transition and the CLI's JSON shapes.
+
+**G3 · Failures UI.**
+- `/failures?project=`: the cluster list, with status, title, count, on current code / old code,
+  first and last seen, the codes seen, and the latest note's first line. Filter by status and
+  project; sorted by "new or regressed first, then count in the last 7 days".
+- `/clusters/{id}`:
+  - header with a status picker, the fixed-in commit, links, merge and split;
+  - the notes thread with a Markdown editor (textarea plus preview; a tiny Markdown renderer,
+    headings, lists, code, links, no HTML passthrough);
+  - counts per code (a bar per code: failed / replayed);
+  - the member list (seed, name, code, client, date), each opening the failure viewer;
+  - the **Replay** panel (G4).
+- `/failures/{id}`: the viewer. `text` is shown with its sections collapsible (message, moves,
+  args, traces), long lines wrapped, and search inside. It also shows the copyable local replay
+  command from the manifest's `replay` template and the run, client and duration.
+
+**G4 · Replay a cluster.** `farm cluster replay <id> [--code current|<code>] [--failures …] [--clients …]`
+and the Replay button create a run (`origin=replay:<cluster>`, priority 10) whose jobs are exactly
+the cluster's failed (name, seed, env) triples, deduplicated, on a new snapshot of the repo's
+working tree. This ports `tools/replay-failures.sh`: same deduplication, same "one seed once"
+rule, but the env is per job (BOT_BRANCH, BOT_CANT_LOSE taken from each failure's entry), so one
+run covers them all. The cluster page shows each replay run: N played, M failed (still in this
+cluster), K failed elsewhere (other clusters, linked), and a **Mark fixed in <commit>** button when
+M = 0. `<commit>` is the replay code's commit; if the code is dirty, the dialog asks for the commit
+once Pavel has committed. Tests: replay run creation from a seeded cluster; env per job; the result
+summary.
+
+**G5 · Retire the Markdown files.** In each game repo (done during J), `doc/test-failures.md` is
+imported once as a note on the matching clusters. Claude does that mapping, Pavel checks it. The
+file then becomes a single line pointing to the dashboard and the CLI. Each repo's `CLAUDE.md`, and
+the `bga-test-harness` skill's triage section, change to: "triage with `farm failures <project>
+--json`; record findings with `farm cluster note`; never write a failures Markdown file". The skill
+edit is listed for Pavel; Claude doesn't edit skills unasked.
+
+---
+
+## 11. Open questions (ask before the commit named)
+
+- ~~**Q-BF-1**~~ CLOSED 2026-12-05 (Pavel): `bga-botfarm`, CLI `farm`. Pavel creates the repo
+  (`~/BGA/bga-botfarm`); whether it goes to GitHub is his call later and changes nothing here.
+- ~~**Q-BF-2**~~ CLOSED 2026-12-05 (Pavel): the 4th project is **Trickerion** (`~/BGA/bga-trickerion`).
+  It has no harness or bot yet; that comes later and is not part of BF. J3 shrinks to
+  `doc/ADDING_A_PROJECT.md` (the checklist a future harness/bot for Trickerion or Bomb Busters
+  follows to join the farm), verified on paper against Trickerion's layout, with no Trickerion code.
+- ~~**Q-BF-3**~~ CLOSED 2026-12-05 (Pavel): Tailscale, on the condition that it's free. The
+  Personal plan was free for personal use at last check (Claude's knowledge, not re-checked). H1
+  confirms it on tailscale.com/pricing before anything is installed, and stops to ask Pavel if it
+  isn't.
+- ~~**Q-BF-4**~~ CLOSED 2026-12-05 (Pavel): Composer path repository
+  `../bga-botfarm/packages/bot-kit`, symlinked (D-BF-6). It assumes every game repo sits next to
+  `bga-botfarm` in `~/BGA/`. If it causes trouble, switch to a VCS repository; only D3/J2's
+  `composer.json` lines and C2's vendor key change.
+- **Q-BF-5** (B2): dashboard auth. Proposed: none on localhost; on the tailnet, Tailscale identity
+  is enough, since only Pavel's devices are on it. Add a password anyway?
+- **Q-BF-6** (F5): alerts beyond macOS notifications (Telegram bot, ntfy.sh to the phone)? Proposed:
+  macOS only in F5; ntfy later if wanted.
+- **Q-BF-7** (H3): WSL's memory cap on the 16 GB laptop. Today 7.9 GB (the default half). With the
+  guard, 10–11 GB would allow more workers. Windows itself needs ~3–4 GB.
+- **Q-BF-8** (J1): keep `composer bot` (local ParaTest on the Mac, no farm) as it is for quick
+  local runs? Proposed: yes, unchanged; `composer bot-farm` added; `bot-remote` removed.
+- **Q-BF-9** (C4): import the whole history (Nemesis 17,912 games and 1,084 failure files;
+  Robinson's), or start empty? Proposed: import, since `new:` needs it.
+- **Q-BF-10** (block K): start the shared harness package right after J, or after a few weeks of
+  the farm in use?
+- **Q-BF-11** (E4): Robinson's browser bot (`tools/bga-client`, Playwright): a farm job type later,
+  or out of scope? Proposed: out of scope for BF, possible as block M.
+
+---
+
+## 12. Commit sequence
+
+Dependencies:
+```
+A1 ─ A2 ─┬─ B1 ─ B2 ─ B3 ─ B4 ─ B5
+         │              └────────┬─ C1 ─ C2 ─ C3 ─ C4
+         ├─ D1 ─ D2 ─ D3 (Nemesis repo; needs C1's manifest format)
+         └─ E1 ─ E2 ─ E3 (needs C2) ─ E4 (needs B4, D1) ─ E5 ─ E6 (needs C3) ─ E7
+ F1 (needs B4, C3) ─ F2 ─ F3 ─ F4 ─ F5
+ G1 (needs B4, C4) ─ G2 ─ G3 (needs F2) ─ G4 (needs C3) ─ G5 (with J)
+ H1 ─ H2 (needs E7) ─ H3 ─ H4
+ J1 … J4 (needs everything above)
+ K, L later
+```
+**Milestone 1 (walking skeleton) = through E4 + C3**: a run created by `farm run` on the Mac,
+played by an agent on the Mac, results in the DB and exported to Nemesis's `runs.jsonl`. Pavel
+checks it before F and H start.
+
+| # | Contents | Read before | Done when |
+|---|---|---|---|
+| A1 | Repo skeleton, CLAUDE.md, PROTOCOL.md (§5) | §0–§4 | `composer test` and `composer phpstan` green on an empty project |
+| A2 | Common: Json, Clock, Seeds, CodeId, Log, Protocol DTOs (§5) | Nemesis `tools/tests/Game/BotRuns.php` (parseSeeds), `tools/bot.php` (compactSeeds) | DTO round-trip and seed tests pass |
+| B1 | Store, Migrator, migration 001, repositories (§6.1) | §4.7 | 25,000-job insert under 2 s in a test |
+| B2 | Kernel, Router, Request/Response, Auth (§6.1) | §4.3 | in-process requests: 401 without a token, JSON errors |
+| B3 | Enroll tokens, enroll, heartbeat, commands, ClientStatus (§6.1) | §4.3, D-BF-11 | status boundaries and once-only command delivery tested |
+| B4 | Scheduler and result ingest (§6.1, §4.4, §4.5) | §4.4, §4.5 | the scenario list in B4 all tested |
+| B5 | Ticker, server start/stop/status, launchd, caffeinate (§6.1) | D-BF-11 | Pavel: `botfarm-server start`, `status` shows both processes, dashboard placeholder answers on 8787 |
+| C1 | Manifest validation, `farm project add/list/show/refresh` (§6.2) | §4.1 | every invalid manifest gives a clear message |
+| C2 | Snapshot, src and vendor bundles, download endpoints (§6.2) | Nemesis `BotRemote::snapshot()` | fixture repo tests; Nemesis sizes written in §6.2 |
+| C3 | `farm run/stop/pause/resume`, RunService, `new:` from DB (§6.2) | Nemesis `bot.php`, `BotRuns::newSeeds` | a run created against a fake `list` |
+| C4 | Exporter, `farm import` (§6.2) | Nemesis `BotRuns::record`, `writeFailure` | export byte-identical to a real line; import → export round trip |
+| D1 | Kit: FarmCases, FarmResults, `botfarm-kit list` (§7.1) | Nemesis `RandomPlayTest::games()`/`seeds()` | fake test class tests |
+| D2 | Kit: FailureReport, MemoryHygiene (§7.1) | Nemesis `RandomPlayTest` GC_EVERY and failure writing | nested-exception and frame tests |
+| D3 | **Nemesis repo**: kit wired in, `botfarm.json` (§7.1) | Nemesis `RandomPlayTest`, `BotRuns`, `composer.json` | the three hand checks in D3 |
+| E1 | Agent skeleton, enroll, heartbeat loop, Metrics (§7.2) | §4.3 | parsers tested on real fixtures from the laptop and the Mac |
+| E2 | MySQL manager (§7.2) | all three repos' `start-db.sh` | Pavel: `botfarm-agent mysql start/status/stop` on the Mac |
+| E3 | Workspaces (§7.2) | §4.3 bundles | fake-server tests |
+| E4 | Worker pool, results tailing, crash/timeout/cancel/drain (§7.2) | §4.2, §4.4 | fake-worker tests; **Milestone 1** check with Pavel |
+| E5 | Memory guard, previous-boot journal check, diagnostics (§7.2) | §1 | scripted-metrics tests |
+| E6 | Prefetch, spool, offline; Integration FarmTest (§7.2) | D-BF-11 | FarmTest green under 60 s |
+| E7 | Releases, self-update, launcher rollback (§7.7) | §7.7 | update and rollback tests |
+| F1 | UI API state and actions (§8) | §4.3 commands | state shape and every action tested |
+| F2 | Overview page (§8) | `frontend-design` skill | Pavel: the page live with the Mac agent running |
+| F3 | Run page with tallies (§8) | Nemesis `bot.php` `report()`/`tally()` | tallies equal `composer bot-report` for the same run |
+| F4 | Client page, charts, settings (§8) | | Pavel: change max workers from the page and see the agent follow |
+| F5 | Alerts (§8) | | Pavel: stopping the agent gives a "lost" notification after 2 min |
+| G1 | Signature, clusterer, regressions (§10) | Nemesis `doc/test-failures.md`, `tools/bot-runs/failures/` | fixtures group as that file says |
+| G2 | Triage model and CLI (§10) | | every transition and JSON shape tested |
+| G3 | Failures UI, viewer, notes (§10) | | Pavel: notes and merge from the page |
+| G4 | Replay a cluster (§10) | Nemesis `tools/replay-failures.sh` | a replay run created with per-job env; summary shown |
+| H1 | Tailscale doc, `doctor`, WSL spike (§9.1) | | spike result written in §9.1 |
+| H2 | Linux/WSL installer, systemd user unit (§9.2) | Nemesis `tools/harness/setup-bot-linux.sh` | Pavel: a fresh WSL distro to enrolled agent in one command |
+| H3 | Windows host script (§9.2) | BotRemote's WSL keep-alive comment | Pavel: reboot without login, the client is back within 2 min |
+| H4 | Mac client mode (§9.2) | | Pavel: the Mac appears paused; un-pause plays |
+| J1 | **Nemesis**: `composer bot-farm`, remove BotRemote and `bot-remote`, README, PhpStorm run configs, import history, G5 for Nemesis | Nemesis README "The bot on another computer" | a night run from the dashboard on the laptop; Pavel's morning report |
+| J2 | **Robinson**: kit adapter (its `RandomPlayTest`/`BotRuns` differ), manifest, import, G5 | Robinson `tools/tests/Game/*`, `doc/test-failures.md` | a Robinson run and a Nemesis run share the laptop fairly |
+| J3 | `doc/ADDING_A_PROJECT.md`: the checklist for a game joining the farm (manifest, kit wiring, schema prefix, import, G5), for Trickerion and Bomb Busters once they have a bot (Q-BF-2) | `~/BGA/bga-trickerion` layout, Bomb Busters `tools/` | Pavel reads it; every step names the file it touches |
+| J4 | The laptop moved over: old clones, `~/rss.sh`, `~/.rc-test-mysql` cleaned up after a week of farm use | | Pavel's go |
+
+### 12.1 Later blocks (planned in detail when started)
+
+**K · Shared harness package** (`packages/harness`, `kuwizard/bga-harness`).
+- **K1**: move the identical files (`Db.php`, `DbState.php` (5 lines differ from Bomb Busters:
+  reconcile), `Jsonc.php`, `bootstrap.php`, `bga_tables.sql`, `paratest-timed.php`) and a
+  `botfarm-db start` that replaces `start-db.sh` locally, through the agent's `Mysql` class.
+- **K2+**: converge `Harness.php` (~950–1030 lines per game, 1,250–1,300 lines of diff between
+  them) and `framework.php` (740–1,020 lines; Nemesis runs BGA's older hybrid state machine,
+  Robinson and Bomb Busters the new `GameState` classes). The method is to diff the three per
+  method, sort each difference into game-specific, state-machine-variant, or one game fixed it
+  first, and ship one commit per file family, with each game's full suite run before and after.
+  Its own plan, written at K's start, after Q-BF-10.
+
+**L · Coverage on the farm.** Workers with pcov write per-batch `.cov` files. The agent uploads
+them, the server merges with `phpcov` per run and serves the HTML report and `never-run.txt` (port
+`BotCoverage`). It is planned when needed: today's `composer bot-coverage` keeps working locally
+until then.
+
+**M · Browser bot jobs** (Q-BF-11): Robinson's Playwright client tests as a job type.
+
+---
+
+## 13. The ways this silently goes wrong
+
+1. **A seed that isn't the same game.** The job must carry the exact code, and the worker must run
+   the bundle of that code, never a newer workspace. E3 keys workspaces by code. The duplicate
+   check (§4.4) catches drift.
+2. **Two projects, one MySQL, same schema names.** Each manifest's `schema_prefix` must be
+   distinct. C1 refuses a prefix used by another project.
+3. **Exported lines in a different order or shape than `BotRuns::record`**, which breaks
+   `composer bot-report`. C4's byte-identical test is the guard.
+4. **A memory kill counted as a game failure**, polluting clusters. Memory and crash errors are
+   `job_errors`, never `failures`.
+5. **The guard killing in a loop** when MySQL alone is too big. After 3 kills in 10 min the agent
+   pauses itself and alerts, rather than churn.
+6. **Leases expiring because the server slept**, not the client. D-BF-11's 2-min grace, and
+   accepting late results.
+7. **A fixed cluster "regressing" on old code still being played.** G1 checks ancestry before
+   reopening.
+8. **The kit pulled into production.** It is `require-dev` only. BGA deploys don't include
+   `vendor/` dev deps, but check that the deploy script/SFTP sync excludes `vendor/` in each game
+   (J1–J3).
+9. **WSL time drift after Windows sleep**, which makes `finished_at` wrong. Heartbeats carry agent
+   time; the server stores its own receive time and shows skew over 30 s as a warning (H1
+   `doctor`).
+10. **An enroll token in shell history.** Tokens are one-time and expire in 24 h; the installer
+    reads it from the query string served by the server, not from a command line.

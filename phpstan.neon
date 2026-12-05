@@ -1,0 +1,12 @@
+includes:
+    - vendor/phpstan/phpstan-strict-rules/rules.neon
+
+parameters:
+    level: 8
+    paths:
+        - server/src
+        - agent/src
+        - common/src
+        - packages/bot-kit/src
+        - tests
+    tmpDir: var/phpstan

@@ -1,0 +1,224 @@
+# Botfarm protocol
+
+This is §4 of [`PLAN.md`](PLAN.md), copied verbatim. Keep the two in step: a commit that changes a
+contract changes both (PLAN.md §0 rule 6).
+
+## 4. Contracts
+
+### 4.1 The project manifest: `botfarm.json` at the game repo's root
+
+```jsonc
+{
+  "name": "nemesis",                       // [a-z0-9-]+, unique on the server
+  "title": "Nemesis: Retaliation",
+  "requires": { "php": ">=8.4", "extensions": ["mysqli", "mbstring"], "mysql": "8.4" },
+  "bundle": { "exclude": ["img/", "doc/", "tools/bot-runs/", "tools/bga-client/", "node_modules/"] },
+  "bot": {
+    // Prints the run's games, one JSON object per line: {"name", "data", "seed"}. Run in the repo on the Mac.
+    "list":   ["php", "vendor/bin/botfarm-kit", "list", "--test", "BgaTools\\Tests\\Game\\RandomPlayTest",
+               "--provider", "games", "--seed-arg", "2"],
+    // Plays $BOTFARM_JOBS, writes one JSON line per game to $BOTFARM_RESULTS. Run in the extracted bundle.
+    "worker": ["php", "vendor/bin/phpunit", "-c", "tools/tests/phpunit.xml", "--group", "bot",
+               "--filter", "RandomPlayTest", "--do-not-cache-result", "--no-progress"],
+    "batch_size": 10,
+    "job_timeout_s": 1800,                 // one game; a branched game is the longest
+    "worker_budget_mb": 300,               // expected peak RSS of one worker, for sizing (§7.5)
+    "schema_prefix": "bga_harness_nemesis_bot",
+    "env": { "HARNESS_TRACE": "0", "XDEBUG_MODE": "off" },
+    "env_allowed": ["BOT_CANT_LOSE", "BOT_BRANCH", "HARNESS_SNAPSHOTS", "HARNESS_KEEP_DB"]
+  },
+  "results": {
+    "export_dir": "tools/bot-runs",        // D-BF-7; null to turn export off
+    "tally": ["round", "end"],             // keys of a result counted on the run page
+    "splits": {                             // optional sub-tallies, as bot.php's report
+      "Branches": "branch.index != null",
+      "Can't-lose": "branch == null && cantLose == true"
+    }
+  },
+  // How to play one game again locally; {seed} {name} {env} come from the result
+  "replay": "BOT_SEEDS={seed} {env} composer bot -- --filter '{name},'"
+}
+```
+
+`splits` use a tiny expression language: `key.path (==|!=) (null|true|false|number|"string")`
+joined by `&&`. The server evaluates it, and it is not PHP `eval`.
+
+### 4.2 The kit's files
+
+**`BOTFARM_JOBS`** (written by the agent), one line per game:
+```json
+{"job": 81234, "name": "5p coop, seed 7", "data": [5, "coop", 7]}
+```
+**`BOTFARM_RESULTS`** (appended by the kit, one line per finished game, `LOCK_EX`):
+```json
+{"job": 81234, "status": "pass|fail", "entry": { …today's runs.jsonl fields… },
+ "failure": null | { …§4.6… }, "peak_mb": 143.2, "duration_ms": 23411}
+```
+`entry` is opaque to the agent and the server, except `seed` and `result`. The server also reads
+the manifest's `tally` and `splits` keys from it.
+
+Worker environment, set by the agent: `BOTFARM_JOBS`, `BOTFARM_RESULTS`, `BOT_RUN` (time part of
+the run id), `BOT_CODE`, `HARNESS_DB_SCHEMA=<schema_prefix>` (the harness claims slots under it
+with `GET_LOCK`, as now), the manifest's `env`, the run's own `env` (only keys from
+`env_allowed`), and `BOTFARM_CLIENT=<client name>`.
+
+### 4.3 Agent ↔ server API
+
+All agent calls are `POST`s with JSON bodies, except downloads. They carry
+`Authorization: Bearer <client token>` and `X-Botfarm-Agent: <version>`. Errors come back as
+`{"error": "<code>", "message": "…"}` with 4xx/5xx. Every call is idempotent or carries an
+idempotency key.
+
+| Endpoint | Body | Reply |
+|---|---|---|
+| `POST /api/agent/enroll` (no bearer; `enroll_token` in body) | `{enroll_token, name, location, hostname, os, arch, wsl: bool, cpus, threads, mem_total_mb, php_version, php_extensions[], mysql_version, agent_version}` | `{client_id, token}` (token shown once, stored hashed) |
+| `POST /api/agent/heartbeat` every 5 s | `{agent_version, state: "idle\|working\|draining\|updating\|preparing", metrics: {cpu_pct, load1, mem_total_mb, mem_avail_mb, swap_total_mb, swap_used_mb, disk_free_mb, php_rss_mb, mysql_rss_mb, workers, host?: {mem_avail_mb, mem_total_mb}}, held: [job ids queued or running], running: [{job, pid, rss_mb, started_at}], projects_ready: [{project, code}], events: [{time, level: "info\|warn\|error", kind, text}], spooled: n}` | `{server_time, settings: {max_workers, projects[], paused, mem_floor_pct, offline_buffer_min, batch_size_override?}, commands: [{id, kind, args}], agent_target: {version, sha256} \| null}` |
+| `POST /api/agent/lease` | `{want, projects_ready}` | `{jobs: [{job, run, project, code, name, data, seed, env, batch_size, job_timeout_s}], bundles: {"<project>/<code>": {src: {url, sha256, bytes}, vendor: {url, sha256, bytes}}}}` |
+| `POST /api/agent/results` | `{results: [{job, attempt, status: "pass\|fail\|error\|cancelled", entry?, failure?, error?: {kind: "crash\|timeout\|memory\|setup", text}, peak_mb?, rss_mb?, duration_ms?, finished_at}]}` (batched, up to 200) | `{accepted: [job…], duplicate: [job…], rejected: [{job, reason}]}` |
+| `POST /api/agent/ack` | `{command_ids: [...], outcome: {id: "done\|failed: …"}}` | `{}` |
+| `GET /api/agent/bundle/{project}/{code}/src.tar.gz`, `…/vendor/{key}.tar.gz` | | the file; `ETag` = sha256 |
+| `GET /api/agent/release/{version}.tar.gz` | | the agent release |
+| `GET /install.sh`, `/install-windows.ps1` (no bearer; enroll token in the query) | | installers (§9.2) |
+
+**Client status**, computed from `last_seen` while the server is up:
+- `online`: under 15 s;
+- `lagging`: 15–60 s;
+- `lost`: over 60 s while the server has been up for more than 2 min (D-BF-11);
+- `offline`: lost for over 30 min, or the agent said goodbye on shutdown.
+
+`paused`, `draining` and `updating` are shown alongside.
+
+**Command kinds:** `cancel_jobs {jobs}`, `drain` (finish held jobs, lease nothing), `undrain`,
+`update_agent {version, sha256, mode: "drain|now"}`, `restart_agent`, `flush_spool`,
+`purge_workspace {project?}`, `restart_mysql`, `collect_diagnostics` (§7.5: journal excerpt,
+`free -m`, top processes; the result comes back as an event).
+
+### 4.4 Job lifecycle
+
+```
+pending ──lease──▶ leased(client, attempt, lease_until)
+   ▲                  │ result pass/fail ─────────▶ done
+   │                  │ result error (crash|timeout|setup) ─▶ attempt < 3 ? pending : error
+   │                  │ result error (memory)  ─▶ pending (doesn't count as an attempt; logged)
+   │                  │ result cancelled ─────────▶ cancelled
+   └── lease expired (client lost) ◀──┘
+```
+- A heartbeat's `held` list extends `lease_until = now + 5 min` for each job it names.
+- The ticker returns expired leases to `pending` (attempt unchanged), except during the server's
+  own first 2 min after start (D-BF-11).
+- **A late result** for a job that went back to `pending` or to another client is accepted if the
+  job isn't `done` yet. The other lease is then cancelled through `cancel_jobs` on its holder's
+  next heartbeat.
+- **A second result** for a `done` job is stored as a duplicate. If its `status`, `round` or `end`
+  differs from the first, the cluster `nondeterminism` gets an entry: the same seed on the same
+  code must replay the same game, and a difference is a harness bug worth knowing about.
+- Run status: `queued` (no job leased yet), `running`, `paused` (no new leases; running games
+  finish), `stopping` (cancel sent to holders), `done`, `stopped`. The ticker sets `done` when no
+  job is `pending` or `leased`.
+
+### 4.5 Scheduling
+
+On `lease {want}` from client C:
+1. Candidate runs are `running` runs whose project is in C's `projects` (`*` = all registered).
+   The run's `clients` must include C, or be empty for "any". C must meet the manifest's
+   `requires`: PHP version, extensions and MySQL major version, all reported at enroll and on each
+   agent start.
+2. Order: higher `priority` first. Within the same priority, the run with the fewest jobs leased
+   right now per unit of `weight` (default 1) goes first. This is fair share: two projects split C
+   evenly, and a run on a small client doesn't starve the others.
+3. Jobs come from one run per lease call where possible, all from the same code, so they batch.
+   Within a run, the lowest job ids go first (seed order), so a stopped run has played a
+   contiguous prefix.
+4. `want` is the agent's free capacity plus its prefetch target (§7.6). The server caps it at
+   `max_workers × batch_size × 2`, or at the run's `offline_hours` share (§7.6).
+
+### 4.6 A structured failure
+
+The kit builds it from the failing test (D2):
+```json
+{
+  "kind": "exception|assertion|validate|payload|timeout|stuck",
+  "class": "LogicException",
+  "message": "Nothing to pick from",            // first line, as today
+  "frame": "modules/php/Actions/RevealPlayerObjectives.php:88",   // first frame inside the game's code, null if none
+  "check": "B2",                                 // Validate/Payloads rule id when the game has one
+  "move": 107,                                   // index of the failing move
+  "moves_tail": ["…20 last moves…"],
+  "args": { … the args the last move was picked from … },
+  "trace": ["…last 10 requests' traces…"],
+  "text": "…the full text exactly as today's failure file…"
+}
+```
+**Signature** (G1) = `sha1(kind | class | normalize(message) | frame-without-line | check)`.
+`normalize` replaces numbers, ids and quoted values with placeholders
+(`/\b\d+\b/ → N`, `'…' → '…'`, `#\d+ → #N`), lowercases and squeezes whitespace. Pavel can merge
+and split clusters by hand (G2). The signature only gives the first grouping.
+
+### 4.7 Server tables (migration 001, extended by later commits only via new migrations)
+
+```sql
+CREATE TABLE projects   (id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, title TEXT, repo_path TEXT NOT NULL,
+                         manifest TEXT NOT NULL /* json */, added_at TEXT NOT NULL);
+CREATE TABLE codes      (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES projects,
+                         code TEXT NOT NULL, commit_sha TEXT NOT NULL, tree_sha TEXT NOT NULL,
+                         src_sha256 TEXT, src_bytes INTEGER, vendor_key TEXT, created_at TEXT NOT NULL,
+                         UNIQUE(project_id, code));
+CREATE TABLE vendors    (key TEXT PRIMARY KEY, sha256 TEXT NOT NULL, bytes INTEGER NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE runs       (id TEXT PRIMARY KEY /* nemesis/20261205-120110 */, project_id INTEGER NOT NULL REFERENCES projects,
+                         code_id INTEGER NOT NULL REFERENCES codes, status TEXT NOT NULL, priority INTEGER NOT NULL DEFAULT 0,
+                         weight REAL NOT NULL DEFAULT 1, seeds TEXT NOT NULL /* compact spec */, env TEXT NOT NULL /* json */,
+                         only_filter TEXT, clients TEXT /* json list or null */, offline_hours REAL,
+                         origin TEXT /* cli|ui|replay:<cluster> */, total INTEGER NOT NULL,
+                         created_at TEXT NOT NULL, started_at TEXT, finished_at TEXT, note TEXT);
+CREATE TABLE jobs       (id INTEGER PRIMARY KEY, run_id TEXT NOT NULL REFERENCES runs, name TEXT NOT NULL,
+                         data TEXT NOT NULL /* json */, seed INTEGER NOT NULL, state TEXT NOT NULL,
+                         client_id INTEGER REFERENCES clients, attempt INTEGER NOT NULL DEFAULT 0,
+                         lease_until TEXT, started_at TEXT, finished_at TEXT);
+CREATE INDEX jobs_run_state ON jobs(run_id, state, id);
+CREATE INDEX jobs_lease     ON jobs(state, lease_until);
+CREATE TABLE results    (job_id INTEGER PRIMARY KEY REFERENCES jobs, client_id INTEGER NOT NULL, status TEXT NOT NULL,
+                         entry TEXT /* json */, duration_ms INTEGER, peak_mb REAL, rss_mb REAL,
+                         failure_id INTEGER REFERENCES failures, received_at TEXT NOT NULL, exported_at TEXT);
+CREATE TABLE duplicates (id INTEGER PRIMARY KEY, job_id INTEGER NOT NULL, client_id INTEGER NOT NULL,
+                         status TEXT, entry TEXT, differs INTEGER NOT NULL, received_at TEXT NOT NULL);
+CREATE TABLE job_errors (id INTEGER PRIMARY KEY, job_id INTEGER NOT NULL, client_id INTEGER NOT NULL, attempt INTEGER,
+                         kind TEXT NOT NULL, text TEXT, at TEXT NOT NULL);
+CREATE TABLE failures   (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, job_id INTEGER, code_id INTEGER,
+                         seed INTEGER NOT NULL, name TEXT NOT NULL, env TEXT, kind TEXT, class TEXT, message TEXT,
+                         frame TEXT, check_id TEXT, move INTEGER, signature TEXT NOT NULL,
+                         cluster_id INTEGER REFERENCES clusters, text_gz BLOB NOT NULL, detail TEXT /* json rest */,
+                         source TEXT NOT NULL /* farm|import */, at TEXT NOT NULL);
+CREATE INDEX failures_cluster ON failures(cluster_id, at);
+CREATE TABLE clusters   (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, signature TEXT, title TEXT NOT NULL,
+                         status TEXT NOT NULL DEFAULT 'new' /* new|investigating|fix-pending|fixed|regressed|wontfix|flaky */,
+                         fixed_in_commit TEXT, fixed_at TEXT, merged_into INTEGER REFERENCES clusters,
+                         first_seen TEXT, last_seen TEXT, count INTEGER NOT NULL DEFAULT 0, links TEXT /* json */);
+CREATE TABLE signatures (signature TEXT PRIMARY KEY, cluster_id INTEGER NOT NULL REFERENCES clusters);  -- many → one after merges
+CREATE TABLE cluster_notes (id INTEGER PRIMARY KEY, cluster_id INTEGER NOT NULL, author TEXT NOT NULL /* pavel|claude */,
+                         body TEXT NOT NULL /* markdown */, at TEXT NOT NULL);
+CREATE TABLE clients    (id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, location TEXT, token_hash TEXT NOT NULL,
+                         info TEXT NOT NULL /* json from enroll */, settings TEXT NOT NULL /* json */,
+                         agent_version TEXT, last_seen TEXT, last_heartbeat TEXT /* json, latest only */,
+                         enrolled_at TEXT NOT NULL, retired_at TEXT);
+CREATE TABLE commands   (id INTEGER PRIMARY KEY, client_id INTEGER NOT NULL, kind TEXT NOT NULL, args TEXT,
+                         created_at TEXT NOT NULL, sent_at TEXT, acked_at TEXT, outcome TEXT);
+CREATE TABLE events     (id INTEGER PRIMARY KEY, client_id INTEGER, run_id TEXT, level TEXT NOT NULL, kind TEXT NOT NULL,
+                         text TEXT NOT NULL, at TEXT NOT NULL);
+CREATE TABLE metrics    (client_id INTEGER NOT NULL, minute TEXT NOT NULL, cpu_pct REAL, mem_avail_mb INTEGER,
+                         swap_used_mb INTEGER, php_rss_mb INTEGER, mysql_rss_mb INTEGER, workers INTEGER,
+                         games INTEGER, PRIMARY KEY(client_id, minute));   -- 1-min rollup, 14 days kept
+CREATE TABLE enroll_tokens (token_hash TEXT PRIMARY KEY, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, used_by INTEGER);
+CREATE TABLE releases   (version TEXT PRIMARY KEY, sha256 TEXT NOT NULL, bytes INTEGER NOT NULL, created_at TEXT NOT NULL, note TEXT);
+CREATE TABLE server_meta (key TEXT PRIMARY KEY, value TEXT);   -- started_at, target_agent_version, ui settings
+```
+All times are UTC ISO-8601 with `Z`. The UI shows local time.
+
+### D-BF-11 · The server may sleep
+
+The Mac sleeps, restarts or closes its lid. While the server is down, agents keep playing what they
+hold and spool results to disk (§7.6). On start, the ticker waits 2 min before declaring anyone
+lost or expiring a lease, so returning clients can re-send `held`. While any run is `running`, the
+server holds `caffeinate -is` (it prevents idle sleep and, on AC power, system sleep). This doesn't
+stop a closed lid on battery. For a night run with the Mac shut, `offline_hours` gives each client
+enough jobs up front (§7.6).
+

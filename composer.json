@@ -1,0 +1,44 @@
+{
+    "name": "kuwizard/bga-botfarm",
+    "description": "Runs the random-play bot of Pavel's BGA games on many computers, with one dashboard",
+    "type": "project",
+    "license": "proprietary",
+    "authors": [
+        {
+            "name": "Pavel Kulagin"
+        }
+    ],
+    "require": {
+        "php": ">=8.4",
+        "ext-curl": "*",
+        "ext-pcntl": "*",
+        "ext-pdo_sqlite": "*",
+        "ext-posix": "*",
+        "ext-zlib": "*"
+    },
+    "require-dev": {
+        "phpstan/phpstan": "^2.1",
+        "phpstan/phpstan-strict-rules": "^2.0",
+        "phpunit/phpunit": "^12"
+    },
+    "autoload": {
+        "psr-4": {
+            "Botfarm\\Server\\": "server/src/",
+            "Botfarm\\Agent\\": "agent/src/",
+            "Botfarm\\Common\\": "common/src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Botfarm\\Kit\\": "packages/bot-kit/src/",
+            "Botfarm\\Tests\\": "tests/"
+        }
+    },
+    "config": {
+        "sort-packages": true
+    },
+    "scripts": {
+        "test": ["@putenv XDEBUG_MODE=off", "phpunit"],
+        "phpstan": ["@putenv XDEBUG_MODE=off", "phpstan analyse --no-progress --memory-limit=1G"]
+    }
+}
