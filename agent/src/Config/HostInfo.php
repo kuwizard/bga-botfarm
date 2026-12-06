@@ -28,9 +28,9 @@ final readonly class HostInfo
     }
 
     /**
-     * `mysql_version` stays null until E2's MySQL manager can ask the binary.
+     * @param ?string $mysqlVersion what the MySQL manager read from `mysqld --version`; null when there is none
      */
-    public static function gather(System $system): self
+    public static function gather(System $system, ?string $mysqlVersion = null): self
     {
         $linux = $system->family() === 'linux';
         if ($linux) {
@@ -54,7 +54,7 @@ final readonly class HostInfo
             $mem,
             PHP_VERSION,
             $extensions,
-            null,
+            $mysqlVersion,
         );
     }
 

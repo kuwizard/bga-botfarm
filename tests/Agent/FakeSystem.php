@@ -25,6 +25,19 @@ final class FakeSystem implements System
     public array $ran = [];
     /** @var list<FakeCapture> */
     public array $captures = [];
+    /** @var list<string> */
+    public array $dirs = [];
+    /** @var list<string> */
+    public array $executables = [];
+    /** @var list<string> */
+    public array $deleted = [];
+    /** @var list<array{int, int}> pid, signal */
+    public array $killed = [];
+    /** @var list<string> */
+    public array $created = [];
+    /** @var (\Closure(string): (array{0: ?string}|null))|null sees each command line first; an array answers it, null lets `commands` do */
+    public ?\Closure $handler = null;
+    public bool $ensureDirFails = false;
 
     public function family(): string
     {
@@ -55,6 +68,10 @@ final class FakeSystem implements System
     {
         $line = implode(' ', $command);
         $this->ran[] = $line;
+        $answer = $this->handler === null ? null : ($this->handler)($line);
+        if ($answer !== null) {
+            return $answer[0];
+        }
 
         return $this->commands[$line] ?? null;
     }
@@ -70,6 +87,42 @@ final class FakeSystem implements System
     public function alive(int $pid): bool
     {
         return in_array($pid, $this->alive, true);
+    }
+
+    public function kill(int $pid, int $signal): bool
+    {
+        $this->killed[] = [$pid, $signal];
+
+        return true;
+    }
+
+    public function isDir(string $path): bool
+    {
+        return in_array($path, $this->dirs, true);
+    }
+
+    public function isExecutable(string $path): bool
+    {
+        return in_array($path, $this->executables, true);
+    }
+
+    public function ensureDir(string $path): bool
+    {
+        if ($this->ensureDirFails) {
+            return false;
+        }
+        $this->created[] = $path;
+        $this->dirs[] = $path;
+
+        return true;
+    }
+
+    public function deleteFile(string $path): bool
+    {
+        $this->deleted[] = $path;
+        unset($this->files[$path]);
+
+        return true;
     }
 
     public static function fixture(string $path): string

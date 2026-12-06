@@ -109,4 +109,42 @@ final class SystemTest extends TestCase
         pcntl_signal(SIGTERM, SIG_DFL);
         pcntl_signal(SIGINT, SIG_DFL);
     }
+
+    public function testFilesAndDirectories(): void
+    {
+        $system = new LocalSystem();
+        $dir = sys_get_temp_dir() . '/botfarm-system-' . bin2hex(random_bytes(4));
+
+        self::assertFalse($system->isDir("{$dir}/a/b"));
+        self::assertTrue($system->ensureDir("{$dir}/a/b"));
+        self::assertTrue($system->ensureDir("{$dir}/a/b"), 'again is fine');
+        self::assertTrue($system->isDir("{$dir}/a/b"));
+
+        file_put_contents("{$dir}/a/tool", '#!/bin/sh');
+        self::assertFalse($system->isExecutable("{$dir}/a/tool"));
+        chmod("{$dir}/a/tool", 0755);
+        self::assertTrue($system->isExecutable("{$dir}/a/tool"));
+        self::assertFalse($system->isExecutable("{$dir}/a"), 'a directory is not a program');
+
+        self::assertTrue($system->deleteFile("{$dir}/a/tool"));
+        self::assertTrue($system->deleteFile("{$dir}/a/tool"), 'already gone');
+        self::assertFileDoesNotExist("{$dir}/a/tool");
+        rmdir("{$dir}/a/b");
+        rmdir("{$dir}/a");
+        rmdir($dir);
+    }
+
+    public function testKill(): void
+    {
+        $system = new LocalSystem();
+        $process = proc_open(['sleep', '30'], [], $pipes);
+        self::assertIsResource($process);
+        $pid = proc_get_status($process)['pid'];
+
+        self::assertTrue($system->kill($pid, SIGTERM));
+        proc_close($process);
+
+        self::assertFalse($system->kill(0, SIGTERM));
+        self::assertFalse($system->kill(PHP_INT_MAX >> 40, SIGTERM));
+    }
 }

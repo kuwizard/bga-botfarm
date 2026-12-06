@@ -17,6 +17,9 @@ use Botfarm\Agent\Http\ServerApi;
 use Botfarm\Agent\Metrics\HostSampler;
 use Botfarm\Agent\Metrics\Parse;
 use Botfarm\Agent\Metrics\MetricsCollector;
+use Botfarm\Agent\Mysql\MysqlManager;
+use Botfarm\Agent\Mysql\MysqliProbe;
+use Botfarm\Agent\Mysql\MysqlProbe;
 use Botfarm\Agent\Runtime\Runtime;
 use Botfarm\Agent\Runtime\SystemRuntime;
 use Botfarm\Agent\System\LocalSystem;
@@ -31,8 +34,8 @@ use Botfarm\Common\Protocol\EnrollRequest;
 use Botfarm\Common\Protocol\ProtocolException;
 
 /**
- * `bin/botfarm-agent` (D-BF-9): `enroll`, `run`, `status`. `self-test` comes with the releases (E7),
- * `mysql` with the MySQL manager (E2).
+ * `bin/botfarm-agent` (D-BF-9): `enroll`, `run`, `status`. `mysql` drives the MySQL manager (E2),
+ * `self-test` comes with the releases (E7).
  */
 final class AgentCli
 {
@@ -49,6 +52,9 @@ final class AgentCli
           run        the agent, in the foreground (what systemd and launchd run)
           status [--json]
                      what the agent is doing, from its last heartbeat; exit 1 if it isn't running
+          mysql start|status|stop|restart [--json]
+                     the agent's MySQL on 127.0.0.1:3307, by hand (`run` starts and watches it by itself);
+                     `status` exits 1 when nothing answers
 
         Environment: BOTFARM_AGENT_HOME (default ~/.botfarm/agent).
 
@@ -65,6 +71,7 @@ final class AgentCli
         private readonly Clock $clock,
         private $out,
         private $err,
+        private readonly ?MysqlProbe $probe = null,
     ) {
     }
 
@@ -89,6 +96,7 @@ final class AgentCli
                 'enroll' => $this->enroll(self::options($args, ['server', 'token', 'name', 'location'], ['force'])),
                 'run' => $this->agent(self::options($args, [], [])),
                 'status' => $this->status(self::options($args, [], ['json'])),
+                'mysql' => $this->mysql($args),
                 null => $this->usage($this->err, self::USAGE),
                 'help', '--help', '-h' => $this->usage($this->out, self::OK),
                 default => throw new UsageError("Unknown command: {$command}"),
@@ -120,7 +128,7 @@ final class AgentCli
             throw new UsageError($e->getMessage());
         }
         $location = $options['location'] ?? null;
-        $info = HostInfo::gather($this->system);
+        $info = HostInfo::gather($this->system, $this->mysqlManager($home, new Log(null, $this->clock), new Events())->version());
         try {
             $request = new EnrollRequest(
                 $token, $name, is_string($location) ? $location : null,
@@ -173,7 +181,73 @@ final class AgentCli
         );
         $api = new ServerApi($this->http, $config->server, $config->token, Version::CURRENT);
 
-        return (new Agent($api, $collector, $events, $statusFile, $this->runtime, $this->clock, $log))->run();
+        return (new Agent($api, $collector, $events, $statusFile, $this->runtime, $this->clock, $log, $this->mysqlManager($home, $log, $events)))->run();
+    }
+
+    private function mysqlManager(AgentHome $home, Log $log, Events $events): MysqlManager
+    {
+        return new MysqlManager($this->system, $this->probe ?? new MysqliProbe(), $this->runtime, $this->clock, $log, $events, $home);
+    }
+
+    /** @param list<string> $args after `mysql` */
+    private function mysql(array $args): int
+    {
+        $action = array_shift($args);
+        if (!in_array($action, ['start', 'status', 'stop', 'restart'], true)) {
+            throw new UsageError('mysql needs start, status, stop or restart');
+        }
+        $options = self::options($args, [], $action === 'status' ? ['json'] : []);
+        $home = $this->home();
+        $log = new Log($home->logFile(), $this->clock);
+        $log->onRecord(function (array $r): void {
+            fwrite($this->err, "{$r['time']} {$r['level']} {$r['kind']} {$r['text']}\n");
+        });
+        $mysql = $this->mysqlManager($home, $log, new Events());
+        switch ($action) {
+            case 'start':
+                $mysql->ensureUp();
+                fwrite($this->out, "MySQL ready on 127.0.0.1:" . MysqlManager::PORT . "\n");
+
+                return self::OK;
+            case 'restart':
+                $running = $mysql->status()['running'];
+                $mysql->ensureUp();
+                if ($running) {
+                    $mysql->restart();
+                }
+                fwrite($this->out, $running ? "MySQL restarted\n" : "MySQL was not running: started\n");
+
+                return self::OK;
+            case 'stop':
+                if (!$mysql->stop()) {
+                    fwrite($this->out, $mysql->status()['running']
+                        ? "The MySQL on " . MysqlManager::PORT . " was not started by the agent: not touching it\n"
+                        : "MySQL is not running\n");
+
+                    return self::OK;
+                }
+                fwrite($this->out, "MySQL stopped\n");
+
+                return self::OK;
+            default:
+                $status = $mysql->status();
+                if (isset($options['json'])) {
+                    fwrite($this->out, Json::encode($status, 'mysql status') . "\n");
+                } else {
+                    fwrite($this->out, sprintf(
+                        "mysql       %s\nstarted by  %s\nversion     %s\nbinary      %s\ndata        %s\nsocket      %s\nbuffer pool %d MB\n",
+                        $status['running'] ? 'answers on 127.0.0.1:' . MysqlManager::PORT : 'not running',
+                        $status['pid'] !== null ? "the agent (pid {$status['pid']})" : ($status['running'] ? 'someone else' : '-'),
+                        $status['version'] ?? 'unknown',
+                        $status['binary'] ?? 'none found',
+                        $status['data'],
+                        $status['socket'],
+                        $status['buffer_pool_mb'],
+                    ));
+                }
+
+                return $status['running'] ? self::OK : self::FAILED;
+        }
     }
 
     /** @param array<string, string|true> $options */

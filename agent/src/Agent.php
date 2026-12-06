@@ -8,11 +8,14 @@ use Botfarm\Agent\Config\StatusFile;
 use Botfarm\Agent\Http\ApiException;
 use Botfarm\Agent\Http\ServerApi;
 use Botfarm\Agent\Metrics\MetricsCollector;
+use Botfarm\Agent\Mysql\MysqlManager;
 use Botfarm\Agent\Runtime\Runtime;
 use Botfarm\Common\Clock;
 use Botfarm\Common\Log;
 use Botfarm\Common\Protocol\AckRequest;
 use Botfarm\Common\Protocol\AgentState;
+use Botfarm\Common\Protocol\Command;
+use Botfarm\Common\Protocol\CommandKind;
 use Botfarm\Common\Protocol\Goodbye;
 use Botfarm\Common\Protocol\GoodbyeReason;
 use Botfarm\Common\Protocol\HeartbeatRequest;
@@ -25,7 +28,10 @@ use Botfarm\Common\Version;
  * every 5 s with its metrics and events. No jobs yet (E4), so its state is always `idle`.
  *
  * - A server that can't be reached is retried at 1 s, 2 s, 4 s … 30 s; nothing else stops.
- * - Commands that arrive are acked `failed: …`: this agent doesn't know them yet (§4.8). An id
+ * - MySQL (E2): started at the beginning if none answers, checked every 10 s, and `restart_mysql`
+ *   restarts it. A MySQL that can't be started is an error event, not the end of the agent: the
+ *   heartbeats go on, so the dashboard shows why.
+ * - The other commands are acked `failed: …`: this agent doesn't know them yet (§4.8). An id
  *   that comes again is acked with the same outcome.
  * - On SIGTERM/SIGINT it sends the goodbye (`state: stopping`, `reason: shutdown`) with a 3 s
  *   timeout and exits (§4.3). The steps that stop workers and post results have nothing to do
@@ -59,6 +65,7 @@ final class Agent
         private readonly Runtime $runtime,
         private readonly Clock $clock,
         private readonly Log $log,
+        private readonly ?MysqlManager $mysql = null,
     ) {
         $this->backoff = new Backoff();
         $this->startedAt = Time::format($clock->now());
@@ -71,6 +78,7 @@ final class Agent
             $this->stopRequested = true;
         });
         $this->log->info('agent_start', 'Agent ' . Version::CURRENT . ' started', ['pid' => $this->runtime->pid()]);
+        $this->startMysql();
         while (!$this->stopRequested) {
             $this->tick();
             if (!$this->stopRequested) {
@@ -85,6 +93,7 @@ final class Agent
     /** One pass of the loop; public for the tests. */
     public function tick(): void
     {
+        $this->mysql?->tick();
         if ($this->clock->now()->getTimestamp() >= $this->nextBeatAt) {
             $this->heartbeat();
         }
@@ -132,18 +141,23 @@ final class Agent
         $this->log->warn('heartbeat_failed', "Heartbeat failed: {$what}: {$e->getMessage()}");
     }
 
+    private function startMysql(): void
+    {
+        try {
+            $this->mysql?->ensureUp();
+        } catch (\RuntimeException $e) {
+            $this->log->error('mysql_unavailable', "MySQL is not available: {$e->getMessage()}");
+        }
+    }
+
     private function handleCommands(HeartbeatResponse $reply): void
     {
         $outcome = [];
         foreach ($reply->commands as $command) {
-            $outcome[$command->id] = $this->acked[$command->id]
-                ?? ($this->acked[$command->id] = "failed: {$command->kind} is not supported by agent " . Version::CURRENT);
+            $outcome[$command->id] = $this->acked[$command->id] ?? ($this->acked[$command->id] = $this->execute($command));
         }
         if ($outcome === []) {
             return;
-        }
-        foreach ($outcome as $id => $text) {
-            $this->log->warn('command_unsupported', "Command {$id}: {$text}");
         }
         try {
             $this->api->ack(new AckRequest(array_keys($outcome), $outcome));
@@ -151,6 +165,26 @@ final class Agent
             // Not acked: the server sends the command again after 60 s (§4.8), and it is answered the same
             $this->log->warn('ack_failed', "Ack failed: {$e->errorCode}");
         }
+    }
+
+    /** @return string `done`, or `failed: <why>` */
+    private function execute(Command $command): string
+    {
+        if ($command->knownKind() === CommandKind::RestartMysql && $this->mysql !== null) {
+            try {
+                $this->mysql->restart();
+                $this->log->info('command_done', "Command {$command->id}: MySQL restarted");
+
+                return 'done';
+            } catch (\RuntimeException $e) {
+                $outcome = "failed: {$e->getMessage()}";
+            }
+        } else {
+            $outcome = "failed: {$command->kind} is not supported by agent " . Version::CURRENT;
+        }
+        $this->log->warn('command_failed', "Command {$command->id}: {$outcome}");
+
+        return $outcome;
     }
 
     /** §4.3's goodbye: the last heartbeat, 3 s at most, whether or not it gets through. */

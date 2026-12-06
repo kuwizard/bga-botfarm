@@ -56,4 +56,29 @@ final class LocalSystem implements System
         // EPERM (1) means the process exists and belongs to someone else
         return $pid > 0 && (posix_kill($pid, 0) || posix_get_last_error() === 1);
     }
+
+    public function kill(int $pid, int $signal): bool
+    {
+        return $pid > 0 && posix_kill($pid, $signal);
+    }
+
+    public function isDir(string $path): bool
+    {
+        return is_dir($path);
+    }
+
+    public function isExecutable(string $path): bool
+    {
+        return is_file($path) && is_executable($path);
+    }
+
+    public function ensureDir(string $path): bool
+    {
+        return is_dir($path) || @mkdir($path, 0700, true) || is_dir($path);
+    }
+
+    public function deleteFile(string $path): bool
+    {
+        return !file_exists($path) || @unlink($path);
+    }
 }

@@ -13,6 +13,7 @@ use Botfarm\Agent\Http\TransportError;
 use Botfarm\Common\FrozenClock;
 use Botfarm\Common\Json;
 use Botfarm\Tests\Agent\FakeHttp;
+use Botfarm\Tests\Agent\FakeProbe;
 use Botfarm\Tests\Agent\FakeRuntime;
 use Botfarm\Tests\Agent\FakeSystem;
 use PHPUnit\Framework\TestCase;
@@ -24,6 +25,7 @@ final class AgentCliTest extends TestCase
     private FakeHttp $http;
     private FrozenClock $clock;
     private FakeRuntime $runtime;
+    private FakeProbe $probe;
     /** @var resource */
     private $out;
     /** @var resource */
@@ -37,6 +39,7 @@ final class AgentCliTest extends TestCase
         $this->http = new FakeHttp();
         $this->clock = new FrozenClock('2026-12-06T10:00:00Z');
         $this->runtime = new FakeRuntime($this->clock);
+        $this->probe = new FakeProbe();
         $this->out = self::stream();
         $this->err = self::stream();
     }
@@ -62,7 +65,7 @@ final class AgentCliTest extends TestCase
     /** @param list<string> $args */
     private function cli(array $args): int
     {
-        return (new AgentCli($this->system, $this->http, $this->runtime, $this->clock, $this->out, $this->err))->run($args);
+        return (new AgentCli($this->system, $this->http, $this->runtime, $this->clock, $this->out, $this->err, $this->probe))->run($args);
     }
 
     private function out(): string
@@ -340,5 +343,132 @@ final class AgentCliTest extends TestCase
             'last_heartbeat_at' => $okAt, 'last_ok_at' => $okAt, 'last_error' => $error, 'settings' => null,
             'metrics' => $okAt === null ? null : ['mem_avail_mb' => 5000, 'mem_total_mb' => 8000], 'unreadable' => [],
         ];
+    }
+
+    /** A Mac-like computer with Homebrew's mysqld, whose "server" the test controls. */
+    private function withMysqld(): void
+    {
+        $this->system->executables = ['/opt/homebrew/opt/mysql@8.4/bin/mysqld', '/opt/homebrew/opt/mysql@8.4/bin/mysql'];
+        $this->system->commands['/opt/homebrew/opt/mysql@8.4/bin/mysqld --version'] = "mysqld  Ver 8.4.4 for Linux\n";
+    }
+
+    public function testEnrollReportsTheMysqlVersion(): void
+    {
+        $this->withMysqld();
+        $this->http->replies[] = FakeHttp::json(200, ['client_id' => 4, 'token' => 'tok']);
+
+        self::assertSame(0, $this->cli($this->enrollArgs()));
+
+        self::assertSame('8.4.4', $this->http->calls[0]['body']['mysql_version']);
+    }
+
+    public function testMysqlStatus(): void
+    {
+        $this->withMysqld();
+        $this->probe->default = true;
+
+        self::assertSame(0, $this->cli(['mysql', 'status']));
+
+        $out = $this->out();
+        self::assertStringContainsString('answers on 127.0.0.1:3307', $out);
+        self::assertStringContainsString('someone else', $out);
+        self::assertStringContainsString('8.4.4', $out);
+        self::assertStringContainsString('buffer pool 1024 MB', $out);
+    }
+
+    public function testMysqlStatusWhenItIsOursOrDown(): void
+    {
+        $this->withMysqld();
+        $this->system->files["{$this->dir}/mysql/mysqld.pid"] = "777\n";
+        $this->system->alive = [777];
+        $this->probe->default = true;
+        self::assertSame(0, $this->cli(['mysql', 'status']));
+        self::assertStringContainsString('the agent (pid 777)', $this->out());
+
+        $this->probe->default = false;
+        self::assertSame(1, $this->cli(['mysql', 'status', '--json']));
+        $json = Json::decodeObject(array_slice(explode("\n", trim($this->out())), -1)[0]);
+        self::assertFalse($json['running']);
+        self::assertSame('/opt/homebrew/opt/mysql@8.4/bin/mysqld', $json['binary']);
+    }
+
+    public function testMysqlStatusWithNoMysqlAtAll(): void
+    {
+        self::assertSame(1, $this->cli(['mysql', 'status']));
+        self::assertStringContainsString('not running', $this->out());
+        self::assertStringContainsString('none found', $this->out());
+    }
+
+    public function testMysqlStartOfAServerThatAlreadyAnswers(): void
+    {
+        $this->probe->default = true;
+
+        self::assertSame(0, $this->cli(['mysql', 'start']));
+
+        self::assertStringContainsString('MySQL ready on 127.0.0.1:3307', $this->out());
+        self::assertStringContainsString('mysql_external', $this->err());
+    }
+
+    public function testMysqlStartThatFails(): void
+    {
+        self::assertSame(1, $this->cli(['mysql', 'start']));
+        self::assertStringContainsString('No mysqld found', $this->err());
+    }
+
+    public function testMysqlStopAndRestart(): void
+    {
+        $this->withMysqld();
+        $this->system->dirs = ['/dev/shm', '/dev/shm/botfarm-mysql'];
+        $this->system->handler = fn(string $line): array => str_starts_with($line, 'pgrep') ? [null] : [''];
+        $this->system->files["{$this->dir}/mysql/mysqld.pid"] = "777\n";
+        $this->system->alive = [777];
+        $this->probe->default = true;
+        $this->runtime->onSleep = function (): void {
+            $this->system->alive = [];
+        };
+
+        self::assertSame(0, $this->cli(['mysql', 'stop']));
+        self::assertStringContainsString('MySQL stopped', $this->out());
+        self::assertSame([[777, SIGTERM]], $this->system->killed);
+
+        // Restarting a server that is up: stop, start
+        $this->system->files["{$this->dir}/mysql/mysqld.pid"] = "777\n";
+        $this->system->alive = [777];
+        self::assertSame(0, $this->cli(['mysql', 'restart']));
+        self::assertStringContainsString('MySQL restarted', $this->out());
+    }
+
+    public function testMysqlStopAndRestartWithNothingOfOurs(): void
+    {
+        $this->withMysqld();
+        self::assertSame(0, $this->cli(['mysql', 'stop']));
+        self::assertStringContainsString('MySQL is not running', $this->out());
+
+        $this->probe->default = true;
+        self::assertSame(0, $this->cli(['mysql', 'stop']));
+        self::assertStringContainsString('was not started by the agent: not touching it', $this->out());
+
+        self::assertSame(1, $this->cli(['mysql', 'restart']));
+        self::assertStringContainsString('not touching it', $this->err());
+    }
+
+    public function testMysqlRestartOfAServerThatIsDownJustStartsIt(): void
+    {
+        $this->withMysqld();
+        $this->system->dirs = ['/dev/shm', '/dev/shm/botfarm-mysql'];
+        $this->system->handler = fn(string $line): array => str_starts_with($line, 'pgrep') ? [null] : [''];
+        $this->probe->answers = [false, false]; // status, ensureUp; the check after the start finds it up
+        $this->probe->default = true;
+
+        self::assertSame(0, $this->cli(['mysql', 'restart']));
+
+        self::assertStringContainsString('was not running: started', $this->out());
+    }
+
+    public function testMysqlNeedsAnAction(): void
+    {
+        self::assertSame(2, $this->cli(['mysql']));
+        self::assertStringContainsString('mysql needs start, status, stop or restart', $this->err());
+        self::assertSame(2, $this->cli(['mysql', 'start', '--json']));
     }
 }

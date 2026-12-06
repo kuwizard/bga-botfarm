@@ -35,4 +35,17 @@ interface System
     public function start(array $command): Capture;
 
     public function alive(int $pid): bool;
+
+    /** Sends a signal (SIGTERM, SIGKILL); false when the process isn't there or isn't ours. */
+    public function kill(int $pid, int $signal): bool;
+
+    public function isDir(string $path): bool;
+
+    public function isExecutable(string $path): bool;
+
+    /** Creates the directory and its parents, mode 0700; true when it exists afterwards. */
+    public function ensureDir(string $path): bool;
+
+    /** Removes a file; true when it is gone afterwards (also when it was never there). */
+    public function deleteFile(string $path): bool;
 }

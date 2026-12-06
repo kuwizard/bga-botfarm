@@ -15,6 +15,8 @@ use Botfarm\Common\FrozenClock;
 use Botfarm\Common\Log;
 use Botfarm\Common\Protocol\HeartbeatRequest;
 use Botfarm\Common\Version;
+use Botfarm\Agent\Config\AgentHome;
+use Botfarm\Agent\Mysql\MysqlManager;
 use PHPUnit\Framework\TestCase;
 
 final class AgentTest extends TestCase
@@ -232,5 +234,86 @@ final class AgentTest extends TestCase
         $goodbye = $this->beats()[1];
         self::assertSame('heartbeat_failed', $goodbye['events'][0]['kind']);
         self::assertInstanceOf(HeartbeatRequest::class, HeartbeatRequest::fromArray($goodbye));
+    }
+
+    private MysqlManager $mysql;
+
+    /** An agent with a MySQL manager; the fake computer has a Homebrew mysqld and /dev/shm. */
+    private function agentWithMysql(FakeProbe $probe, bool $binary = true): Agent
+    {
+        $this->system->dirs = ['/dev/shm'];
+        $this->system->executables = $binary ? ['/opt/homebrew/opt/mysql@8.4/bin/mysqld', '/opt/homebrew/opt/mysql@8.4/bin/mysql'] : [];
+        $log = new Log("{$this->dir}/agent.log", $this->clock);
+        $this->events->listenTo($log);
+        $this->mysql = new MysqlManager($this->system, $probe, $this->runtime, $this->clock, $log, $this->events, new AgentHome($this->dir));
+        $collector = new MetricsCollector($this->system, '/nonexistent', fn() => [], fn() => null);
+        $api = new ServerApi($this->http, 'http://s:8787', 'tok', Version::CURRENT);
+
+        return new Agent($api, $collector, $this->events, $this->status, $this->runtime, $this->clock, $log, $this->mysql);
+    }
+
+    public function testAMysqlThatCannotBeStartedIsAnEventNotTheEndOfTheAgent(): void
+    {
+        $this->runtime->stopAfter = 1;
+
+        self::assertSame(0, $this->agentWithMysql(new FakeProbe(), binary: false)->run());
+
+        $first = $this->beats()[0]['events'][0];
+        self::assertSame(['error', 'mysql_unavailable'], [$first['level'], $first['kind']]);
+        self::assertStringContainsString('No mysqld found', $first['text']);
+        self::assertSame('stopping', $this->saved()['state'], 'the heartbeats and the goodbye went on');
+    }
+
+    public function testAnExternalMysqlIsUsedAndTheLoopChecksIt(): void
+    {
+        $probe = new FakeProbe(default: true);
+        $this->runtime->stopAfter = 44; // 11 s
+
+        $this->agentWithMysql($probe)->run();
+
+        // once at the start, then the checks at t=0 and t=10
+        self::assertSame(3, $probe->pings);
+        self::assertSame('mysql_external', $this->beats()[0]['events'][0]['kind']);
+    }
+
+    public function testRestartMysqlCommandOnAMysqlThatIsNotOurs(): void
+    {
+        $agent = $this->agentWithMysql(new FakeProbe(default: true));
+        $this->mysql->ensureUp();
+        $this->http->replies = [FakeHttp::json(200, FakeHttp::heartbeatReply([['id' => 8, 'kind' => 'restart_mysql', 'args' => []]])), FakeHttp::json(200, [])];
+
+        $agent->tick();
+
+        self::assertStringStartsWith('failed: The MySQL on 3307 was not started by the agent', $this->http->calls[1]['body']['outcome']['8']);
+    }
+
+    public function testRestartMysqlCommand(): void
+    {
+        $agent = $this->agentWithMysql(new FakeProbe(default: true));
+        // Our own server: a pid file whose process lives, until it is asked to stop
+        $this->system->files["{$this->dir}/mysql/mysqld.pid"] = "777\n";
+        $this->system->alive = [777];
+        $this->system->dirs[] = '/dev/shm/botfarm-mysql';
+        $this->mysql->ensureUp();
+        $this->runtime->onSleep = function (): void {
+            $this->system->alive = [];
+        };
+        $this->system->handler = fn(string $line): array => str_starts_with($line, 'pgrep') ? [null] : [''];
+        $this->http->replies = [FakeHttp::json(200, FakeHttp::heartbeatReply([['id' => 9, 'kind' => 'restart_mysql', 'args' => []]])), FakeHttp::json(200, [])];
+
+        $agent->tick();
+
+        self::assertSame('done', $this->http->calls[1]['body']['outcome']['9']);
+        self::assertSame([[777, SIGTERM]], $this->system->killed);
+        self::assertStringContainsString('nohup', implode("\n", $this->system->ran));
+    }
+
+    public function testRestartMysqlWithoutAManagerIsUnsupported(): void
+    {
+        $this->http->replies = [FakeHttp::json(200, FakeHttp::heartbeatReply([['id' => 3, 'kind' => 'restart_mysql', 'args' => []]])), FakeHttp::json(200, [])];
+
+        $this->agent->tick();
+
+        self::assertStringStartsWith('failed: restart_mysql is not supported', $this->http->calls[1]['body']['outcome']['3']);
     }
 }
