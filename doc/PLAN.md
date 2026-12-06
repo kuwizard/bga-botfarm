@@ -18,13 +18,13 @@ next one starts.** Each instance reads §0–§4, its own block's section and th
 names. It asks the open questions its commit depends on (§11) before writing code. When it finishes,
 it updates the "Current position" line below.
 
-**Current position:** D3 done (in the Nemesis repo: `botfarm.json`; `composer.json` path repo `../bga-botfarm/packages/bot-kit`; `RandomPlayTest` through `FarmCases`, `MemoryHygiene`, `FarmResults` + `FailureReport`; `BotRuns::entry`; §4.2 gained `entry.branches`, which `Exporter::lines` writes out). Before it, D2 done (`packages/bot-kit`: `FailureReport::fromThrowable` builds §4.6 from an exception and the game's context; `MemoryHygiene`: `afterMove`, `startGame`, `peakMb`). Before it, D1 done (`packages/bot-kit`: `FarmCases`, `FarmResults`, `JobFile`, `Cli`, `bin/botfarm-kit list`; its own `composer.json`, no dependency on the rest of the repo). Before it, C4 done (`server/src/Export`: `Exporter`; `server/src/Import`: `Importer`, `LegacyFailure`;
+**Current position:** E1 done (`agent/src`: `Agent` loop with heartbeat every 5 s, backoff 1…30 s, the goodbye on SIGTERM/SIGINT; `Metrics\MetricsCollector` + `Parse` for Linux `/proc` and macOS `sysctl`/`vm_stat`/`ps`, `HostSampler` for WSL's Windows memory; `Cli\AgentCli` with `enroll|run|status`; `agent/bin/botfarm-agent`; no contract changed). Before it, D3 done (in the Nemesis repo: `botfarm.json`; `composer.json` path repo `../bga-botfarm/packages/bot-kit`; `RandomPlayTest` through `FarmCases`, `MemoryHygiene`, `FarmResults` + `FailureReport`; `BotRuns::entry`; §4.2 gained `entry.branches`, which `Exporter::lines` writes out). Before it, D2 done (`packages/bot-kit`: `FailureReport::fromThrowable` builds §4.6 from an exception and the game's context; `MemoryHygiene`: `afterMove`, `startGame`, `peakMb`). Before it, D1 done (`packages/bot-kit`: `FarmCases`, `FarmResults`, `JobFile`, `Cli`, `bin/botfarm-kit list`; its own `composer.json`, no dependency on the rest of the repo). Before it, C4 done (`server/src/Export`: `Exporter`; `server/src/Import`: `Importer`, `LegacyFailure`;
 `farm export|import`; the ticker exports every tick; §4.1 gained `results.import`). Before it, C3 done (`server/src/Runs`: `RunService`, `GameLister`/`ProcessGameLister`, `RunOptions`; `farm run|stop|pause|resume`). Before it, C2 done (`server/src/Bundles`: `Snapshotter`, `Bundler`, `CodeBundles`, `Pruner`;
 `Api/BundleApi` serves the two download URLs). Before it, C1 done (`server/src/Projects`: `Manifest`, `SplitExpression`, `ProjectRegistry`;
 `farm project add|list|show|refresh`; §4.1 gained its validation and defaults). Before it, B5 done (`server/src/Service`: `Ticker`, `Serve` (one `php -S` per
 address), `ServerCli` (`bin/botfarm-server start|stop|status|install-launchd|uninstall-launchd|
 serve|tick`), `Caffeinate`, `Launchd`; `Notify` interface; `/` placeholder; D-BF-11 extended to
-sleep, §4.4 and §4.7 updated). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11). Next: commit E1.
+sleep, §4.4 and §4.7 updated). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11). Next: commit E2.
 
 ---
 
@@ -975,6 +975,14 @@ the games.
 
 Tests: the parsers against captured `/proc` and `vm_stat` fixtures (capture real ones from the
 laptop and the Mac in this commit and save them under `tests/Agent/fixtures/`).
+
+*As built (E1):* `mysql_version` is null until E2. Commands the agent doesn't know yet (all of them
+until E4–E7) are acked `failed: <kind> is not supported by agent <version>`, with the same outcome
+if the server sends the id again (§4.8). `status.json` in the agent's home is rewritten after every
+heartbeat and is what `status` prints; a second `run` refuses while its pid lives. HTTP is a blocking
+`curl_exec` with the 10 s (goodbye: 3 s) timeout, since no worker waits on the loop yet; E4 moves it
+to `curl_multi`. macOS CPU % is the sum of `ps -A -o %cpu=` over the thread count. The Linux
+fixtures are hand-written in the kernel's format; the laptop captures are still to do.
 
 **E2 · MySQL manager.** Port `tools/harness/start-db.sh` (Nemesis's version, which has the RAM
 datadir and the stale-lock fix; diff Robinson's and Bomb Busters' versions and keep anything only

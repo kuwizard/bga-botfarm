@@ -1,0 +1,8 @@
+Name:	php
+Umask:	0022
+State:	S (sleeping)
+Pid:	4172
+VmPeak:	  412304 kB
+VmSize:	  398212 kB
+VmRSS:	  187392 kB
+VmSwap:	       0 kB

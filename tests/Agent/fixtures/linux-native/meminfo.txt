@@ -1,0 +1,29 @@
+MemTotal:        7291196 kB
+MemFree:         2926784 kB
+MemAvailable:    4070456 kB
+Buffers:          312148 kB
+Cached:          1033972 kB
+SwapCached:            0 kB
+Active:          3000756 kB
+Inactive:        1084464 kB
+Active(anon):    2752960 kB
+Inactive(anon):        0 kB
+Active(file):     247796 kB
+Inactive(file):  1084464 kB
+Unevictable:       13728 kB
+Mlocked:            9584 kB
+SwapTotal:       4194300 kB
+SwapFree:        4194300 kB
+Zswap:                 0 kB
+Zswapped:              0 kB
+Dirty:              5220 kB
+Writeback:             0 kB
+AnonPages:       2752892 kB
+Mapped:           156672 kB
+Shmem:              6468 kB
+KReclaimable:      60036 kB
+Slab:             135368 kB
+HugePages_Total:       0
+HugePages_Free:        0
+Hugepagesize:       2048 kB
+Hugetlb:               0 kB

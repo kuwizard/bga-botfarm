@@ -1,0 +1,10 @@
+#!/usr/bin/env php
+<?php
+
+/** The agent's CLI (D-BF-9, E1): everything is in Botfarm\Agent\Cli\AgentCli, which the tests drive. */
+
+declare(strict_types=1);
+
+require __DIR__ . '/../../vendor/autoload.php';
+
+exit(Botfarm\Agent\Cli\AgentCli::main($argv, STDOUT, STDERR));

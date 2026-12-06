@@ -1,0 +1,53 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Botfarm\Agent\Config;
+
+/** `~/.botfarm/agent/` (PLAN.md §7.2): where the agent keeps everything. `BOTFARM_AGENT_HOME` moves it. */
+final readonly class AgentHome
+{
+    public function __construct(public string $dir)
+    {
+    }
+
+    /** @param \Closure(string): ?string $env */
+    public static function fromEnv(\Closure $env): self
+    {
+        $home = $env('BOTFARM_AGENT_HOME');
+        if ($home !== null && $home !== '') {
+            return new self(rtrim($home, '/'));
+        }
+        $user = $env('HOME');
+        if ($user === null || $user === '') {
+            throw new \RuntimeException('Neither BOTFARM_AGENT_HOME nor HOME is set: no place for the agent\'s files');
+        }
+
+        return new self(rtrim($user, '/') . '/.botfarm/agent');
+    }
+
+    public function configFile(): string
+    {
+        return "{$this->dir}/agent.json";
+    }
+
+    public function statusFile(): string
+    {
+        return "{$this->dir}/status.json";
+    }
+
+    public function logFile(): string
+    {
+        return "{$this->dir}/logs/agent.log";
+    }
+
+    public function workspaces(): string
+    {
+        return "{$this->dir}/workspaces";
+    }
+
+    public function mysqlPidFile(): string
+    {
+        return "{$this->dir}/mysql/mysqld.pid";
+    }
+}

@@ -1,0 +1,2 @@
+Filesystem                        1024-blocks     Used Available Capacity Mounted on
+/dev/mapper/ubuntu--vg-ubuntu--lv   112990308 10094876  97703404      10% /
