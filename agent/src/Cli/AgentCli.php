@@ -24,6 +24,7 @@ use Botfarm\Agent\Runtime\Runtime;
 use Botfarm\Agent\Runtime\SystemRuntime;
 use Botfarm\Agent\System\LocalSystem;
 use Botfarm\Agent\System\System;
+use Botfarm\Agent\Workspace\Workspaces;
 use Botfarm\Common\Clock;
 use Botfarm\Common\Json;
 use Botfarm\Common\Log;
@@ -181,7 +182,7 @@ final class AgentCli
         );
         $api = new ServerApi($this->http, $config->server, $config->token, Version::CURRENT);
 
-        return (new Agent($api, $collector, $events, $statusFile, $this->runtime, $this->clock, $log, $this->mysqlManager($home, $log, $events)))->run();
+        return (new Agent($api, $collector, $events, $statusFile, $this->runtime, $this->clock, $log, $this->mysqlManager($home, $log, $events), new Workspaces($home->workspaces(), $this->system, $api, $log)))->run();
     }
 
     private function mysqlManager(AgentHome $home, Log $log, Events $events): MysqlManager

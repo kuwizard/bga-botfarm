@@ -74,4 +74,97 @@ final class CurlHttpTest extends TestCase
         $this->expectException(TransportError::class);
         (new CurlHttp())->post("http://127.0.0.1:{$this->port}/x", [], '{}', 2.0);
     }
+
+    /** The fixture's /download body */
+    private static function payload(): string
+    {
+        $all = '';
+        for ($i = 0; $i < 10000; $i++) {
+            $all .= chr($i % 251);
+        }
+
+        return $all;
+    }
+
+    private function target(): string
+    {
+        return sys_get_temp_dir() . '/botfarm-dl-' . bin2hex(random_bytes(4));
+    }
+
+    public function testDownloadWritesTheFile(): void
+    {
+        $file = $this->target();
+
+        $reply = (new CurlHttp())->download("http://127.0.0.1:{$this->port}/download", ['Authorization' => 'Bearer t'], $file, 0, 5.0);
+
+        self::assertSame(200, $reply->status);
+        self::assertSame(self::payload(), file_get_contents($file));
+        unlink($file);
+    }
+
+    public function testDownloadResumesWithARange(): void
+    {
+        $file = $this->target();
+        file_put_contents($file, substr(self::payload(), 0, 4000));
+
+        $reply = (new CurlHttp())->download("http://127.0.0.1:{$this->port}/download", [], $file, 4000, 5.0);
+
+        self::assertSame(206, $reply->status);
+        self::assertSame(self::payload(), file_get_contents($file));
+        unlink($file);
+    }
+
+    public function testAServerThatIgnoresTheRangeReplacesTheFile(): void
+    {
+        $file = $this->target();
+        file_put_contents($file, 'a half of something else');
+
+        $reply = (new CurlHttp())->download("http://127.0.0.1:{$this->port}/download?ignore_range=1", [], $file, 24, 5.0);
+
+        self::assertSame(200, $reply->status);
+        self::assertSame(self::payload(), file_get_contents($file));
+        unlink($file);
+    }
+
+    public function testAnErrorStatusLeavesTheFileAndGivesItsBody(): void
+    {
+        $file = $this->target();
+        file_put_contents($file, 'partial');
+
+        $reply = (new CurlHttp())->download("http://127.0.0.1:{$this->port}/download?status=404", [], $file, 7, 5.0);
+
+        self::assertSame(404, $reply->status);
+        self::assertSame('{"error":"not_found","message":"pruned"}', $reply->body);
+        self::assertSame('partial', file_get_contents($file));
+        unlink($file);
+    }
+
+    public function testAnEmptyBodyIsAnEmptyFile(): void
+    {
+        $file = $this->target();
+        file_put_contents($file, 'old');
+
+        $reply = (new CurlHttp())->download("http://127.0.0.1:{$this->port}/download?empty=1", [], $file, 0, 5.0);
+
+        self::assertSame(200, $reply->status);
+        self::assertSame('', file_get_contents($file));
+        unlink($file);
+    }
+
+    public function testAFileThatCannotBeWrittenIsATransportError(): void
+    {
+        $this->expectException(TransportError::class);
+        (new CurlHttp())->download("http://127.0.0.1:{$this->port}/download", [], '/nonexistent-dir/file', 0, 5.0);
+    }
+
+    public function testDownloadWithNothingListening(): void
+    {
+        self::assertNotNull($this->server);
+        proc_terminate($this->server);
+        proc_close($this->server);
+        $this->server = null;
+
+        $this->expectException(TransportError::class);
+        (new CurlHttp())->download("http://127.0.0.1:{$this->port}/download", [], $this->target(), 0, 2.0);
+    }
 }

@@ -17,6 +17,8 @@ use Botfarm\Common\Protocol\HeartbeatRequest;
 use Botfarm\Common\Version;
 use Botfarm\Agent\Config\AgentHome;
 use Botfarm\Agent\Mysql\MysqlManager;
+use Botfarm\Agent\Workspace\Workspaces;
+use Botfarm\Common\Protocol\ProjectCode;
 use PHPUnit\Framework\TestCase;
 
 final class AgentTest extends TestCase
@@ -48,10 +50,22 @@ final class AgentTest extends TestCase
 
     protected function tearDown(): void
     {
-        foreach ((array) glob("{$this->dir}/*") as $file) {
-            @unlink((string) $file);
+        self::rm($this->dir);
+    }
+
+    private static function rm(string $path): void
+    {
+        if (is_link($path) || is_file($path)) {
+            @unlink($path);
+
+            return;
         }
-        @rmdir($this->dir);
+        foreach (is_dir($path) ? (array) scandir($path) : [] as $name) {
+            if ($name !== '.' && $name !== '..') {
+                self::rm("{$path}/{$name}");
+            }
+        }
+        @rmdir($path);
     }
 
     /** @return array<string, mixed> */
@@ -315,5 +329,109 @@ final class AgentTest extends TestCase
         $this->agent->tick();
 
         self::assertStringStartsWith('failed: restart_mysql is not supported', $this->http->calls[1]['body']['outcome']['3']);
+    }
+
+    private Workspaces $workspaces;
+
+    /** An agent with the workspaces of E3, on a real directory under the test's own. */
+    private function agentWithWorkspaces(): Agent
+    {
+        $log = new Log("{$this->dir}/agent.log", $this->clock);
+        $this->events->listenTo($log);
+        $collector = new MetricsCollector($this->system, '/nonexistent', fn() => [], fn() => null);
+        $api = new ServerApi($this->http, 'http://s:8787', 'tok', Version::CURRENT);
+        $this->workspaces = new Workspaces("{$this->dir}/workspaces", $this->system, $api, $log);
+
+        return new Agent($api, $collector, $this->events, $this->status, $this->runtime, $this->clock, $log, null, $this->workspaces);
+    }
+
+    private function readyWorkspace(string $project, string $code): void
+    {
+        $dir = "{$this->dir}/workspaces/{$project}/{$code}";
+        $vendor = "{$this->dir}/workspaces/_vendor/" . str_repeat('a', 40) . '/vendor';
+        if (!is_dir($vendor)) {
+            mkdir($vendor, 0700, true);
+        }
+        mkdir($dir, 0700, true);
+        symlink('../../_vendor/' . str_repeat('a', 40) . '/vendor', "{$dir}/vendor");
+        touch("{$dir}/.ready");
+    }
+
+    public function testTheHeartbeatListsTheReadyWorkspaces(): void
+    {
+        $agent = $this->agentWithWorkspaces();
+        $this->readyWorkspace('nemesis', 'a1b2c3d4e5');
+
+        $agent->tick();
+
+        self::assertSame([['project' => 'nemesis', 'code' => 'a1b2c3d4e5']], $this->beats()[0]['projects_ready']);
+    }
+
+    public function testOldWorkspacesAreClearedAtTheStart(): void
+    {
+        $agent = $this->agentWithWorkspaces();
+        foreach (['a000000001', 'a000000002', 'a000000003', 'a000000004'] as $n => $code) {
+            $this->readyWorkspace('nemesis', $code);
+            touch("{$this->dir}/workspaces/nemesis/{$code}/.ready", 1000 + $n);
+        }
+        $this->runtime->stopAfter = 1;
+
+        $agent->run();
+
+        self::assertDirectoryDoesNotExist("{$this->dir}/workspaces/nemesis/a000000001");
+        self::assertCount(3, $this->workspaces->ready());
+    }
+
+    public function testAShortDiskIsAnEventAndStopsLeasing(): void
+    {
+        $agent = $this->agentWithWorkspaces();
+        self::assertTrue($agent->leasingAllowed());
+        $this->system->commands['df -Pk /'] = "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sdc 100000000 98500000 1500000 99% /\n";
+
+        $agent->tick();
+
+        self::assertFalse($agent->leasingAllowed());
+        // The warning is raised while the heartbeat is built, so it rides the next one
+        self::assertSame('disk_low', $this->events->pending()[0]->kind);
+    }
+
+    public function testPurgeWorkspaceCommand(): void
+    {
+        $agent = $this->agentWithWorkspaces();
+        $this->readyWorkspace('nemesis', 'a000000001');
+        $this->readyWorkspace('robinson', 'b000000001');
+        $this->http->replies = [
+            FakeHttp::json(200, FakeHttp::heartbeatReply([['id' => 4, 'kind' => 'purge_workspace', 'args' => ['project' => 'nemesis']]])),
+            FakeHttp::json(200, []),
+        ];
+
+        $agent->tick();
+
+        self::assertSame('done', $this->http->calls[1]['body']['outcome']['4']);
+        self::assertEquals([new ProjectCode('robinson', 'b000000001')], $this->workspaces->ready());
+    }
+
+    public function testPurgeWorkspaceWithoutAProjectEmptiesAll(): void
+    {
+        $agent = $this->agentWithWorkspaces();
+        $this->readyWorkspace('nemesis', 'a000000001');
+        $this->http->replies = [
+            FakeHttp::json(200, FakeHttp::heartbeatReply([['id' => 5, 'kind' => 'purge_workspace', 'args' => []]])),
+            FakeHttp::json(200, []),
+        ];
+
+        $agent->tick();
+
+        self::assertSame('done', $this->http->calls[1]['body']['outcome']['5']);
+        self::assertSame([], $this->workspaces->ready());
+    }
+
+    public function testPurgeWorkspaceWithoutWorkspacesIsUnsupported(): void
+    {
+        $this->http->replies = [FakeHttp::json(200, FakeHttp::heartbeatReply([['id' => 6, 'kind' => 'purge_workspace', 'args' => []]])), FakeHttp::json(200, [])];
+
+        $this->agent->tick();
+
+        self::assertStringStartsWith('failed: purge_workspace is not supported', $this->http->calls[1]['body']['outcome']['6']);
     }
 }

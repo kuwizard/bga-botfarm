@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Botfarm\Server\Scheduler;
+namespace Botfarm\Common;
 
 /**
  * A manifest's `requires` (§4.1), checked against what the agent reported at enroll and on each

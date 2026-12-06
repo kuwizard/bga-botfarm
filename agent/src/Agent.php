@@ -10,6 +10,7 @@ use Botfarm\Agent\Http\ServerApi;
 use Botfarm\Agent\Metrics\MetricsCollector;
 use Botfarm\Agent\Mysql\MysqlManager;
 use Botfarm\Agent\Runtime\Runtime;
+use Botfarm\Agent\Workspace\Workspaces;
 use Botfarm\Common\Clock;
 use Botfarm\Common\Log;
 use Botfarm\Common\Protocol\AckRequest;
@@ -31,6 +32,9 @@ use Botfarm\Common\Version;
  * - MySQL (E2): started at the beginning if none answers, checked every 10 s, and `restart_mysql`
  *   restarts it. A MySQL that can't be started is an error event, not the end of the agent: the
  *   heartbeats go on, so the dashboard shows why.
+ * - Workspaces (E3): old ones are cleared at the start, `projects_ready` lists the ready ones, the free
+ *   disk is watched (below 2 GB a warning goes out; the pool of E4 reads `Workspaces::checkDisk`'s
+ *   answer before it leases), and `purge_workspace` empties them. Preparing one is E4's call.
  * - The other commands are acked `failed: …`: this agent doesn't know them yet (§4.8). An id
  *   that comes again is acked with the same outcome.
  * - On SIGTERM/SIGINT it sends the goodbye (`state: stopping`, `reason: shutdown`) with a 3 s
@@ -66,6 +70,7 @@ final class Agent
         private readonly Clock $clock,
         private readonly Log $log,
         private readonly ?MysqlManager $mysql = null,
+        private readonly ?Workspaces $workspaces = null,
     ) {
         $this->backoff = new Backoff();
         $this->startedAt = Time::format($clock->now());
@@ -79,6 +84,8 @@ final class Agent
         });
         $this->log->info('agent_start', 'Agent ' . Version::CURRENT . ' started', ['pid' => $this->runtime->pid()]);
         $this->startMysql();
+        // E6 will pass the codes of the jobs it resumes from spool/held.json here
+        $this->workspaces?->gc([]);
         while (!$this->stopRequested) {
             $this->tick();
             if (!$this->stopRequested) {
@@ -179,6 +186,13 @@ final class Agent
             } catch (\RuntimeException $e) {
                 $outcome = "failed: {$e->getMessage()}";
             }
+        } elseif ($command->knownKind() === CommandKind::PurgeWorkspace && $this->workspaces !== null) {
+            $project = $command->args['project'] ?? null;
+            // No job is held before E4: nothing needs to be spared
+            $removed = $this->workspaces->purge(is_string($project) ? $project : null, []);
+            $this->log->info('command_done', "Command {$command->id}: purged " . count($removed) . ' workspace(s)');
+
+            return 'done';
         } else {
             $outcome = "failed: {$command->kind} is not supported by agent " . Version::CURRENT;
         }
@@ -205,6 +219,7 @@ final class Agent
     {
         $metrics = $this->metricsCollector->collect();
         $this->metrics = $metrics->toArray();
+        $this->leasingAllowed = $this->workspaces?->checkDisk($metrics->diskFreeMb) ?? true;
         foreach ($this->metricsCollector->unreadable() as $name) {
             // Said once per start: the metric is reported as 0 meanwhile
             if (!isset($this->reportedUnreadable[$name])) {
@@ -213,11 +228,18 @@ final class Agent
             }
         }
 
-        return new HeartbeatRequest(Version::CURRENT, $state, $metrics, [], [], [], $events, 0, $goodbye);
+        return new HeartbeatRequest(Version::CURRENT, $state, $metrics, [], [], $this->workspaces?->ready() ?? [], $events, 0, $goodbye);
     }
 
     /** @var array<string, true> */
     private array $reportedUnreadable = [];
+    /** False while the disk is short (E3): the pool of E4 leases nothing then */
+    private bool $leasingAllowed = true;
+
+    public function leasingAllowed(): bool
+    {
+        return $this->leasingAllowed;
+    }
 
     private function writeStatus(AgentState $state): void
     {

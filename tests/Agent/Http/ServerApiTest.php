@@ -127,4 +127,59 @@ final class ServerApiTest extends TestCase
             }
         }
     }
+
+    public function testDownloadAsksWithTheBearerAndTheOffset(): void
+    {
+        $file = sys_get_temp_dir() . '/botfarm-api-' . bin2hex(random_bytes(4));
+        $this->http->files = ['abcdef'];
+
+        $this->api->download('/api/agent/bundle/nemesis/a1b2c3d4e5/src.tar.gz', $file);
+
+        self::assertSame('abcdef', file_get_contents($file));
+        $call = $this->http->downloads[0];
+        self::assertSame('http://s:8787/api/agent/bundle/nemesis/a1b2c3d4e5/src.tar.gz', $call['url']);
+        self::assertSame(['Authorization' => 'Bearer tok', 'X-Botfarm-Agent' => '0.1.0'], $call['headers']);
+        self::assertSame(0, $call['resumeFrom']);
+
+        $this->http->files = ['def'];
+        $this->api->download('/x', $file, 3);
+        self::assertSame('abcdef', file_get_contents($file), 'a 206 appends');
+        self::assertSame(3, $this->http->downloads[1]['resumeFrom']);
+        unlink($file);
+    }
+
+    public function testDownloadErrors(): void
+    {
+        $this->http->files = [FakeHttp::json(404, ['error' => 'not_found', 'message' => 'pruned'])];
+        try {
+            $this->api->download('/x', '/dev/null');
+            self::fail('404 must throw');
+        } catch (ApiException $e) {
+            self::assertSame([404, 'not_found', 'pruned'], [$e->status, $e->errorCode, $e->getMessage()]);
+        }
+
+        $this->http->files = [new HttpReply(416, '')];
+        try {
+            $this->api->download('/x', '/dev/null', 9);
+            self::fail('416 must throw');
+        } catch (ApiException $e) {
+            self::assertSame([416, 'bad_range'], [$e->status, $e->errorCode]);
+        }
+
+        $this->http->files = [new HttpReply(502, '<html>Bad gateway</html>')];
+        try {
+            $this->api->download('/x', '/dev/null');
+            self::fail('502 must throw');
+        } catch (ApiException $e) {
+            self::assertSame([502, 'bad_reply'], [$e->status, $e->errorCode]);
+        }
+
+        $this->http->files = [new TransportError('reset')];
+        try {
+            $this->api->download('/x', '/dev/null');
+            self::fail('a broken line must throw');
+        } catch (ApiException $e) {
+            self::assertSame([0, 'unreachable'], [$e->status, $e->errorCode]);
+        }
+    }
 }

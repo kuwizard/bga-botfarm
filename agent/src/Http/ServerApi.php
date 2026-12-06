@@ -18,6 +18,8 @@ use Botfarm\Common\Protocol\ProtocolException;
 final class ServerApi
 {
     public const float TIMEOUT_S = 10.0;
+    /** A vendor bundle is tens of MB, and the laptop's line may be slow */
+    public const float DOWNLOAD_TIMEOUT_S = 600.0;
 
     public function __construct(
         private readonly HttpClient $http,
@@ -45,6 +47,42 @@ final class ServerApi
     public function ack(AckRequest $request): void
     {
         $this->post('/api/agent/ack', $request, self::TIMEOUT_S, bearer: true);
+    }
+
+    /**
+     * A bundle download (§4.3): `$path` is the lease reply's `url`, relative to the server. It is
+     * written to `$file`, from byte `$resumeFrom` on when the file is a partial one (the server may
+     * send the whole file again; the file is then replaced).
+     *
+     * @throws ApiException 404 `not_found` (pruned), 416 `bad_range` (the partial file is longer than
+     *         the bundle), `unreachable` (also when the connection breaks halfway: the file keeps
+     *         what arrived, to resume from)
+     */
+    public function download(string $path, string $file, int $resumeFrom = 0): void
+    {
+        try {
+            $reply = $this->http->download(
+                $this->server . $path,
+                ['Authorization' => 'Bearer ' . $this->token, 'X-Botfarm-Agent' => $this->agentVersion],
+                $file,
+                $resumeFrom,
+                self::DOWNLOAD_TIMEOUT_S,
+            );
+        } catch (TransportError $e) {
+            throw new ApiException(0, 'unreachable', $e->getMessage());
+        }
+        if ($reply->status === 200 || $reply->status === 206) {
+            return;
+        }
+        if ($reply->status === 416) {
+            throw new ApiException(416, 'bad_range', "{$path}: the partial file does not fit the bundle");
+        }
+        try {
+            $error = ErrorResponse::fromArray(Json::decode($reply->body, $path));
+        } catch (\JsonException | ProtocolException) {
+            throw new ApiException($reply->status, 'bad_reply', "{$path} answered {$reply->status}");
+        }
+        throw new ApiException($reply->status, $error->error, $error->message);
     }
 
     /**

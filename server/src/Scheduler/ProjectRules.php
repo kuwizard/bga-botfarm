@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Botfarm\Server\Scheduler;
 
+use Botfarm\Common\Requirements;
 use Botfarm\Server\Store\Record\Project;
 use Botfarm\Server\Store\StoreException;
 

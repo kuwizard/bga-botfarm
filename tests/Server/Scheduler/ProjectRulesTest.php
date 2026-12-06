@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Botfarm\Tests\Server\Scheduler;
 
+use Botfarm\Common\Requirements;
 use Botfarm\Server\Scheduler\ProjectRules;
-use Botfarm\Server\Scheduler\Requirements;
 use Botfarm\Server\Store\Record\Project;
 use Botfarm\Server\Store\StoreException;
 use PHPUnit\Framework\Attributes\DataProvider;

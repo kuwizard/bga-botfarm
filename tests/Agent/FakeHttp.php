@@ -34,6 +34,40 @@ final class FakeHttp implements HttpClient
         return $reply;
     }
 
+    /** @var list<array{url: string, headers: array<string, string>, file: string, resumeFrom: int}> */
+    public array $downloads = [];
+    /**
+     * What a download writes and answers, in order: a string is the file's whole text (a 200, or a
+     * 206 when resumed: the tail from the resume offset); a reply is returned as is, the file
+     * untouched; a closure gets `(file, resumeFrom)` and answers itself
+     *
+     * @var list<string|HttpReply|TransportError|\Closure(string, int): HttpReply>
+     */
+    public array $files = [];
+
+    public function download(string $url, array $headers, string $file, int $resumeFrom, float $timeoutS): HttpReply
+    {
+        $this->downloads[] = ['url' => $url, 'headers' => $headers, 'file' => $file, 'resumeFrom' => $resumeFrom];
+        $next = array_shift($this->files) ?? new HttpReply(404, Json::encode(['error' => 'not_found', 'message' => 'no such bundle']));
+        if ($next instanceof TransportError) {
+            throw $next;
+        }
+        if ($next instanceof \Closure) {
+            return $next($file, $resumeFrom);
+        }
+        if ($next instanceof HttpReply) {
+            return $next;
+        }
+        if ($resumeFrom > 0) {
+            file_put_contents($file, substr($next, $resumeFrom), FILE_APPEND);
+
+            return new HttpReply(206, '');
+        }
+        file_put_contents($file, $next);
+
+        return new HttpReply(200, '');
+    }
+
     /** @param array<string, mixed>|list<mixed> $data */
     public static function json(int $status, array $data): HttpReply
     {
