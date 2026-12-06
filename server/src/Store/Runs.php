@@ -91,4 +91,19 @@ final class Runs
     {
         $this->store->execute('UPDATE runs SET note = ? WHERE id = ?', [$note, $id]);
     }
+
+    /**
+     * The codes of a project's newest runs, for the bundles worth keeping (C2).
+     *
+     * @return list<int> code ids, each once
+     */
+    public function recentCodeIds(int $projectId, int $runs): array
+    {
+        $rows = $this->store->all(
+            'SELECT DISTINCT code_id FROM (SELECT code_id FROM runs WHERE project_id = ? ORDER BY created_at DESC, id DESC LIMIT ?)',
+            [$projectId, $runs],
+        );
+
+        return array_map(static fn(array $row): int => (int) $row['code_id'], $rows);
+    }
 }

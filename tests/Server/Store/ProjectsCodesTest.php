@@ -85,4 +85,48 @@ final class ProjectsCodesTest extends StoreTestCase
         $this->expectExceptionMessage('FOREIGN KEY');
         $this->code(999);
     }
+
+    public function testBundledCodesClearedAndUnusedVendors(): void
+    {
+        $codes = new Codes($this->store);
+        $nemesis = $this->project();
+        $robinson = $this->project('robinson');
+        $a = $this->code($nemesis, 'aaaaaaaaaa');
+        $b = $this->code($nemesis, 'bbbbbbbbbb');
+        $this->code($nemesis, 'cccccccccc'); // never bundled
+        $r = $this->code($robinson, 'aaaaaaaaaa');
+        foreach (['v1', 'v2', 'v3'] as $key) {
+            $codes->addVendor($key, str_repeat('v', 64), 10, $this->clock->now());
+        }
+        $codes->setBundle($a, str_repeat('1', 64), 1, 'v1');
+        $codes->setBundle($b, str_repeat('2', 64), 2, 'v2');
+        $codes->setBundle($r, str_repeat('3', 64), 3, 'v1');
+
+        self::assertSame(['aaaaaaaaaa', 'bbbbbbbbbb'], array_map(static fn($c): string => $c->code, $codes->bundled($nemesis)));
+        self::assertSame(['v3'], array_map(static fn($v): string => $v->key, $codes->unusedVendors()));
+
+        $codes->clearBundle($b);
+        $cleared = $codes->get($b);
+        self::assertNotNull($cleared);
+        self::assertSame([null, null, null], [$cleared->srcSha256, $cleared->srcBytes, $cleared->vendorKey]);
+        self::assertSame(['v2', 'v3'], array_map(static fn($v): string => $v->key, $codes->unusedVendors()));
+
+        $codes->deleteVendor('v2');
+        self::assertNull($codes->vendor('v2'));
+        self::assertNotNull($codes->vendor('v3'));
+    }
+
+    public function testAVendorKeyAddedAgainIsUpdated(): void
+    {
+        $codes = new Codes($this->store);
+        $codes->addVendor('vkey', str_repeat('a', 64), 1, $this->clock->now());
+        $this->clock->advance(60);
+
+        $codes->addVendor('vkey', str_repeat('b', 64), 2, $this->clock->now());
+
+        $vendor = $codes->vendor('vkey');
+        self::assertNotNull($vendor);
+        self::assertSame([str_repeat('b', 64), 2], [$vendor->sha256, $vendor->bytes]);
+        self::assertEquals($this->clock->now(), $vendor->createdAt);
+    }
 }

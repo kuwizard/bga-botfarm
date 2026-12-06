@@ -18,11 +18,12 @@ next one starts.** Each instance reads §0–§4, its own block's section and th
 names. It asks the open questions its commit depends on (§11) before writing code. When it finishes,
 it updates the "Current position" line below.
 
-**Current position:** C1 done (`server/src/Projects`: `Manifest`, `SplitExpression`, `ProjectRegistry`;
+**Current position:** C2 done (`server/src/Bundles`: `Snapshotter`, `Bundler`, `CodeBundles`, `Pruner`;
+`Api/BundleApi` serves the two download URLs). Before it, C1 done (`server/src/Projects`: `Manifest`, `SplitExpression`, `ProjectRegistry`;
 `farm project add|list|show|refresh`; §4.1 gained its validation and defaults). Before it, B5 done (`server/src/Service`: `Ticker`, `Serve` (one `php -S` per
 address), `ServerCli` (`bin/botfarm-server start|stop|status|install-launchd|uninstall-launchd|
 serve|tick`), `Caffeinate`, `Launchd`; `Notify` interface; `/` placeholder; D-BF-11 extended to
-sleep, §4.4 and §4.7 updated). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11). Next: commit C2.
+sleep, §4.4 and §4.7 updated). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11). Next: commit C3.
 
 ---
 
@@ -780,6 +781,36 @@ fake `list` command, `new:` excluding played seeds, `--only`, `--replace`.
 
 Tests: export format byte-identical to `BotRuns::record` for a pass line and a fail line (take a
 real line as fixture), and the import→export round trip.
+
+*As built* (`server/src/Bundles`, `Api/BundleApi`):
+- `Snapshotter::take` ports `BotRemote::snapshot()` minus the `commit-tree`: `git archive` takes a
+  tree, and a commit per run would leave a dangling object in the game's repo each time. The code id
+  is HEAD's commit10, plus the tree's 8 hex when the tree differs from HEAD's (D-BF-10). A repo with
+  no index file works.
+- `Bundler::src` is `git archive --format=tar.gz` of the snapshot's tree, with `bundle.exclude` as
+  `:(exclude,literal)` pathspecs (`literal`: `star*.txt` is a name, not a glob). The mtime is HEAD's
+  commit time, and git's gzip has no timestamp, so the same tree gives the same sha256.
+- `Bundler::vendorKey` = `sha1(composer.lock + kit fingerprint)`. The fingerprint is the kit's version
+  plus a hash of every file under its install path (`.git`, `vendor` skipped): a path repository's
+  version doesn't change when its code does, so the version alone would ship a stale kit. `none`
+  without a kit. `Bundler::vendor` is `tar -czhf` of the repo's `vendor/` (`COPYFILE_DISABLE=1`, or
+  bsdtar adds `._*` files). Composer's `vendor/bin` entries are real proxy files, so they survive `-h`;
+  a test runs one from the extracted tree.
+- `CodeBundles::prepare(project)` (what C3 calls): snapshot, `codes` row (reused for the same code),
+  src tarball, vendor tarball (reused while its file exists), `setBundle`. Until it ran, the
+  scheduler skips the code.
+- `Pruner::prune(project)`: keeps the codes of the project's last 10 runs, clears the others'
+  bundle columns before deleting their files, then drops vendor tarballs no code points at. C3 calls it
+  after inserting a run, so the new code is already kept by its run. `Codes::addVendor` now upserts.
+- Downloads: `GET /api/agent/bundle/{project}/{code}/src.tar.gz` and
+  `/api/agent/bundle/vendor/{key}.tar.gz`, agent bearer; the file is found through the database, the
+  `ETag` is its sha256 (`"…"`), a matching `If-None-Match` gets 304. Pruned or missing: 404.
+  `App::create` takes the `BundleStore` as its last argument; without it the routes aren't there.
+- **Nemesis, measured 2026-12-06** (excludes of §4.1; it has no kit yet): src 12.21 MB gzipped
+  (0.4 s), vendor 1.46 MB gzipped, 14 MB extracted (0.4 s); `vendor/bin/phpunit --version` runs from
+  the extracted tree. The kit will add little to vendor.
+- Uncovered, and why: three failure branches that need the OS to fail (`tempnam`, `copy` of the
+  index, `rename`).
 
 ### 6.3 Seeds, again
 

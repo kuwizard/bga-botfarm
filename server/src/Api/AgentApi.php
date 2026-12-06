@@ -21,7 +21,7 @@ use Botfarm\Server\Scheduler\ResultIngest;
 use Botfarm\Server\Scheduler\Scheduler;
 use Botfarm\Server\Store\Store;
 
-/** The agent's endpoints (§4.3). Bundle and release downloads come in C2 and E7. */
+/** The agent's endpoints (§4.3). Release downloads come in E7; the bundles are {@see BundleApi}. */
 final class AgentApi
 {
     public static function register(Router $router, Store $store, Clock $clock): void

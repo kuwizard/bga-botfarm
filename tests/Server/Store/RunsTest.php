@@ -78,4 +78,25 @@ final class RunsTest extends StoreTestCase
         self::assertSame([$b, $a], array_map(fn($r) => $r->id, $runs->all([RunStatus::Running, RunStatus::Queued])));
         self::assertSame([], $runs->all([RunStatus::Done]));
     }
+
+    public function testRecentCodeIdsAreTheNewestRunsCodesOfOneProject(): void
+    {
+        $runs = new Runs($this->store);
+        $projectId = $this->project();
+        $other = $this->project('robinson');
+        $codes = [$this->code($projectId, 'aaaaaaaaaa'), $this->code($projectId, 'bbbbbbbbbb'), $this->code($projectId, 'cccccccccc')];
+        $otherCode = $this->code($other, 'dddddddddd');
+        // Oldest first; the third run reuses the first code, the fourth is another project's
+        foreach ([[0, 'a'], [1, 'b'], [0, 'c'], [2, 'd']] as [$code, $suffix]) {
+            $this->clock->advance(60);
+            $runs->create("nemesis/20261205-12000{$suffix}", $projectId, $codes[$code], '1', 1, $this->clock->now());
+        }
+        $this->clock->advance(60);
+        $runs->create('robinson/20261205-120000', $other, $otherCode, '1', 1, $this->clock->now());
+
+        self::assertSame([$codes[2], $codes[0], $codes[1]], $runs->recentCodeIds($projectId, 10));
+        self::assertSame([$codes[2], $codes[0]], $runs->recentCodeIds($projectId, 2));
+        self::assertSame([$otherCode], $runs->recentCodeIds($other, 10));
+        self::assertSame([], $runs->recentCodeIds(999, 10));
+    }
 }
