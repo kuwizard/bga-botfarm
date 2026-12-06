@@ -99,4 +99,22 @@ final class RunsTest extends StoreTestCase
         self::assertSame([$otherCode], $runs->recentCodeIds($other, 10));
         self::assertSame([], $runs->recentCodeIds(999, 10));
     }
+
+    public function testActiveIdsAreTheProjectsUnfinishedRuns(): void
+    {
+        $runs = new Runs($this->store);
+        $projectId = $this->project();
+        $other = $this->project('robinson');
+        $code = $this->code($projectId);
+        foreach (['queued' => RunStatus::Queued, 'running' => RunStatus::Running, 'paused' => RunStatus::Paused, 'stopping' => RunStatus::Stopping,
+                  'done' => RunStatus::Done, 'stopped' => RunStatus::Stopped] as $name => $status) {
+            $this->clock->advance(60);
+            $runs->create("nemesis/{$name}", $projectId, $code, '1', 1, $this->clock->now(), $status);
+        }
+        $runs->create('robinson/queued', $other, $this->code($other), '1', 1, $this->clock->now());
+
+        self::assertSame(['nemesis/queued', 'nemesis/running', 'nemesis/paused'], $runs->activeIds($projectId));
+        self::assertSame(['robinson/queued'], $runs->activeIds($other));
+        self::assertSame([], $runs->activeIds(999));
+    }
 }

@@ -18,12 +18,12 @@ next one starts.** Each instance reads §0–§4, its own block's section and th
 names. It asks the open questions its commit depends on (§11) before writing code. When it finishes,
 it updates the "Current position" line below.
 
-**Current position:** C2 done (`server/src/Bundles`: `Snapshotter`, `Bundler`, `CodeBundles`, `Pruner`;
+**Current position:** C3 done (`server/src/Runs`: `RunService`, `GameLister`/`ProcessGameLister`, `RunOptions`; `farm run|stop|pause|resume`). Before it, C2 done (`server/src/Bundles`: `Snapshotter`, `Bundler`, `CodeBundles`, `Pruner`;
 `Api/BundleApi` serves the two download URLs). Before it, C1 done (`server/src/Projects`: `Manifest`, `SplitExpression`, `ProjectRegistry`;
 `farm project add|list|show|refresh`; §4.1 gained its validation and defaults). Before it, B5 done (`server/src/Service`: `Ticker`, `Serve` (one `php -S` per
 address), `ServerCli` (`bin/botfarm-server start|stop|status|install-launchd|uninstall-launchd|
 serve|tick`), `Caffeinate`, `Launchd`; `Notify` interface; `/` placeholder; D-BF-11 extended to
-sleep, §4.4 and §4.7 updated). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11). Next: commit C3.
+sleep, §4.4 and §4.7 updated). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11). Next: commit C4.
 
 ---
 
@@ -767,6 +767,30 @@ Measure Nemesis's src and vendor sizes and write them here.
 It prints the run id, the game count, and the dashboard URL. `farm stop|pause|resume <run>`.
 `RunService` holds all of this; the CLI and the UI (F1) both call it. Tests: run creation with a
 fake `list` command, `new:` excluding played seeds, `--only`, `--replace`.
+
+*As built* (`server/src/Runs`, `Cli/Farm`):
+- `RunService::create(RunOptions)` does the five steps in this order, so a failure leaves nothing
+  behind: validate options; pick seeds; list the games (`GameLister`) and apply `--only`; bundle
+  (`CodeBundles::prepare`); `--replace` stops the project's other `queued`/`running`/`paused` runs
+  (`Runs::activeIds`); insert the run and its jobs in one transaction; `Pruner::prune`.
+- `new:N` takes the N lowest seeds not among the project's jobs of **any state but `cancelled`**
+  (`Jobs::playedSeeds`): a cancelled game never ran, a pending one is another run's claim. C4's import
+  lands in the same table, so it counts without more code. A spec is `7`, `3,9`, `1-20`, `1-3,7`
+  (reversed ranges count down, as in the game repos), at most 100,000 games. The default is seed 1,
+  as `bot.php`. The run stores the compact spec of the games it really has (after `--only`).
+- `ProcessGameLister` runs `bot.list` in the repo on the Mac (not the bundle) with `BOT_SEEDS=<compact>`,
+  the manifest's `bot.env`, then the run's `--env`. Every output line must be `{"name","data","seed"}`;
+  a stray line (PHPUnit's banner) is an error naming the line.
+- `--only` is a regex on the game's name, written without delimiters (it is wrapped in `~…~u`).
+  `--env` keys must be in `bot.env_allowed`; `--clients` names must be enrolled and not retired.
+- Run id is `<project>/<YYYYMMDD-HHMMSS>`; a second run in the same second takes the next second.
+  The URL printed is `$BOTFARM_SERVER_URL` (or `http://localhost:8787`) plus `/runs/<id>`, F3's route.
+- `farm stop|pause|resume <run>` go through `RunLifecycle`; a change that doesn't apply says the run's
+  status (`Cannot pause nemesis/…: it is paused`). `RunService` is what F1's UI actions will call.
+- **Not done, flagged for Pavel:** C1 says a run keeps the manifest it started with, "copied into the run
+  at creation". §4.7's `runs` table has no column for it, so nothing is copied: the scheduler still
+  reads the project's current manifest. Say if it should be a migration 002 (`runs.manifest`) with
+  the scheduler reading it.
 
 **C4 · Export and import.**
 - `Exporter::pending()` appends each un-exported result's `entry` (plus `client` and `job`) to

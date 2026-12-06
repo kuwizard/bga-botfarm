@@ -106,4 +106,21 @@ final class Runs
 
         return array_map(static fn(array $row): int => (int) $row['code_id'], $rows);
     }
+
+    /**
+     * The project's runs that still have games to play (or are being stopped): `--replace` stops them.
+     *
+     * @return list<string> run ids, oldest first
+     */
+    public function activeIds(int $projectId): array
+    {
+        /** @var list<string> */
+        return array_column(
+            $this->store->all(
+                "SELECT id FROM runs WHERE project_id = ? AND status IN ('queued', 'running', 'paused') ORDER BY created_at, id",
+                [$projectId],
+            ),
+            'id',
+        );
+    }
 }

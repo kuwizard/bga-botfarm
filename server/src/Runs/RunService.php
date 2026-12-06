@@ -1,0 +1,233 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Botfarm\Server\Runs;
+
+use Botfarm\Common\Clock;
+use Botfarm\Common\Seeds;
+use Botfarm\Server\Bundles\BundleException;
+use Botfarm\Server\Bundles\CodeBundles;
+use Botfarm\Server\Bundles\Pruner;
+use Botfarm\Server\Projects\ProjectRegistry;
+use Botfarm\Server\Scheduler\RunLifecycle;
+use Botfarm\Server\Store\Clients;
+use Botfarm\Server\Store\Jobs;
+use Botfarm\Server\Store\Record\Client;
+use Botfarm\Server\Store\Record\Project;
+use Botfarm\Server\Store\Record\Run;
+use Botfarm\Server\Store\Runs;
+use Botfarm\Server\Store\RunStatus;
+use Botfarm\Server\Store\Store;
+
+/**
+ * Creating, stopping, pausing and resuming runs (PLAN.md §6.2 C3). `farm` and the dashboard (F1)
+ * both call it, so they can't differ.
+ */
+final class RunService
+{
+    /** A spec that expands to more games than this is a typo, not a run (`1-99999999`). */
+    public const int MAX_SEEDS = 100_000;
+
+    public function __construct(
+        private readonly Store $store,
+        private readonly Clock $clock,
+        private readonly ProjectRegistry $projects,
+        private readonly CodeBundles $bundles,
+        private readonly Pruner $pruner,
+        private readonly GameLister $lister,
+        private readonly RunLifecycle $lifecycle,
+        private readonly Runs $runs,
+        private readonly Jobs $jobs,
+        private readonly Clients $clients,
+    ) {
+    }
+
+    /**
+     * Snapshots and bundles the repo, picks the seeds, lists the games, and inserts the run with its
+     * jobs. Nothing is stopped or stored until the games are listed and the bundle is built.
+     *
+     * @throws RunError
+     * @throws \Botfarm\Server\Projects\ProjectError when the project isn't registered
+     */
+    public function create(RunOptions $options): CreatedRun
+    {
+        $project = $this->projects->get($options->project);
+        $env = $this->checkEnv($project, $options->env);
+        $this->checkSettings($options);
+        $only = $options->only === null ? null : self::onlyPattern($options->only);
+
+        $seeds = $this->pickSeeds($project, $options->seeds);
+        $games = $this->lister->list($project, Seeds::compact($seeds), $env);
+        if ($only !== null) {
+            $games = array_values(array_filter($games, static fn(array $game): bool => preg_match($only, $game['name']) === 1));
+        }
+        if ($games === []) {
+            throw new RunError(
+                "No games to play: bot.list gave none for seeds {$options->seeds}" . ($options->only === null ? '' : " matching /{$options->only}/"),
+            );
+        }
+
+        try {
+            $code = $this->bundles->prepare($project);
+        } catch (BundleException $e) {
+            throw new RunError("Cannot bundle {$project->name}: {$e->getMessage()}", 0, $e);
+        }
+
+        $replaced = [];
+        if ($options->replace) {
+            foreach ($this->runs->activeIds($project->id) as $id) {
+                if ($this->lifecycle->stop($id, $this->clock->now())) {
+                    $replaced[] = $id;
+                }
+            }
+        }
+
+        $now = $this->clock->now();
+        $id = $this->store->transaction(function () use ($project, $code, $options, $env, $games, $now): string {
+            $id = $this->freeId($project->name, $now);
+            $this->runs->create(
+                $id, $project->id, $code->id, Seeds::compact(array_column($games, 'seed')), count($games), $now,
+                priority: $options->priority, weight: $options->weight, env: $env, onlyFilter: $options->only,
+                clients: $options->clients, offlineHours: $options->offlineHours, origin: $options->origin, note: $options->note,
+            );
+            $this->jobs->insertMany($id, $games);
+
+            return $id;
+        });
+        // After the insert, so the new code is among the kept ones
+        $this->pruner->prune($project);
+
+        $run = $this->runs->get($id) ?? throw new \LogicException("Run {$id} vanished after it was created");
+
+        return new CreatedRun($run, $code->code, $replaced);
+    }
+
+    /** @throws RunError */
+    public function stop(string $runId): Run
+    {
+        return $this->change($runId, 'stop', fn(): bool => $this->lifecycle->stop($runId, $this->clock->now()));
+    }
+
+    /** @throws RunError */
+    public function pause(string $runId): Run
+    {
+        return $this->change($runId, 'pause', fn(): bool => $this->lifecycle->pause($runId));
+    }
+
+    /** @throws RunError */
+    public function resume(string $runId): Run
+    {
+        return $this->change($runId, 'resume', fn(): bool => $this->lifecycle->resume($runId, $this->clock->now()));
+    }
+
+    /** @param callable(): bool $apply */
+    private function change(string $runId, string $verb, callable $apply): Run
+    {
+        $before = $this->fetch($runId);
+        if (!$apply()) {
+            throw new RunError("Cannot {$verb} {$runId}: it is {$before->status->value}");
+        }
+
+        return $this->fetch($runId);
+    }
+
+    /** @throws RunError */
+    private function fetch(string $runId): Run
+    {
+        return $this->runs->get($runId) ?? throw new RunError("No run {$runId}");
+    }
+
+    /**
+     * @return list<int>
+     * @throws RunError
+     */
+    private function pickSeeds(Project $project, string $spec): array
+    {
+        if (preg_match('/^new:([1-9]\d{0,5})$/D', $spec, $m) === 1) {
+            $count = (int) $m[1];
+            if ($count > self::MAX_SEEDS) {
+                throw new RunError("new:{$count} is more than " . self::MAX_SEEDS . ' games');
+            }
+
+            return Seeds::newSeeds($count, $this->jobs->playedSeeds($project->id));
+        }
+        $part = '\d{1,9}(?:-\d{1,9})?';
+        if (preg_match("/^{$part}(?:,{$part})*$/D", $spec) !== 1) {
+            throw new RunError("--seeds must be new:N or a spec like 7, 3,9, 1-20 or 1-3,7, got \"{$spec}\"");
+        }
+        $size = 0;
+        foreach (explode(',', $spec) as $range) {
+            [$from, $to] = array_map(intval(...), explode('-', $range) + [1 => $range]);
+            $size += abs($to - $from) + 1;
+            if ($size > self::MAX_SEEDS) {
+                throw new RunError("--seeds {$spec} is more than " . self::MAX_SEEDS . ' games');
+            }
+        }
+
+        return Seeds::parse($spec);
+    }
+
+    /**
+     * @param array<string, string> $env
+     * @return array<string, string>
+     * @throws RunError
+     */
+    private function checkEnv(Project $project, array $env): array
+    {
+        $bot = $project->manifest['bot'] ?? [];
+        $allowed = is_array($bot) && is_array($bot['env_allowed'] ?? null) ? array_values($bot['env_allowed']) : [];
+        foreach (array_keys($env) as $key) {
+            if (!in_array($key, $allowed, true)) {
+                throw new RunError(
+                    "{$key} is not in {$project->name}'s bot.env_allowed (" . ($allowed === [] ? 'it allows none' : implode(', ', $allowed)) . ')',
+                );
+            }
+        }
+
+        return $env;
+    }
+
+    /** @throws RunError */
+    private function checkSettings(RunOptions $options): void
+    {
+        if ($options->weight <= 0.0) {
+            throw new RunError("--weight must be above 0, got {$options->weight}");
+        }
+        if ($options->offlineHours !== null && $options->offlineHours <= 0.0) {
+            throw new RunError("--offline-hours must be above 0, got {$options->offlineHours}");
+        }
+        if ($options->clients === []) {
+            throw new RunError('--clients is empty; leave it out to let any client play');
+        }
+        foreach ($options->clients ?? [] as $name) {
+            $client = $this->clients->byName($name);
+            if ($client === null || $client->retiredAt !== null) {
+                $enrolled = array_map(static fn(Client $c): string => $c->name, $this->clients->all());
+                throw new RunError("No client named \"{$name}\" (enrolled: " . ($enrolled === [] ? 'none' : implode(', ', $enrolled)) . ')');
+            }
+        }
+    }
+
+    /** The regex goes between `~`, so a user's slashes need no escaping. */
+    private static function onlyPattern(string $regex): string
+    {
+        $pattern = '~' . str_replace('~', '\~', $regex) . '~u';
+        if (@preg_match($pattern, '') === false) {
+            throw new RunError("--only is not a valid regular expression: /{$regex}/");
+        }
+
+        return $pattern;
+    }
+
+    /** `<project>/<YYYYMMDD-HHMMSS>` (D-BF-10); a second run in the same second takes the next second. */
+    private function freeId(string $project, \DateTimeImmutable $at): string
+    {
+        do {
+            $id = "{$project}/" . $at->setTimezone(new \DateTimeZone('UTC'))->format('Ymd-His');
+            $at = $at->modify('+1 second');
+        } while ($this->runs->get($id) !== null);
+
+        return $id;
+    }
+}

@@ -241,4 +241,24 @@ final class Jobs
 
         return $counts;
     }
+
+    /**
+     * Every seed of the project's jobs on any code, any run, except the cancelled ones: those never
+     * ran. A pending or leased job counts, so a second `new:` run doesn't take the first one's seeds.
+     * What `new:N` skips (C3); imported history (C4) is in the same table.
+     *
+     * @return list<int> ascending, each once
+     */
+    public function playedSeeds(int $projectId): array
+    {
+        /** @var list<int> */
+        return array_column(
+            $this->store->all(
+                "SELECT DISTINCT j.seed FROM jobs j JOIN runs r ON r.id = j.run_id
+                 WHERE r.project_id = ? AND j.state != 'cancelled' ORDER BY j.seed",
+                [$projectId],
+            ),
+            'seed',
+        );
+    }
 }

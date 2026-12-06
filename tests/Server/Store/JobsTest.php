@@ -142,4 +142,25 @@ final class JobsTest extends StoreTestCase
         self::assertSame([1, 3], array_map(fn($j) => $j->id, $jobs->byIds([3, 1, 99])));
         self::assertSame([], $jobs->byIds([]));
     }
+
+    public function testPlayedSeedsAreThoseOfTheProjectsJobsExceptCancelledOnes(): void
+    {
+        $jobs = new Jobs($this->store);
+        $runId = $this->newRun();
+        $otherRun = $this->newRun('robinson');
+        $jobs->insertMany($runId, [
+            ['name' => 'a', 'data' => [], 'seed' => 3],
+            ['name' => 'b', 'data' => [], 'seed' => 1],
+            ['name' => 'c', 'data' => [], 'seed' => 3],
+            ['name' => 'd', 'data' => [], 'seed' => 2],
+            ['name' => 'e', 'data' => [], 'seed' => 5],
+        ]);
+        $jobs->insertMany($otherRun, [['name' => 'x', 'data' => [], 'seed' => 4]]);
+        $jobs->setState([4], JobState::Cancelled, $this->clock->now()); // seed 2: never played
+        $jobs->setState([5], JobState::Error, $this->clock->now());     // seed 5: tried
+
+        $nemesis = (int) $this->store->value('SELECT id FROM projects WHERE name = ?', ['nemesis']);
+        self::assertSame([1, 3, 5], $jobs->playedSeeds($nemesis));
+        self::assertSame([], $jobs->playedSeeds(999));
+    }
 }

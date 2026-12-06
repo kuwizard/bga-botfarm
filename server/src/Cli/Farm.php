@@ -9,11 +9,26 @@ use Botfarm\Common\Json;
 use Botfarm\Common\SystemClock;
 use Botfarm\Common\Time;
 use Botfarm\Server\Clients\Enrollment;
+use Botfarm\Server\Bundles\BundleStore;
+use Botfarm\Server\Bundles\Bundler;
+use Botfarm\Server\Bundles\CodeBundles;
+use Botfarm\Server\Bundles\Pruner;
+use Botfarm\Server\Bundles\Snapshotter;
 use Botfarm\Server\Http\App;
 use Botfarm\Server\Projects\ProjectError;
 use Botfarm\Server\Projects\ProjectRegistry;
+use Botfarm\Server\Runs\GameLister;
+use Botfarm\Server\Runs\ProcessGameLister;
+use Botfarm\Server\Runs\RunError;
+use Botfarm\Server\Runs\RunOptions;
+use Botfarm\Server\Runs\RunService;
+use Botfarm\Server\Scheduler\RunLifecycle;
+use Botfarm\Server\Store\Clients;
+use Botfarm\Server\Store\Codes;
+use Botfarm\Server\Store\Jobs;
 use Botfarm\Server\Store\Projects;
 use Botfarm\Server\Store\Record\Project;
+use Botfarm\Server\Store\Runs;
 use Botfarm\Server\Store\Store;
 
 /**
@@ -44,6 +59,19 @@ final class Farm
               Re-read the manifest from the repo. Runs keep the manifest they started with.
               --path  the repo has moved: point the project (and its history) at <new-dir>
 
+          run <project> [options] [--json]
+              Snapshot the repo as it is now, list its games and queue them as a run.
+              --seeds <spec>         new:N (the N lowest seeds this project never played), or 7, 3,9, 1-20 (default 1)
+              --env K=V              repeatable; K must be in the manifest's bot.env_allowed
+              --only <regex>         only the games whose name matches
+              --clients a,b          only these clients play it (default: any)
+              --priority N           higher goes first (default 0)
+              --weight W             share of the clients among equal priorities (default 1)
+              --offline-hours H      a client may keep playing it for H hours without the server
+              --replace              stop the project's other active runs first
+              --note "…"
+          stop <run> | pause <run> | resume <run> [--json]
+
         TXT;
 
     /**
@@ -57,6 +85,8 @@ final class Farm
         private readonly array $env,
         private $out,
         private $err,
+        private readonly ?GameLister $lister = null,
+        private readonly ?BundleStore $bundleStore = null,
     ) {
     }
 
@@ -83,6 +113,8 @@ final class Farm
             return match ($command) {
                 'enroll-token' => $this->enrollToken(self::options($args, ['ttl', 'server'], ['json'])),
                 'project' => $this->project($args),
+                'run' => $this->startRun($args),
+                'stop', 'pause', 'resume' => $this->change($command, $args),
                 null, 'help', '--help', '-h' => $this->usage($command === null ? $this->err : $this->out, $command === null ? self::USAGE : self::OK),
                 default => throw new UsageError("Unknown command: {$command}"),
             };
@@ -90,11 +122,161 @@ final class Farm
             fwrite($this->err, "farm: {$e->getMessage()}\n\n" . self::USAGE_TEXT);
 
             return self::USAGE;
-        } catch (ProjectError $e) {
+        } catch (ProjectError | RunError $e) {
             fwrite($this->err, "farm: {$e->getMessage()}\n");
 
             return self::FAILED;
         }
+    }
+
+    /** @param list<string> $args after `run` */
+    private function startRun(array $args): int
+    {
+        $project = array_shift($args);
+        if ($project === null || str_starts_with($project, '--')) {
+            throw new UsageError('run needs a project');
+        }
+        $env = [];
+        foreach (self::repeated($args, 'env') as $pair) {
+            if (preg_match('/^([A-Z_][A-Z0-9_]*)=(.*)$/sD', $pair, $m) !== 1) {
+                throw new UsageError("--env must be like KEY=VALUE, got \"{$pair}\"");
+            }
+            $env[$m[1]] = $m[2];
+        }
+        $options = self::options(
+            $args,
+            ['seeds', 'only', 'clients', 'priority', 'weight', 'offline-hours', 'note'],
+            ['replace', 'json'],
+        );
+        $clients = self::string($options, 'clients');
+        $created = $this->runService()->create(new RunOptions(
+            $project,
+            self::string($options, 'seeds') ?? '1',
+            $env,
+            self::string($options, 'only'),
+            $clients === null ? null : array_values(array_filter(array_map('trim', explode(',', $clients)), static fn(string $c): bool => $c !== '')),
+            self::whole($options, 'priority') ?? 0,
+            self::decimal($options, 'weight') ?? 1.0,
+            self::decimal($options, 'offline-hours'),
+            isset($options['replace']),
+            self::string($options, 'note'),
+        ));
+        $run = $created->run;
+        $url = $this->dashboardUrl() . '/runs/' . $run->id;
+        if (isset($options['json'])) {
+            fwrite($this->out, Json::encode([
+                'run' => $run->id, 'games' => $run->total, 'seeds' => $run->seeds, 'code' => $created->code,
+                'replaced' => $created->replaced, 'url' => $url,
+            ], 'run') . "\n");
+        } else {
+            foreach ($created->replaced as $id) {
+                fwrite($this->out, "Stopped {$id}\n");
+            }
+            fwrite($this->out, "Run {$run->id}: {$run->total} games, seeds {$run->seeds}, code {$created->code}\n  {$url}\n");
+        }
+
+        return self::OK;
+    }
+
+    /** @param list<string> $args after `stop`, `pause` or `resume` */
+    private function change(string $verb, array $args): int
+    {
+        $id = array_shift($args);
+        if ($id === null || str_starts_with($id, '--')) {
+            throw new UsageError("{$verb} needs a run id");
+        }
+        $json = isset(self::options($args, [], ['json'])['json']);
+        $service = $this->runService();
+        $run = match ($verb) {
+            'stop' => $service->stop($id),
+            'pause' => $service->pause($id),
+            default => $service->resume($id),
+        };
+        fwrite($this->out, $json ? Json::encode(['run' => $run->id, 'status' => $run->status->value], 'run') . "\n" : "{$run->id} is {$run->status->value}\n");
+
+        return self::OK;
+    }
+
+    private function runService(): RunService
+    {
+        $codes = new Codes($this->store);
+        $runs = new Runs($this->store);
+        $bundles = $this->bundleStore ?? new BundleStore(App::bundlesDir($this->env));
+
+        return new RunService(
+            $this->store,
+            $this->clock,
+            new ProjectRegistry(new Projects($this->store), $this->clock),
+            new CodeBundles(new Snapshotter(), new Bundler($bundles), $codes, $this->clock),
+            new Pruner($bundles, $codes, $runs),
+            $this->lister ?? new ProcessGameLister(),
+            new RunLifecycle($this->store),
+            $runs,
+            new Jobs($this->store),
+            new Clients($this->store),
+        );
+    }
+
+    /** Where the dashboard is: the URL clients use when it is set, this Mac's port otherwise. */
+    private function dashboardUrl(): string
+    {
+        $url = $this->env['BOTFARM_SERVER_URL'] ?? '';
+
+        return rtrim(is_string($url) && $url !== '' ? $url : 'http://localhost:8787', '/');
+    }
+
+    /**
+     * Takes every `--name value` and `--name=value` out of `$args` (so the caller's other options
+     * parse as usual) and returns the values.
+     *
+     * @param list<string> $args
+     * @return list<string>
+     */
+    private static function repeated(array &$args, string $name): array
+    {
+        $values = [];
+        $rest = [];
+        while ($args !== []) {
+            $arg = array_shift($args);
+            if ($arg === "--{$name}") {
+                $values[] = array_shift($args) ?? throw new UsageError("--{$name} needs a value");
+            } elseif (str_starts_with($arg, "--{$name}=")) {
+                $values[] = substr($arg, strlen($name) + 3);
+            } else {
+                $rest[] = $arg;
+            }
+        }
+        $args = $rest;
+
+        return $values;
+    }
+
+    /** @param array<string, string|true> $options */
+    private static function whole(array $options, string $name): ?int
+    {
+        $value = self::string($options, $name);
+        if ($value === null) {
+            return null;
+        }
+        if (preg_match('/^-?\d{1,9}$/D', $value) !== 1) {
+            throw new UsageError("--{$name} must be a whole number, got \"{$value}\"");
+        }
+
+        return (int) $value;
+    }
+
+    /** @param array<string, string|true> $options */
+    private static function decimal(array $options, string $name): ?float
+    {
+        $value = self::string($options, $name);
+        if ($value === null) {
+            return null;
+        }
+        if (preg_match('/^\d{1,9}(\.\d{1,6})?$/D', $value) !== 1) {
+            throw new UsageError("--{$name} must be a number, got \"{$value}\"");
+        }
+
+        return (float) $value;
     }
 
     /** @param list<string> $args after `project` */
