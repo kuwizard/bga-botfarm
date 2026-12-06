@@ -1,0 +1,16 @@
+#!/usr/bin/env php
+<?php
+
+/**
+ * The kit's CLI (PLAN.md §7.1). Installed as vendor/bin/botfarm-kit in a game repo; in this repo it is
+ * run from packages/bot-kit. The game's autoloader is found from the current directory, not from here.
+ */
+
+declare(strict_types=1);
+
+// The kit's own classes, before the game's autoloader exists: the game's is found from the cwd
+foreach (['KitException', 'Env', 'JobFile', 'FarmResults', 'Cli'] as $class) {
+    require_once __DIR__ . "/../src/{$class}.php";
+}
+
+exit(Botfarm\Kit\Cli::main($argv, getenv(), (string) getcwd(), STDOUT, STDERR));
