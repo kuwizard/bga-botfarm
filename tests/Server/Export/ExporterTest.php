@@ -33,6 +33,38 @@ final class ExporterTest extends ExportTestCase
         self::assertSame(substr($real, 0, -1) . ',"client":"attic-laptop","job":81234}', Exporter::line(self::decode($real), 'attic-laptop', 81234));
     }
 
+    public function testABranchedGamesEarlierLinesComeOutBeforeItsLastAsLinesOfTheirOwn(): void
+    {
+        $lines = self::fixtureLines();
+        [$first, $second, $last] = [self::decode($lines[7]), self::decode($lines[8]), self::decode($lines[9])];
+
+        self::assertSame(
+            [
+                Exporter::line($first, 'attic-laptop', 5) . "\n",
+                Exporter::line($second, 'attic-laptop', 5) . "\n",
+                Exporter::line($last, 'attic-laptop', 5) . "\n",
+            ],
+            Exporter::lines([...$last, 'branches' => [$first, $second, 'junk']], 'attic-laptop', 5),
+        );
+        self::assertSame([Exporter::line($last, null, null) . "\n"], Exporter::lines([...$last, 'branches' => 'junk'], null, null));
+        self::assertStringNotContainsString('branches', Exporter::line([...$last, 'branches' => [$first]], null, null));
+    }
+
+    public function testABranchedResultIsExportedAsAllItsLines(): void
+    {
+        $lines = self::fixtureLines();
+        [$first, $last] = [self::decode($lines[7]), self::decode($lines[8])];
+        $job = $this->played('nemesis/20261203-121530', [...$last, 'branches' => [$first]], $this->enrolled('attic-laptop'));
+
+        $report = (new Exporter($this->store, $this->clock))->pending();
+
+        self::assertSame(2, $report->lines);
+        self::assertSame(
+            Exporter::line($first, 'attic-laptop', $job) . "\n" . Exporter::line($last, 'attic-laptop', $job) . "\n",
+            $this->exportedLines(),
+        );
+    }
+
     public function testResultsAreAppendedWithTheirClientAndJobAndMarkedExported(): void
     {
         $lines = self::fixtureLines();

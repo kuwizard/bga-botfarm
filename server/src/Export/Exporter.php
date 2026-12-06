@@ -96,12 +96,36 @@ final class Exporter
     }
 
     /**
-     * One line of `runs.jsonl`, without the newline: the entry as it is, then `client` and `job`.
+     * The lines a result stands for, each ending in a newline: a game that logged several lines
+     * (Nemesis's branched games) sends the last as its `entry` and the ones before it as
+     * `entry.branches` (§4.2), and they are written first, in order, each with the client and job.
+     *
+     * @param array<string, mixed> $entry
+     * @return list<string>
+     */
+    public static function lines(array $entry, ?string $client, ?int $job): array
+    {
+        $branches = $entry['branches'] ?? [];
+        $lines = [];
+        foreach (is_array($branches) ? $branches : [] as $branch) {
+            if (is_array($branch)) {
+                $lines[] = self::line($branch, $client, $job) . "\n";
+            }
+        }
+        $lines[] = self::line($entry, $client, $job) . "\n";
+
+        return $lines;
+    }
+
+    /**
+     * One line of `runs.jsonl`, without the newline: the entry as it is (without its `branches`, see
+     * {@see lines()}), then `client` and `job`.
      *
      * @param array<string, mixed> $entry
      */
     public static function line(array $entry, ?string $client, ?int $job): string
     {
+        unset($entry['branches']);
         $extra = [];
         if ($client !== null) {
             $extra['client'] = $client;
@@ -141,8 +165,10 @@ final class Exporter
                 }
                 $files += $this->writeFailureText($project, $result) ? 1 : 0;
                 $name = $clientNames[$result->clientId] ??= $this->clients->get($result->clientId)->name ?? "client-{$result->clientId}";
-                $text .= self::line($result->entry, $name, $result->jobId) . "\n";
-                $lines++;
+                foreach (self::lines($result->entry, $name, $result->jobId) as $line) {
+                    $text .= $line;
+                    $lines++;
+                }
             }
             self::ensureDir($directory);
             if ($text !== '' && @file_put_contents("{$directory}/runs.jsonl", $text, FILE_APPEND | LOCK_EX) === false) {

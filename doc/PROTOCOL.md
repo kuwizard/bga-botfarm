@@ -72,6 +72,11 @@ repo, with no `..`. `bot.schema_prefix` is `[A-Za-z0-9_]{1,40}`, env keys `[A-Z_
 `entry` is opaque to the agent and the server, except `seed` and `result`. The server also reads
 the manifest's `tally` and `splits` keys from it.
 
+A game that logs several lines (Nemesis's branched games: the climb, then each branch, same seed and
+name) is still one job and one result line: the last line is `entry`, and the ones before it are
+`entry.branches`, a list of entries of the same shape. The exporter writes `branches` first, then the
+entry (without the key), each as a `runs.jsonl` line with `client` and `job`. *(Added in D3.)*
+
 Worker environment, set by the agent: `BOTFARM_JOBS`, `BOTFARM_RESULTS`, `BOT_RUN` (time part of
 the run id), `BOT_CODE`, `HARNESS_DB_SCHEMA=<schema_prefix>` (the harness claims slots under it
 with `GET_LOCK`, as now), the manifest's `env`, the run's own `env` (only keys from
