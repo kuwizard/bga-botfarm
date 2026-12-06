@@ -336,16 +336,41 @@ final class TickerTest extends SchedulerTestCase
         self::assertSame([$finished => 'done'], $this->records[2]['context']['finished'] ?? null, 'a tick that did something is logged');
     }
 
+    public function testATickExportsTheNewResultsToTheGameRepo(): void
+    {
+        $repo = (string) realpath(sys_get_temp_dir()) . '/botfarm-tick-' . bin2hex(random_bytes(6));
+        mkdir($repo);
+        try {
+            $this->makeRun('nemesis', 2);
+            $project = (new \Botfarm\Server\Store\Projects($this->store))->byName('nemesis') ?? throw new \LogicException('no project');
+            (new \Botfarm\Server\Store\Projects($this->store))->update($project->id, null, $repo, array_replace_recursive($project->manifest, ['results' => ['export_dir' => 'tools/bot-runs']]));
+            $laptop = $this->agent('attic-laptop');
+            $this->leaseIds($laptop, 2);
+            $this->send($laptop, $this->wire(1, 'pass'));
+
+            $report = $this->ticker->tick();
+
+            self::assertSame(1, $report->exported);
+            self::assertFalse($report->isEmpty());
+            $line = (string) file_get_contents("{$repo}/tools/bot-runs/runs.jsonl");
+            self::assertStringEndsWith(',"client":"attic-laptop","job":1}' . "\n", $line);
+            self::assertSame(0, $this->ticker->tick()->exported);
+        } finally {
+            \Botfarm\Server\Bundles\Command::run(['rm', '-rf', $repo]);
+        }
+    }
+
     public function testReport(): void
     {
         $report = new TickReport(false, [], [], [], [], null, 12);
         self::assertTrue($report->isEmpty());
         self::assertSame(
-            ['woke' => false, 'expired' => [], 'finished' => [], 'lost' => [], 'back' => [], 'pruned' => null, 'caffeinate_pid' => 12],
+            ['woke' => false, 'expired' => [], 'finished' => [], 'lost' => [], 'back' => [], 'pruned' => null, 'caffeinate_pid' => 12, 'exported' => 0],
             $report->toArray(),
         );
         foreach ([
             new TickReport(true, [], [], [], [], null, null),
+            new TickReport(false, [], [], [], [], null, null, 2),
             new TickReport(false, [1], [], [], [], null, null),
             new TickReport(false, [], ['r' => 'done'], [], [], null, null),
             new TickReport(false, [], [], ['a'], [], null, null),

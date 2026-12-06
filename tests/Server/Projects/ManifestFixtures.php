@@ -29,6 +29,7 @@ final class ManifestFixtures
                 'export_dir' => 'tools/bot-runs',
                 'tally' => ['round', 'end'],
                 'splits' => ['Branches' => 'branch.index != null', "Can't-lose" => 'branch == null && cantLose == true'],
+                'import' => ['name' => '{players}p {variant}, seed {seed}', 'data' => ['players', 'variant', 'seed']],
             ],
             'replay' => "BOT_SEEDS={seed} {env} composer bot -- --filter '{name},'",
         ];

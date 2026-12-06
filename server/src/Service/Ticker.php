@@ -9,6 +9,7 @@ use Botfarm\Common\Log;
 use Botfarm\Common\Protocol\EventLevel;
 use Botfarm\Common\Time;
 use Botfarm\Server\Clients\ClientStatus;
+use Botfarm\Server\Export\Exporter;
 use Botfarm\Server\Notify\Notify;
 use Botfarm\Server\Scheduler\RunLifecycle;
 use Botfarm\Server\Scheduler\Scheduler;
@@ -24,6 +25,7 @@ use Botfarm\Server\Store\Store;
  * `botfarm-server tick` (B5): the server's housekeeping, every 5 s.
  * - expires leases (§4.4) and refreshes the active runs' statuses;
  * - writes `client_lost` when a client becomes lost (§4.3) and `client_back` when it returns;
+ * - exports new results to the game repos' `runs.jsonl` (D-BF-7, C4);
  * - prunes metrics older than 14 days and events older than 30, once an hour;
  * - holds `caffeinate` while a run is `running` (D-BF-11);
  * - calls {@see Notify} (F5).
@@ -57,6 +59,7 @@ final class Ticker
     private readonly Metrics $metrics;
     private readonly Scheduler $scheduler;
     private readonly RunLifecycle $lifecycle;
+    private readonly Exporter $exporter;
     private ?\DateTimeImmutable $lastTick = null;
     private ?\DateTimeImmutable $lastPrune = null;
     private bool $stopping = false;
@@ -75,6 +78,7 @@ final class Ticker
         $this->metrics = new Metrics($store);
         $this->scheduler = new Scheduler($store, $clock);
         $this->lifecycle = new RunLifecycle($store);
+        $this->exporter = new Exporter($store, $clock, $log);
     }
 
     /**
@@ -121,6 +125,7 @@ final class Ticker
         $expired = $this->scheduler->expireLeases($startedAt);
         $finished = $this->refreshRuns($now);
         [$lost, $back] = $this->clientTransitions($now, $startedAt);
+        $exported = $this->exporter->pending()->lines;
         $pruned = $this->prune($now);
         $caffeinatePid = $this->runs->all([RunStatus::Running]) !== [] ? $this->caffeinate->hold() : null;
         if ($caffeinatePid === null) {
@@ -130,7 +135,7 @@ final class Ticker
         $this->meta->set(self::LAST_TICK_KEY, Time::format($now));
         $this->notify->afterTick($now);
 
-        return new TickReport($woke, $expired, $finished, $lost, $back, $pruned, $caffeinatePid);
+        return new TickReport($woke, $expired, $finished, $lost, $back, $pruned, $caffeinatePid, $exported);
     }
 
     /** @return array{\DateTimeImmutable, bool} the server's start (or wake) time, and whether it is now */

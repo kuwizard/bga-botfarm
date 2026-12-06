@@ -18,12 +18,13 @@ next one starts.** Each instance reads §0–§4, its own block's section and th
 names. It asks the open questions its commit depends on (§11) before writing code. When it finishes,
 it updates the "Current position" line below.
 
-**Current position:** C3 done (`server/src/Runs`: `RunService`, `GameLister`/`ProcessGameLister`, `RunOptions`; `farm run|stop|pause|resume`). Before it, C2 done (`server/src/Bundles`: `Snapshotter`, `Bundler`, `CodeBundles`, `Pruner`;
+**Current position:** C4 done (`server/src/Export`: `Exporter`; `server/src/Import`: `Importer`, `LegacyFailure`;
+`farm export|import`; the ticker exports every tick; §4.1 gained `results.import`). Before it, C3 done (`server/src/Runs`: `RunService`, `GameLister`/`ProcessGameLister`, `RunOptions`; `farm run|stop|pause|resume`). Before it, C2 done (`server/src/Bundles`: `Snapshotter`, `Bundler`, `CodeBundles`, `Pruner`;
 `Api/BundleApi` serves the two download URLs). Before it, C1 done (`server/src/Projects`: `Manifest`, `SplitExpression`, `ProjectRegistry`;
 `farm project add|list|show|refresh`; §4.1 gained its validation and defaults). Before it, B5 done (`server/src/Service`: `Ticker`, `Serve` (one `php -S` per
 address), `ServerCli` (`bin/botfarm-server start|stop|status|install-launchd|uninstall-launchd|
 serve|tick`), `Caffeinate`, `Launchd`; `Notify` interface; `/` placeholder; D-BF-11 extended to
-sleep, §4.4 and §4.7 updated). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11). Next: commit C4.
+sleep, §4.4 and §4.7 updated). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11). Next: commit D1.
 
 ---
 
@@ -301,7 +302,10 @@ kit must never pull the server into a game's vendor.
     "splits": {                             // optional sub-tallies, as bot.php's report
       "Branches": "branch.index != null",
       "Can't-lose": "branch == null && cantLose == true"
-    }
+    },
+    // C4, `farm import`: how to name a game from a runs.jsonl line, as `bot.list` names it. `name` is a
+    // template whose {key} parts are the line's fields; `data` lists the fields of the PHPUnit data set.
+    "import": { "name": "{players}p {variant}, seed {seed}", "data": ["players", "variant", "seed"] }
   },
   // How to play one game again locally; {seed} {name} {env} come from the result
   "replay": "BOT_SEEDS={seed} {env} composer bot -- --filter '{name},'"
@@ -317,9 +321,11 @@ Unknown keys are errors at every level, so a typo can't leave a default in place
 default: `title` null, `requires` `{php: null, extensions: [], mysql: null}`, `bundle.exclude` `[]`,
 `bot.batch_size` 10, `bot.job_timeout_s` 1800, `bot.worker_budget_mb` 300, `bot.env` and
 `bot.env_allowed` empty, `results.export_dir` null (no export), `results.tally` `[]` (read as
-`round`, `end`, §4.4), `results.splits` `{}`, `replay` null. `bot.list` and `bot.worker` are argv
+`round`, `end`, §4.4), `results.splits` `{}`, `results.import` null (the project's history can't be
+imported), `replay` null. `bot.list` and `bot.worker` are argv
 lists, never shell strings. Paths (`bundle.exclude`, `results.export_dir`) are relative, inside the
 repo, with no `..`. `bot.schema_prefix` is `[A-Za-z0-9_]{1,40}`, env keys `[A-Z_][A-Z0-9_]*`.
+`results.import.name` must contain at least one `{key}`; keys are `[A-Za-z_][A-Za-z0-9_]*`. *(Added in C4.)*
 
 ### 4.2 The kit's files
 
@@ -488,6 +494,7 @@ CREATE INDEX jobs_lease     ON jobs(state, lease_until);
 CREATE TABLE results    (job_id INTEGER PRIMARY KEY REFERENCES jobs, client_id INTEGER NOT NULL, status TEXT NOT NULL,
                          entry TEXT /* json */, duration_ms INTEGER, peak_mb REAL, rss_mb REAL,
                          failure_id INTEGER REFERENCES failures, received_at TEXT NOT NULL, exported_at TEXT);
+                         -- client_id 0 = played before the farm (C4 import); exported_at is set at import
 CREATE TABLE duplicates (id INTEGER PRIMARY KEY, job_id INTEGER NOT NULL, client_id INTEGER NOT NULL,
                          status TEXT, entry TEXT, differs INTEGER NOT NULL, received_at TEXT NOT NULL);
 CREATE TABLE job_errors (id INTEGER PRIMARY KEY, job_id INTEGER NOT NULL, client_id INTEGER NOT NULL, attempt INTEGER,
@@ -805,6 +812,47 @@ fake `list` command, `new:` excluding played seeds, `--only`, `--replace`.
 
 Tests: export format byte-identical to `BotRuns::record` for a pass line and a fail line (take a
 real line as fixture), and the import→export round trip.
+
+*As built* (`server/src/Export`, `server/src/Import`, `Cli/Farm`):
+- **Contract change (§4.1, PROTOCOL.md): `results.import`.** Importing needs each game's `name` and
+  `data` set, and `runs.jsonl` keeps neither: only the game's repo knows how `bot.list` names them.
+  So the manifest says it: `{"name": "{players}p {variant}, seed {seed}", "data": ["players", "variant",
+  "seed"]}` (Nemesis; `{key}` parts and `data` entries are fields of the line). Null (the default) =
+  the project can't import, and `farm import` says what to add. Validated like the rest of the manifest
+  (C1), default null. §4.7 gained a comment: `results.client_id` 0 = played before the farm.
+- `Exporter::pending()` (per project with an `export_dir`, in rounds of 500): writes each failure's `text`
+  to `entry.file` (a relative path inside the repo, or it is not written), appends the lines in one
+  `LOCK_EX` write, then stamps `exported_at`. A line is the stored entry (same keys and order, the kit's JSON
+  flags) plus `client` (name) and `job` at the end; `Exporter::line` is that function. A result with a
+  `job` in its line is the farm's own and `farm import` skips it.
+- **A missing repo waits; a write failure is reported and retried.** Neither throws: `pending()` returns
+  an `ExportReport`, and `events` gets one `export_waiting` / `export_failed` when the state changes and
+  `export_ok` when it recovers (state kept in `server_meta` `export.state.<project>`), so a 5 s ticker
+  doesn't repeat it. A crash between the append and the stamp repeats the line on the next call (a
+  `new:` seed seen twice is harmless); a line is never lost.
+- The ticker runs it every tick (`TickReport.exported`); `farm export [--json]` runs it now (F1's Sync
+  will call `Exporter::pending()`).
+- `farm import <project> [--json]` (`Importer`): one `done` run per (original `run`, code), id
+  `nemesis/20261203-135609@ba2180fb84`, or `nemesis/manual@<code>` for a line with no run. The code is
+  part of the id because a seed replays the same game only on the same code and a run has one code (the
+  spec's "synthetic run per original `run` value" would have mixed codes in one run). Codes get a
+  `codes` row without bundle (`commit_sha` the part before `+`, `tree_sha` ''). **One job per line.**
+  The spec's key (run, name, seed, code) would have dropped 5,979 of Nemesis's 19,798 lines: a branched
+  game logs the climb and each branch as separate lines with the same seed and name, and
+  `bot-report` counts them all (the `Branches` split). So idempotency is by the line's content (`sha1` of
+  its JSON, within the run): the same line again is *repeated* and left alone; any other line is a game
+  of its own. The run's seeds, total, `started_at`, `finished_at` are recomputed from its jobs, so a
+  later import extends it. One transaction.
+- An imported result keeps the line as its `entry`, `client_id` 0, `peak_mb` from `peakMB`, and is marked
+  exported. A failure is read from `entry.file` (not read if the path isn't a safe relative one), else its
+  text is the log's first line (counted as "without their file"). `LegacyFailure` makes the §4.6 fields
+  from the first line: `Validate after …` → `validate` (+ rule id `C2` from the text), `Class: message in
+  file:line` → `exception` (file relative to the repo's directory name), `the game never ends` → `stuck`,
+  anything else → `assertion`. It only knows what Nemesis's log shows; G1 can read `text` again.
+- Tests use eleven real Nemesis lines and two real failure files (`tests/Server/Export/fixtures`):
+  every line exports back byte-identical (with and without `client`/`job`), and import → export
+  round-trips. On the real log (read-only, into a scratch database): 19,798 lines → 19,798 games in 192 runs and 1,095
+  failures in 1.1 s; a second import stores nothing (0.2 s); 2,297 distinct seeds played.
 
 *As built* (`server/src/Bundles`, `Api/BundleApi`):
 - `Snapshotter::take` ports `BotRemote::snapshot()` minus the `commit-tree`: `git archive` takes a

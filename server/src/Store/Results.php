@@ -14,6 +14,9 @@ use Botfarm\Server\Store\Record\Result;
 /** What came back for a job: `results`, `duplicates` and `job_errors`. Ingest rules are `Scheduler\ResultIngest`'s. */
 final class Results
 {
+    /** `results.client_id` of a game played before the farm (C4 import): no client played it. */
+    public const int IMPORTED_CLIENT = 0;
+
     public function __construct(private readonly Store $store)
     {
     }
@@ -54,6 +57,40 @@ final class Results
             Result::fromRow(...),
             $this->store->all('SELECT * FROM results WHERE exported_at IS NULL ORDER BY job_id LIMIT ?', [$limit]),
         );
+    }
+
+    /**
+     * @return list<Result> the project's results not exported yet, oldest job first (D-BF-7)
+     */
+    public function unexportedOf(int $projectId, int $limit): array
+    {
+        return array_map(
+            Result::fromRow(...),
+            $this->store->all(
+                'SELECT r.* FROM results r JOIN jobs j ON j.id = r.job_id JOIN runs u ON u.id = j.run_id
+                 WHERE u.project_id = ? AND r.exported_at IS NULL ORDER BY r.job_id LIMIT ?',
+                [$projectId, $limit],
+            ),
+        );
+    }
+
+    /**
+     * The fingerprints of a run's stored entries, `sha1` of each entry's JSON: what an import
+     * checks to stay idempotent (the same line, read again, is the same game's same result).
+     *
+     * @return array<string, true>
+     */
+    public function entryHashes(string $runId): array
+    {
+        $hashes = [];
+        foreach ($this->store->all(
+            'SELECT r.entry FROM results r JOIN jobs j ON j.id = r.job_id WHERE j.run_id = ? AND r.entry IS NOT NULL',
+            [$runId],
+        ) as $row) {
+            $hashes[sha1((new Row($row, 'results'))->string('entry'))] = true;
+        }
+
+        return $hashes;
     }
 
     /** @param list<int> $jobIds */

@@ -33,7 +33,7 @@ final class ManifestTest extends TestCase
                 'env' => [],
                 'env_allowed' => [],
             ],
-            'results' => ['export_dir' => null, 'tally' => [], 'splits' => []],
+            'results' => ['export_dir' => null, 'tally' => [], 'splits' => [], 'import' => null],
             'replay' => null,
         ], Manifest::parse(ManifestFixtures::minimal()));
     }
@@ -133,6 +133,13 @@ final class ManifestTest extends TestCase
         yield 'splits is a list' => [$set('results.splits', ['a == 1']), 'botfarm.json.results.splits: expected an object, got an array'];
         yield 'split not a string' => [$set('results.splits', ['Branches' => true]), 'botfarm.json.results.splits.Branches: expected a string, got true'];
         yield 'split empty' => [$set('results.splits', ['Branches' => '']), 'botfarm.json.results.splits.Branches: must not be empty'];
+        yield 'import not an object' => [$set('results.import', 'x'), 'botfarm.json.results.import: expected an object, got "x"'];
+        yield 'import unknown key' => [$set('results.import.nam', 'x'), 'botfarm.json.results.import: unknown key nam'];
+        yield 'import name missing' => [$drop('results.import.name'), 'botfarm.json.results.import.name: missing'];
+        yield 'import name empty' => [$set('results.import.name', ' '), 'botfarm.json.results.import.name: must not be empty'];
+        yield 'import name without a field' => [$set('results.import.name', 'seed 7'), 'botfarm.json.results.import.name: must name the game from the line\'s fields'];
+        yield 'import data missing' => [$drop('results.import.data'), 'botfarm.json.results.import.data: missing'];
+        yield 'import data key odd' => [$set('results.import.data', ['play ers']), 'botfarm.json.results.import.data[0]'];
         yield 'split unreadable' => [$set('results.splits', ['Branches' => 'branch > 1']), 'botfarm.json.results.splits.Branches: expected `key.path == value`'];
         yield 'replay empty' => [$set('replay', ''), 'botfarm.json.replay: must not be empty'];
         yield 'replay a list' => [$set('replay', ['composer', 'bot']), 'botfarm.json.replay: expected a string, got an array'];

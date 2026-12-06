@@ -13,6 +13,7 @@ final readonly class TickReport
      * @param list<string> $lost clients just declared lost
      * @param list<string> $back clients back after being lost
      * @param ?array{metrics: int, events: int} $pruned rows deleted, when this tick pruned
+     * @param int $exported results appended to a game repo's `runs.jsonl` (C4)
      */
     public function __construct(
         public bool $woke,
@@ -22,13 +23,14 @@ final readonly class TickReport
         public array $back,
         public ?array $pruned,
         public ?int $caffeinatePid,
+        public int $exported = 0,
     ) {
     }
 
     /** Whether anything worth a log line happened (holding caffeinate is a state, not an event). */
     public function isEmpty(): bool
     {
-        return !$this->woke && $this->expired === [] && $this->finished === [] && $this->lost === [] && $this->back === []
+        return !$this->woke && $this->expired === [] && $this->finished === [] && $this->lost === [] && $this->back === [] && $this->exported === 0
             && ($this->pruned === null || $this->pruned === ['metrics' => 0, 'events' => 0]);
     }
 
@@ -43,6 +45,7 @@ final readonly class TickReport
             'back' => $this->back,
             'pruned' => $this->pruned,
             'caffeinate_pid' => $this->caffeinatePid,
+            'exported' => $this->exported,
         ];
     }
 }

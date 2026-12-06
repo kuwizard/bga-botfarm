@@ -33,7 +33,10 @@ contract changes both (PLAN.md §0 rule 6).
     "splits": {                             // optional sub-tallies, as bot.php's report
       "Branches": "branch.index != null",
       "Can't-lose": "branch == null && cantLose == true"
-    }
+    },
+    // C4, `farm import`: how to name a game from a runs.jsonl line, as `bot.list` names it. `name` is a
+    // template whose {key} parts are the line's fields; `data` lists the fields of the PHPUnit data set.
+    "import": { "name": "{players}p {variant}, seed {seed}", "data": ["players", "variant", "seed"] }
   },
   // How to play one game again locally; {seed} {name} {env} come from the result
   "replay": "BOT_SEEDS={seed} {env} composer bot -- --filter '{name},'"
@@ -49,9 +52,11 @@ Unknown keys are errors at every level, so a typo can't leave a default in place
 default: `title` null, `requires` `{php: null, extensions: [], mysql: null}`, `bundle.exclude` `[]`,
 `bot.batch_size` 10, `bot.job_timeout_s` 1800, `bot.worker_budget_mb` 300, `bot.env` and
 `bot.env_allowed` empty, `results.export_dir` null (no export), `results.tally` `[]` (read as
-`round`, `end`, §4.4), `results.splits` `{}`, `replay` null. `bot.list` and `bot.worker` are argv
+`round`, `end`, §4.4), `results.splits` `{}`, `results.import` null (the project's history can't be
+imported), `replay` null. `bot.list` and `bot.worker` are argv
 lists, never shell strings. Paths (`bundle.exclude`, `results.export_dir`) are relative, inside the
 repo, with no `..`. `bot.schema_prefix` is `[A-Za-z0-9_]{1,40}`, env keys `[A-Z_][A-Z0-9_]*`.
+`results.import.name` must contain at least one `{key}`; keys are `[A-Za-z_][A-Za-z0-9_]*`. *(Added in C4.)*
 
 ### 4.2 The kit's files
 
@@ -220,6 +225,7 @@ CREATE INDEX jobs_lease     ON jobs(state, lease_until);
 CREATE TABLE results    (job_id INTEGER PRIMARY KEY REFERENCES jobs, client_id INTEGER NOT NULL, status TEXT NOT NULL,
                          entry TEXT /* json */, duration_ms INTEGER, peak_mb REAL, rss_mb REAL,
                          failure_id INTEGER REFERENCES failures, received_at TEXT NOT NULL, exported_at TEXT);
+                         -- client_id 0 = played before the farm (C4 import); exported_at is set at import
 CREATE TABLE duplicates (id INTEGER PRIMARY KEY, job_id INTEGER NOT NULL, client_id INTEGER NOT NULL,
                          status TEXT, entry TEXT, differs INTEGER NOT NULL, received_at TEXT NOT NULL);
 CREATE TABLE job_errors (id INTEGER PRIMARY KEY, job_id INTEGER NOT NULL, client_id INTEGER NOT NULL, attempt INTEGER,

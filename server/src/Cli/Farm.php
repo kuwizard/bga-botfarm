@@ -14,7 +14,10 @@ use Botfarm\Server\Bundles\Bundler;
 use Botfarm\Server\Bundles\CodeBundles;
 use Botfarm\Server\Bundles\Pruner;
 use Botfarm\Server\Bundles\Snapshotter;
+use Botfarm\Server\Export\Exporter;
 use Botfarm\Server\Http\App;
+use Botfarm\Server\Import\ImportError;
+use Botfarm\Server\Import\Importer;
 use Botfarm\Server\Projects\ProjectError;
 use Botfarm\Server\Projects\ProjectRegistry;
 use Botfarm\Server\Runs\GameLister;
@@ -72,6 +75,14 @@ final class Farm
               --note "…"
           stop <run> | pause <run> | resume <run> [--json]
 
+          export [--json]
+              Append the results not exported yet to each project's runs.jsonl now (the ticker does it
+              every 5 s while the server runs). A project whose repo is missing waits.
+          import <project> [--json]
+              Load the repo's runs.jsonl and failure files into the database (as finished runs), so
+              `new:` and the failure clusters see the past. Safe to repeat. Needs results.import in the
+              project's botfarm.json.
+
         TXT;
 
     /**
@@ -115,6 +126,8 @@ final class Farm
                 'project' => $this->project($args),
                 'run' => $this->startRun($args),
                 'stop', 'pause', 'resume' => $this->change($command, $args),
+                'export' => $this->export(self::options($args, [], ['json'])),
+                'import' => $this->import($args),
                 null, 'help', '--help', '-h' => $this->usage($command === null ? $this->err : $this->out, $command === null ? self::USAGE : self::OK),
                 default => throw new UsageError("Unknown command: {$command}"),
             };
@@ -122,7 +135,7 @@ final class Farm
             fwrite($this->err, "farm: {$e->getMessage()}\n\n" . self::USAGE_TEXT);
 
             return self::USAGE;
-        } catch (ProjectError | RunError $e) {
+        } catch (ProjectError | RunError | ImportError $e) {
             fwrite($this->err, "farm: {$e->getMessage()}\n");
 
             return self::FAILED;
@@ -193,6 +206,51 @@ final class Farm
             default => $service->resume($id),
         };
         fwrite($this->out, $json ? Json::encode(['run' => $run->id, 'status' => $run->status->value], 'run') . "\n" : "{$run->id} is {$run->status->value}\n");
+
+        return self::OK;
+    }
+
+    /** @param array<string, string|true> $options */
+    private function export(array $options): int
+    {
+        $report = (new Exporter($this->store, $this->clock))->pending();
+        if (isset($options['json'])) {
+            fwrite($this->out, Json::encode($report->toArray(), 'export') . "\n");
+
+            return self::OK;
+        }
+        fwrite($this->out, "Exported {$report->lines} results, {$report->failureFiles} failure files\n");
+        foreach ($report->waiting as $name) {
+            fwrite($this->out, "  {$name}: its repo is missing; the results wait\n");
+        }
+        foreach ($report->errors as $name => $why) {
+            fwrite($this->out, "  {$name}: failed: {$why}\n");
+        }
+
+        return $report->errors === [] ? self::OK : self::FAILED;
+    }
+
+    /** @param list<string> $args after `import` */
+    private function import(array $args): int
+    {
+        $name = array_shift($args);
+        if ($name === null || str_starts_with($name, '--')) {
+            throw new UsageError('import needs a project');
+        }
+        $json = isset(self::options($args, [], ['json'])['json']);
+        $project = (new ProjectRegistry(new Projects($this->store), $this->clock))->get($name);
+        $report = (new Importer($this->store, $this->clock))->import($project);
+        if ($json) {
+            fwrite($this->out, Json::encode($report->toArray(), 'import') . "\n");
+
+            return self::OK;
+        }
+        fwrite($this->out, "{$project->name}: read {$report->lines} lines into {$report->runs} runs\n"
+            . "  {$report->imported} games imported ({$report->failures} failures, {$report->missingTexts} without their file)\n"
+            . "  {$report->repeated} already there, {$report->fromFarm} exported by the farm itself, {$report->skippedTotal} unreadable\n");
+        foreach ($report->skipped as $line) {
+            fwrite($this->out, "    {$line}\n");
+        }
 
         return self::OK;
     }

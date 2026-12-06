@@ -1,0 +1,28 @@
+5 players coop, seed 8, move 0: mysqli_sql_exception: Unknown database 'bga_harness_nemesis_7' in /Users/kuwizard/BGA/bga-nemesisretaliation/tools/harness/Db.php:45
+Stack trace:
+#0 /Users/kuwizard/BGA/bga-nemesisretaliation/tools/harness/Db.php(45): mysqli->next_result()
+#1 /Users/kuwizard/BGA/bga-nemesisretaliation/tools/harness/Harness.php(184): BgaTools\Harness\Db::multiQuery('-- BGA's own ta...')
+#2 /Users/kuwizard/BGA/bga-nemesisretaliation/tools/harness/Harness.php(169): BgaTools\Harness\Harness->buildSchema()
+#3 /Users/kuwizard/BGA/bga-nemesisretaliation/tools/tests/Game/RandomPlayTest.php(120): BgaTools\Harness\Harness->createTable(Array, Array, 8)
+#4 /Users/kuwizard/BGA/bga-nemesisretaliation/vendor/phpunit/phpunit/src/Framework/TestCase.php(1346): BgaTools\Tests\Game\RandomPlayTest->testARandomGameEndsClean(5, 'coop', 8)
+#5 /Users/kuwizard/BGA/bga-nemesisretaliation/vendor/phpunit/phpunit/src/Framework/TestCase.php(1383): PHPUnit\Framework\TestCase->invokeTestMethod('testARandomGame...', Array)
+#6 /Users/kuwizard/BGA/bga-nemesisretaliation/vendor/phpunit/phpunit/src/Framework/TestCase.php(521): PHPUnit\Framework\TestCase->runTest()
+#7 /Users/kuwizard/BGA/bga-nemesisretaliation/vendor/phpunit/phpunit/src/Framework/TestRunner/TestRunner.php(98): PHPUnit\Framework\TestCase->runBare()
+#8 /Users/kuwizard/BGA/bga-nemesisretaliation/vendor/phpunit/phpunit/src/Framework/TestCase.php(361): PHPUnit\Framework\TestRunner->run(Object(BgaTools\Tests\Game\RandomPlayTest))
+#9 /Users/kuwizard/BGA/bga-nemesisretaliation/vendor/phpunit/phpunit/src/Framework/TestSuite.php(379): PHPUnit\Framework\TestCase->run()
+#10 /Users/kuwizard/BGA/bga-nemesisretaliation/vendor/phpunit/phpunit/src/Framework/TestSuite.php(379): PHPUnit\Framework\TestSuite->run()
+#11 /Users/kuwizard/BGA/bga-nemesisretaliation/vendor/brianium/paratest/src/WrapperRunner/ApplicationForWrapperWorker.php(124): PHPUnit\Framework\TestSuite->run()
+#12 /Users/kuwizard/BGA/bga-nemesisretaliation/vendor/brianium/paratest/bin/phpunit-wrapper.php(73): ParaTest\WrapperRunner\ApplicationForWrapperWorker->runTest('tools/tests/Gam...')
+#13 /Users/kuwizard/BGA/bga-nemesisretaliation/vendor/brianium/paratest/bin/phpunit-wrapper.php(78): {closure:/Users/kuwizard/BGA/bga-nemesisretaliation/vendor/brianium/paratest/bin/phpunit-wrapper.php:8}()
+#14 {main}
+
+Code:   90afa1ff3a+22d8e3a3
+Run:    20261117-111024
+Replay: BOT_SEEDS=8 composer bot -- --filter '5p coop,'
+
+── Moves (player, [state], action, args)
+
+── The args the last move was picked from
+[]
+
+── The last 10 requests

@@ -57,6 +57,37 @@ final class Jobs
         return $store->execute("INSERT INTO jobs (run_id, name, data, seed, state) VALUES {$values}", $params);
     }
 
+    /**
+     * A game that was played before the farm existed (C4 import): `done` at once, never leased.
+     *
+     * @param list<mixed> $data
+     */
+    public function addDone(string $runId, string $name, array $data, int $seed, \DateTimeImmutable $finishedAt): int
+    {
+        return $this->store->insert(
+            "INSERT INTO jobs (run_id, name, data, seed, state, attempt, finished_at) VALUES (?, ?, ?, ?, 'done', 1, ?)",
+            [$runId, $name, Json::encode($data, "job data of {$name}"), $seed, Time::format($finishedAt)],
+        );
+    }
+
+    /**
+     * What a run's games add up to: each seed once, how many games, when the first and the last
+     * one finished.
+     *
+     * @return array{seeds: list<int>, total: int, first: ?string, last: ?string}
+     */
+    public function summary(string $runId): array
+    {
+        /** @var list<int> $seeds */
+        $seeds = array_column($this->store->all('SELECT DISTINCT seed FROM jobs WHERE run_id = ? ORDER BY seed', [$runId]), 'seed');
+        $row = new Row(
+            $this->store->one('SELECT COUNT(*) AS total, MIN(finished_at) AS first, MAX(finished_at) AS last FROM jobs WHERE run_id = ?', [$runId]) ?? [],
+            'jobs',
+        );
+
+        return ['seeds' => $seeds, 'total' => $row->int('total'), 'first' => $row->stringOrNull('first'), 'last' => $row->stringOrNull('last')];
+    }
+
     public function get(int $id): ?Job
     {
         $row = $this->store->one('SELECT * FROM jobs WHERE id = ?', [$id]);

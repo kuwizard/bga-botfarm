@@ -1,0 +1,256 @@
+1 players first, seed 100, move 112: Validate after actTakeAtomicAction
+Failed asserting that two arrays are identical.
+
+--- Expected
++++ Actual
+@@ @@
+-Array &0 []
++Array &0 [
++    0 => 'C2: Intruder models {"intruder-queen":1,"intruder-larva":5,"intruder-drone":8,"intruder-adult":36}, expected {"intruder-queen":1,"intruder-larva":6,"intruder-drone":8,"intruder-adult":36}',
++]
+
+
+Code:   5a33116f64
+Run:    20261130-232354
+Replay: BOT_SEEDS=100 BOT_BRANCH=0 BOT_CANT_LOSE=1 composer bot -- --filter '1p first,'
+Stacked: event Event_SystemFailure, Event_NoWayOut, Event_BreakingIn; intruderAttack IntruderAttack_Miss; exploration ExplorationCard10; seriousWound Hand; itemGreen Antiseptic; itemYellow FireExtinguisher, OxygenTank, Tools; itemRed Ammo, Ammo, PortableBarrier
+Can't lose: yes, no deaths
+Branch: no
+
+── Moves (player, [state], action, args)
+   1. 2001 [10] actTakeAtomicAction {"actionName":"actChooseAction","actionArgs":["UseRoom",["HeavyGunOperator_FastReload","HeavyGunOperator_Breakthrough"],null]}
+   2. 2001 [23] actPassOptionalAction []
+   3. 2001 [10] actTakeAtomicAction {"actionName":"actChooseAction","actionArgs":["MoveCautiously",["HeavyGunOperator_Search","HeavyGunOperator_Secure"],null]}
+   4. 2001 [12] actTakeAtomicAction {"actionName":"actExplore","actionArgs":[1,6,null]}
+   5. 2001 [10] actTakeAtomicAction {"actionName":"actChooseAction","actionArgs":["Move",["HeavyGunOperator_ForcingFire"],null]}
+   6. 2001 [12] actTakeAtomicAction {"actionName":"actExplore","actionArgs":[2,8,null]}
+   7. 2001 [20] actTakeAtomicAction {"actionName":"actPass","actionArgs":[]}
+   8. 2001 [20] actTakeAtomicAction {"actionName":"actPass","actionArgs":[]}
+   9. 2001 [20] actTakeAtomicAction {"actionName":"actPass","actionArgs":[]}
+  10. 2001 [10] actTakeAtomicAction {"actionName":"actPass","actionArgs":[[]]}
+  11. 2001 [93] actConfirmTurn []
+  12. 2001 [10] actTakeAtomicAction {"actionName":"actChooseAction","actionArgs":["Burst",["HeavyGunOperator_Demolition"],null]}
+  13. 2001 [18] actTakeAtomicAction {"actionName":"actBurst","actionArgs":[1,7,120]}
+  14. 2001 [16] actTakeAtomicAction {"actionName":"actSpendAmmo","actionArgs":[96]}
+  15. 2001 [19] actTakeAtomicAction {"actionName":"actResolveBurst","actionArgs":[["50","68"]]}
+  16. 2001 [10] actTakeAtomicAction {"actionName":"actPass","actionArgs":[["HeavyGunOperator_Repairs"]]}
+  17. 2001 [93] actConfirmTurn []
+  18. 2001 [20] actTakeAtomicAction {"actionName":"actPass","actionArgs":[]}
+  19. 2001 [20] actTakeAtomicAction {"actionName":"actPass","actionArgs":[]}
+  20. 2001 [10] actTakeAtomicAction {"actionName":"actChooseCard","actionArgs":{"id":"HeavyGunOperator_ChainOfCommand"}}
+  21. 2001 [91] actChooseAction {"choiceId":0}
+  22. 2001 [29] actTakeAtomicAction {"actionName":"actMoveLanderToken","actionArgs":[-1]}
+  23. 2001 [10] actTakeAtomicAction {"actionName":"actChooseAction","actionArgs":["UseTacticalGear",["HeavyGunOperator_Repairs"],null]}
+  24. 2001 [13] actTakeAtomicAction {"actionName":"actUseGear","actionArgs":[101]}
+  25. 2001 [13] actTakeAtomicAction {"actionName":"actMoveTacticalGear","actionArgs":["grenade","belt",100]}
+  26. 2001 [13] actTakeAtomicAction {"actionName":"actMoveTacticalGear","actionArgs":["ammo","belt",98]}
+  27. 2001 [13] actPassOptionalAction []
+  28. 2001 [93] actConfirmTurn []
+  29. 2001 [10] actTakeAtomicAction {"actionName":"actChooseAction","actionArgs":["UseTacticalGear",["HeavyGunOperator_Search"],null]}
+  30. 2001 [13] actTakeAtomicAction {"actionName":"actMoveTacticalGear","actionArgs":["grenade","belt",100]}
+  31. 2001 [13] actTakeAtomicAction {"actionName":"actUseGear","actionArgs":[99]}
+  32. 2001 [13] actTakeAtomicAction {"actionName":"actMoveTacticalGear","actionArgs":["grenade","belt",100]}
+  33. 2001 [13] actTakeAtomicAction {"actionName":"actUseGear","actionArgs":[100]}
+  34. 2001 [18] actTakeAtomicAction {"actionName":"actBurst","actionArgs":[1,7,null]}
+  35. 2001 [13] actTakeAtomicAction {"actionName":"actReloadWeapon","actionArgs":[98,120]}
+  36. 2001 [13] actTakeAtomicAction {"actionName":"actDiscardTokens","actionArgs":[[98,97]]}
+  37. 2001 [13] actPassOptionalAction []
+  38. 2001 [10] actTakeAtomicAction {"actionName":"actChooseAction","actionArgs":["Melee",["HeavyGunOperator_ContinousFire"],null]}
+  39. 2001 [28] actTakeAtomicAction {"actionName":"actMelee","actionArgs":[43,113]}
+  40. 2001 [10] actTakeAtomicAction {"actionName":"actChooseAction","actionArgs":["UseTacticalGear",["HeavyGunOperator_Rest"],null]}
+  41. 2001 [13] actPassOptionalAction []
+  42. 2001 [10] actTakeAtomicAction {"actionName":"actPass","actionArgs":[[]]}
+  43. 2001 [93] actUndoToStep {"stepId":980}
+  44. 2001 [10] actUndoToStep {"stepId":966}
+  45. 2001 [10] actTakeAtomicAction {"actionName":"actPass","actionArgs":[[]]}
+  46. 2001 [93] actConfirmTurn []
+  47. 2001 [10] actTakeAtomicAction {"actionName":"actChooseAction","actionArgs":["PlaceSecure",["HeavyGunOperator_Secure"],null]}
+  48. 2001 [10] actTakeAtomicAction {"actionName":"actChooseAction","actionArgs":["PlaceSecure",["HeavyGunOperator_Breakthrough"],null]}
+  49. 2001 [93] actConfirmTurn []
+  50. 2001 [10] actTakeAtomicAction {"actionName":"actChooseAction","actionArgs":["UseTacticalGear",["HeavyGunOperator_Rest"],null]}
+  51. 2001 [13] actPassOptionalAction []
+  52. 2001 [10] actTakeAtomicAction {"actionName":"actChooseAction","actionArgs":["UseTacticalGear",["HeavyGunOperator_FastReload"],null]}
+  53. 2001 [13] actUndoToStep {"stepId":1127}
+  54. 2001 [10] actTakeAtomicAction {"actionName":"actChooseAction","actionArgs":["UseTacticalGear",["HeavyGunOperator_FastReload"],null]}
+  55. 2001 [13] actPassOptionalAction []
+  56. 2001 [93] actConfirmTurn []
+  57. 2001 [10] actTakeAtomicAction {"actionName":"actChooseAction","actionArgs":["PlaceSecure",["HeavyGunOperator_Demolition"],null]}
+  58. 2001 [10] actTakeAtomicAction {"actionName":"actPass","actionArgs":[[]]}
+  59. 2001 [93] actConfirmTurn []
+  60. 2001 [91] actChooseAction {"choiceId":0}
+  61. 2001 [93] actConfirmTurn []
+  62. 2001 [10] actTakeAtomicAction {"actionName":"actPass","actionArgs":[["ContaminationCard-12","ContaminationCard-14"]]}
+  63. 2001 [93] actConfirmTurn []
+  64. 2001 [10] actTakeAtomicAction {"actionName":"actChooseAction","actionArgs":["UseTacticalGear",["HeavyGunOperator_FastReload"],null]}
+  65. 2001 [13] actPassOptionalAction []
+  66. 2001 [10] actTakeAtomicAction {"actionName":"actChooseAction","actionArgs":["Move",["HeavyGunOperator_Rest"],null]}
+  67. 2001 [12] actTakeAtomicAction {"actionName":"actMove","actionArgs":[1,6,null]}
+  68. 2001 [20] actTakeAtomicAction {"actionName":"actPass","actionArgs":[]}
+  69. 2001 [20] actTakeAtomicAction {"actionName":"actPass","actionArgs":[]}
+  70. 2001 [20] actTakeAtomicAction {"actionName":"actPass","actionArgs":[]}
+  71. 2001 [10] actTakeAtomicAction {"actionName":"actChooseAction","actionArgs":["Move",["HeavyGunOperator_ForcingFire"],null]}
+  72. 2001 [12] actTakeAtomicAction {"actionName":"actMove","actionArgs":[0,4,null]}
+  73. 2001 [20] actTakeAtomicAction {"actionName":"actPass","actionArgs":[]}
+  74. 2001 [20] actTakeAtomicAction {"actionName":"actPass","actionArgs":[]}
+  75. 2001 [20] actTakeAtomicAction {"actionName":"actPass","actionArgs":[]}
+  76. 2001 [10] actTakeAtomicAction {"actionName":"actChooseAction","actionArgs":["UseTacticalGear",["HeavyGunOperator_Breakthrough"],null]}
+  77. 2001 [13] actPassOptionalAction []
+  78. 2001 [93] actConfirmTurn []
+  79. 2001 [10] actTakeAtomicAction {"actionName":"actPass","actionArgs":[["ContaminationCard-13"]]}
+  80. 2001 [93] actConfirmTurn []
+  81. 2001 [20] actTakeAtomicAction {"actionName":"actPass","actionArgs":[]}
+  82. 2001 [20] actTakeAtomicAction {"actionName":"actPass","actionArgs":[]}
+  83. 2001 [10] actTakeAtomicAction {"actionName":"actChooseAction","actionArgs":["Melee",["HeavyGunOperator_Secure"],null]}
+  84. 2001 [28] actTakeAtomicAction {"actionName":"actMelee","actionArgs":[67,null]}
+  85. 2001 [20] actTakeAtomicAction {"actionName":"actMalfunction","actionArgs":[113]}
+  86. 2001 [10] actTakeAtomicAction {"actionName":"actChooseAction","actionArgs":["Melee",["HeavyGunOperator_Search"],null]}
+  87. 2001 [28] actTakeAtomicAction {"actionName":"actMelee","actionArgs":[51,null]}
+  88. 2001 [20] actTakeAtomicAction {"actionName":"actMalfunction","actionArgs":[120]}
+  89. 2001 [93] actConfirmTurn []
+  90. 2001 [10] actTakeAtomicAction {"actionName":"actChooseAction","actionArgs":["UseTacticalGear",["HeavyGunOperator_ChainOfCommand"],null]}
+  91. 2001 [13] actPassOptionalAction []
+  92. 2001 [10] actTakeAtomicAction {"actionName":"actChooseAction","actionArgs":["Melee",["HeavyGunOperator_Repairs"],null]}
+  93. 2001 [28] actTakeAtomicAction {"actionName":"actMelee","actionArgs":[67,null]}
+  94. 2001 [20] actTakeAtomicAction {"actionName":"actPass","actionArgs":[]}
+  95. 2001 [10] actTakeAtomicAction {"actionName":"actChooseAction","actionArgs":["Move",["HeavyGunOperator_ContinousFire"],null]}
+  96. 2001 [12] actTakeAtomicAction {"actionName":"actMove","actionArgs":[1,6,null]}
+  97. 2001 [20] actTakeAtomicAction {"actionName":"actPass","actionArgs":[]}
+  98. 2001 [20] actTakeAtomicAction {"actionName":"actPass","actionArgs":[]}
+  99. 2001 [20] actTakeAtomicAction {"actionName":"actPass","actionArgs":[]}
+ 100. 2001 [10] actTakeAtomicAction {"actionName":"actPass","actionArgs":[[]]}
+ 101. 2001 [93] actConfirmTurn []
+ 102. 2001 [10] actTakeAtomicAction {"actionName":"actChooseAction","actionArgs":["Melee",["HeavyGunOperator_FastReload"],null]}
+ 103. 2001 [28] actTakeAtomicAction {"actionName":"actMelee","actionArgs":[61,null]}
+ 104. 2001 [10] actTakeAtomicAction {"actionName":"actChooseAction","actionArgs":["UseTacticalGear",["HeavyGunOperator_Demolition"],null]}
+ 105. 2001 [13] actPassOptionalAction []
+ 106. 2001 [93] actConfirmTurn []
+ 107. 2001 [10] actTakeAtomicAction {"actionName":"actChooseAction","actionArgs":["Melee",["HeavyGunOperator_Secure"],null]}
+ 108. 2001 [28] actTakeAtomicAction {"actionName":"actMelee","actionArgs":[78,null]}
+ 109. 2001 [20] actTakeAtomicAction {"actionName":"actMalfunction","actionArgs":[120]}
+ 110. 2001 [10] actTakeAtomicAction {"actionName":"actPass","actionArgs":[["ContaminationCard-14","ContaminationCard-3"]]}
+ 111. 2001 [93] actConfirmTurn []
+ 112. 2001 [20] actTakeAtomicAction {"actionName":"actPass","actionArgs":[]}
+
+── The args the last move was picked from
+{
+    "intruderId": 29,
+    "intruderType": "intruder-larva",
+    "canBeMalfunctioned": [],
+    "descSuffix": "",
+    "reactions": {
+        "items": [],
+        "actionCards": []
+    },
+    "optionalAction": false,
+    "automaticAction": false,
+    "previousSteps": [],
+    "anytimeActions": []
+}
+
+── The last 10 requests
+
+── actTakeAtomicAction (player 2001)
+   states: shootRoll (34) → chooseAction (10)
+   notif newUndoableStep → 2001: Undo here
+   notif meeplesChanged: ${player_name} deals 1 Hit to the intruder (${intruderName})
+   notif shootRoll: ${player_name} makes a shoot roll and rolls ${shootDice}
+   notif meeplesChanged: An intruder was killed!
+   notif gameStateChange: 
+
+
+── actTakeAtomicAction (player 2001)
+   states: useTacticalGear (13)
+   notif newUndoableStep → 2001: Undo here
+   notif discardActionCards: ${player_name} chooses to use some tactical gear, discarding ${n} Action cards (${card_na…
+   notif gameStateChange: 
+
+
+── actPassOptionalAction (player 2001)
+   states: genericAutomatic (95) → confirmTurn (93)
+   notif gameStateChange: 
+   notif oxygenChange: ${player_name} is in a Section with Inactive Life Support System and loses 1 oxygen
+   notif mediumMessage: ${player_name} is suffocated to death
+   notif gameStateChange: 
+
+
+── actConfirmTurn (player 2001)
+   states: genericNextPlayer (97) → turnAction (7) → chooseAction (10)
+   notif gameStateChange: 
+   notif gameStateChange: 
+   notif gameStateChange: 
+
+
+── actTakeAtomicAction (player 2001)
+   states: melee (28)
+   notif newUndoableStep → 2001: Undo here
+   notif discardActionCards: ${player_name} chooses to make a melee attack, discarding ${n} Action cards (${card_names…
+   notif contaminate: ${player_name} gains 1 Contamination and places it on their discard pile
+   notif gameStateChange: 
+
+
+── actTakeAtomicAction (player 2001)
+   states: shootRoll (34) → beforeAttack (20)
+   notif newUndoableStep → 2001: Undo here
+   notif meeplesChanged: ${player_name} deals 1 Hit to the intruder (${intruderName})
+   notif shootRoll: ${player_name} makes a shoot roll and rolls ${shootDice}
+   notif mediumMessage: The attacked Intruder has not died and it tries to retaliate
+   notif gameStateChange: 
+   notif mediumMessage: ${player_name} is attacked by ${intruderName}
+
+
+── actTakeAtomicAction (player 2001)
+   states: chooseAction (10)
+   notif newUndoableStep → 2001: Undo here
+   notif itemsDiscarded: ${player_name} places a second <MALFUNCTION> on ${card_names} destroying it
+   notif gameStateChange: 
+
+
+── actTakeAtomicAction (player 2001)
+   states: genericAutomatic (95) → confirmTurn (93)
+   notif newUndoableStep → 2001: Undo here
+   notif playerPassed: ${player_name} discards ${n} Action cards (${card_names}) and passes
+   notif gameStateChange: 
+   notif oxygenChange: ${player_name} is in a Section with Inactive Life Support System and loses 1 oxygen
+   notif mediumMessage: ${player_name} is suffocated to death
+   notif gameStateChange: 
+
+
+── actConfirmTurn (player 2001)
+   states: intruderPhase (89) → genericAutomatic (95) → beforeAttack (20)
+   notif gameStateChange: 
+   notif startingIntruderPhase: Intruder phase begins
+   notif updateAutoPass → 2001: 
+   notif longMessage: Intruders attack Characters in their Room
+   notif intruderAttackDrawn: A new intruder attack card is drawn to resolve the Adult's attack: ${intruderAttackCard}
+   notif contaminate: ${player_name} gains 1 Contamination and places it on their discard pile
+   notif intruderAttackDrawn: A new intruder attack card is drawn to resolve the Adult's attack: ${intruderAttackCard}
+   notif mediumMessage: Intruder Attack deck has been reshuffled
+   notif intruderAttackDrawn: A new intruder attack card is drawn to resolve the Adult's attack: ${intruderAttackCard}
+   notif mediumMessage: Intruder Attack deck has been reshuffled
+   notif intruderAttackDrawn: A new intruder attack card is drawn to resolve the Adult's attack: ${intruderAttackCard}
+   notif eventCardDrawn: A new event card (${cardName}) is drawn:${eventCard}
+   notif longMessage: All Intruders in ${locTypeText} are moving
+   notif longMessage: All Intruders in every Room are moving
+   notif meeplesChanged: Some intruder(s) (${intruders_names}) move to ${coords}
+   notif hazard: An intruder token is taken out from the bag and one intruder is added to the room (${intr…
+   notif gameStateChange: 
+   notif mediumMessage: ${player_name} is attacked by ${intruderName}
+
+
+── actTakeAtomicAction (player 2001)
+   states: genericAutomatic (95) → genericNextPlayer (97) → turnAction (7) → chooseAction (10)
+   notif newUndoableStep → 2001: Undo here
+   notif gameStateChange: 
+   notif contaminate: ${player_name} gains 1 Contamination and places it on their discard pile
+   notif meeplesChanged: ${player_name} already has a Larva on their Character
+   notif eventCardDiscarded: Discarding event card (${cardName})
+   notif bagToken: Bag Development: A new token was taken out of the Intruder bag ${intruderTokenImg}
+   notif mediumMessage: 2 random Larva tokens were added to the bag
+   notif unpassPlayers: 
+   notif actionCardsDrawn: ${player_name} draws ${n} Action card(s)
+   notif resolveLander: The Lander gets destroyed by Anti-Aircraft systems!
+   notif newRound: Round ${n} starts
+   notif gameStateChange: 
+   notif gameStateChange: 
+   notif gameStateChange: 
+

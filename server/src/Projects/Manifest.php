@@ -47,7 +47,7 @@ final class Manifest
             'list', 'worker', 'batch_size', 'job_timeout_s', 'worker_budget_mb', 'schema_prefix', 'env', 'env_allowed',
         ], ['batch_size' => self::DEFAULT_BATCH_SIZE, 'job_timeout_s' => self::DEFAULT_JOB_TIMEOUT_S,
             'worker_budget_mb' => self::DEFAULT_WORKER_BUDGET_MB, 'env' => [], 'env_allowed' => []], required: true);
-        $results = self::section($root, 'results', ['export_dir', 'tally', 'splits'], ['export_dir' => null, 'tally' => [], 'splits' => []]);
+        $results = self::section($root, 'results', ['export_dir', 'tally', 'splits', 'import'], ['export_dir' => null, 'tally' => [], 'splits' => [], 'import' => null]);
 
         return [
             'name' => $root->string('name', self::NAME),
@@ -74,6 +74,7 @@ final class Manifest
                 'export_dir' => self::exportDir($results),
                 'tally' => $results->listOf('tally', fn(mixed $v, string $p) => self::nonEmpty($v, $p)),
                 'splits' => $results->mapOf('splits', fn(mixed $v, string $p) => self::split($v, $p)),
+                'import' => self::importRule($results),
             ],
             'replay' => self::nonEmptyOrNull($root, 'replay'),
         ];
@@ -137,6 +138,31 @@ final class Manifest
         $value = $results->stringOrNull('export_dir', true);
 
         return $value === null ? null : self::path($value, $results->path('export_dir'));
+    }
+
+    /**
+     * `results.import` (C4): how to name a game from a `runs.jsonl` line, as `bot.list` names it.
+     * `name` is a template whose `{key}` parts are the line's fields; `data` lists the fields that
+     * make the PHPUnit data set, in order. Null: the project can't import its history.
+     *
+     * @return ?array{name: string, data: list<string>}
+     */
+    private static function importRule(Reader $results): ?array
+    {
+        $raw = $results->objectOrNull('import', true);
+        if ($raw === null) {
+            return null;
+        }
+        $import = Reader::of($raw, $results->path('import'), ['name', 'data'], true);
+        $name = self::nonEmpty($import->string('name'), $import->path('name'));
+        if (preg_match('/\{[A-Za-z_][A-Za-z0-9_]*\}/', $name) !== 1) {
+            throw new ProtocolException("{$import->path('name')}: must name the game from the line's fields, like \"{players}p {variant}, seed {seed}\", got \"{$name}\"");
+        }
+
+        return [
+            'name' => $name,
+            'data' => $import->listOf('data', fn(mixed $v, string $p) => Reader::checkString($v, $p, '/^[A-Za-z_][A-Za-z0-9_]*$/D')),
+        ];
     }
 
     /**

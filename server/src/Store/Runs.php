@@ -87,6 +87,15 @@ final class Runs
         $this->store->execute('UPDATE runs SET finished_at = ? WHERE id = ?', [$at === null ? null : Time::format($at), $id]);
     }
 
+    /** What an import changes when it adds games to a run it made before. */
+    public function setGames(string $id, string $seeds, int $total, ?\DateTimeImmutable $startedAt, ?\DateTimeImmutable $finishedAt): void
+    {
+        $this->store->execute(
+            'UPDATE runs SET seeds = ?, total = ?, started_at = ?, finished_at = ? WHERE id = ?',
+            [$seeds, $total, $startedAt === null ? null : Time::format($startedAt), $finishedAt === null ? null : Time::format($finishedAt), $id],
+        );
+    }
+
     public function setNote(string $id, ?string $note): void
     {
         $this->store->execute('UPDATE runs SET note = ? WHERE id = ?', [$note, $id]);
