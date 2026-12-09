@@ -92,13 +92,18 @@ idempotency key.
 | Endpoint | Body | Reply |
 |---|---|---|
 | `POST /api/agent/enroll` (no bearer; `enroll_token` in body) | `{enroll_token, name, location, hostname, os, arch, wsl: bool, cpus, threads, mem_total_mb, php_version, php_extensions[], mysql_version, agent_version}` | `{client_id, token}` (token shown once, stored hashed) |
-| `POST /api/agent/heartbeat` every 5 s, and once more on stop (the goodbye, below) | `{agent_version, state: "idle\|working\|draining\|updating\|preparing\|memory_paused\|stopping", goodbye?: {reason: "shutdown\|restart"}, metrics: {cpu_pct, load1, mem_total_mb, mem_avail_mb, swap_total_mb, swap_used_mb, disk_free_mb, php_rss_mb, mysql_rss_mb, workers, host?: {mem_avail_mb, mem_total_mb}}, held: [job ids queued or running], running: [{job, pid, rss_mb, started_at}], projects_ready: [{project, code}], events: [{time, level: "info\|warn\|error", kind, text}], spooled: n}` | `{server_time, settings: {max_workers, projects[], paused, mem_floor_pct, offline_buffer_min, batch_size_override?, worker_budget_mb?}, commands: [{id, kind, args}], agent_target: {version, sha256} \| null}` |
+| `POST /api/agent/heartbeat` every 5 s, and once more on stop (the goodbye, below) | `{agent_version, state: "idle\|working\|draining\|updating\|preparing\|memory_paused\|stopping", goodbye?: {reason: "shutdown\|restart"}, metrics: {cpu_pct, load1, mem_total_mb, mem_avail_mb, swap_total_mb, swap_used_mb, disk_free_mb, php_rss_mb, mysql_rss_mb, workers, host?: {mem_avail_mb, mem_total_mb}}, held: [job ids queued or running], running: [{job, pid, rss_mb, started_at}], projects_ready: [{project, code}], events: [{time, level: "info\|warn\|error", kind, text}], spooled: n, rate_per_min?: number}` | `{server_time, settings: {max_workers, projects[], paused, mem_floor_pct, offline_buffer_min, batch_size_override?, worker_budget_mb?}, commands: [{id, kind, args}], agent_target: {version, sha256} \| null}` |
+
 | `POST /api/agent/lease` | `{want, projects_ready}` | `{jobs: [{job, run, project, code, name, data, seed, env, batch_size, job_timeout_s, attempt}], bundles: {"<project>/<code>": {src: {url, sha256, bytes}, vendor: {url, sha256, bytes}}}}` |
 | `POST /api/agent/results` | `{results: [{job, attempt, status: "pass\|fail\|error\|cancelled", entry?, failure?, error?: {kind: "crash\|timeout\|memory\|setup", text}, peak_mb?, rss_mb?, duration_ms?, finished_at}]}` (batched, up to 200) | `{accepted: [job…], duplicate: [job…], rejected: [{job, reason}]}` |
 | `POST /api/agent/ack` | `{command_ids: [...], outcome: {id: "done\|failed: …"}}` | `{}` |
 | `GET /api/agent/bundle/{project}/{code}/src.tar.gz`, `GET /api/agent/bundle/vendor/{key}.tar.gz` (the lease reply's `url`s, relative to the server) | | the file; `ETag` = sha256 |
 | `GET /api/agent/release/{version}.tar.gz` | | the agent release |
 | `GET /install.sh`, `/install-windows.ps1` (no bearer; enroll token in the query) | | installers (§9.2) |
+
+`rate_per_min` is the agent's rolling games-per-minute estimate over up to 10 minutes, persisted
+across restarts and including pass, fail, error, and cancelled results. Older agents may omit it;
+the server then estimates `workers × 2` games/minute.
 
 **Worker budget (E5).** `settings.worker_budget_mb` is derived by the server on every heartbeat:
 the largest `bot.worker_budget_mb` among the client's allowed projects, or 300 when none is
@@ -184,10 +189,14 @@ On `lease {want}` from client C:
    step 2 at that moment, so one big lease (a prefetch) is split fairly too (Pavel, 2026-12-05).
    Within a run, the lowest job ids go first (seed order), so a stopped run has played a
    contiguous prefix.
-4. `want` is the agent's free capacity plus its prefetch target (§7.6). The server caps it at
-   `max_workers × batch_size × 2`, that is two batches per worker; `max_workers` null (auto) is
-   `2 × threads` from enroll, as the agent's own target (§7.4). The cap for a run with
-   `offline_hours` (§7.6) comes in E6.
+4. `want` is the agent's free capacity plus its prefetch target (§7.6); ordinary demand is not
+   capped by worker count. `max_workers` null (auto) is `2 × threads` from enroll (§7.4).
+   Offline-hours demand (§7.6) is separately budgeted for those runs and capped by the measured
+   throughput share of clients eligible for that project
+   and run (legacy fallback: `workers × 2`). Its cap is
+   `ceil((pending + leased) × client_rate / eligible_fleet_rate)`, less jobs this client already
+   leases. The pending-plus-leased basis keeps shares stable as the pending queue shrinks; ceiling
+   handles indivisible jobs. This replaces B4's pending-only cap wording (Pavel, 2026-12-09).
 
 ### 4.6 A structured failure
 

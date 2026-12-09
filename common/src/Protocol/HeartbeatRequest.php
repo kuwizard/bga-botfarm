@@ -26,13 +26,14 @@ final readonly class HeartbeatRequest implements Dto
         public array $events,
         public int $spooled,
         public ?Goodbye $goodbye = null,
+        public ?float $ratePerMin = null,
     ) {
     }
 
     public static function fromArray(mixed $data, ?string $path = null): static
     {
         $r = Reader::of($data, $path ?? 'heartbeat', [
-            'agent_version', 'state', 'goodbye', 'metrics', 'held', 'running', 'projects_ready', 'events', 'spooled',
+            'agent_version', 'state', 'goodbye', 'metrics', 'held', 'running', 'projects_ready', 'events', 'spooled', 'rate_per_min',
         ], strict: true);
         $state = $r->enum('state', AgentState::class);
         $goodbye = $r->dtoOrNull('goodbye', Goodbye::class, optional: true);
@@ -40,6 +41,11 @@ final readonly class HeartbeatRequest implements Dto
             throw new ProtocolException($goodbye === null
                 ? "{$r->path('goodbye')}: missing; a heartbeat with state stopping is the goodbye and says why"
                 : "{$r->path('goodbye')}: only with state stopping, got state {$state->value}");
+        }
+
+        $rate = $r->floatOrNull('rate_per_min', optional: true);
+        if ($rate !== null && $rate < 0) {
+            throw new ProtocolException("{$r->path('rate_per_min')}: expected a non-negative number");
         }
 
         return new static(
@@ -52,6 +58,7 @@ final readonly class HeartbeatRequest implements Dto
             $r->dtoList('events', Event::class),
             $r->int('spooled', min: 0),
             $goodbye,
+            $rate,
         );
     }
 
@@ -67,6 +74,9 @@ final readonly class HeartbeatRequest implements Dto
             'events' => array_map(fn(Event $e) => $e->toArray(), $this->events),
             'spooled' => $this->spooled,
         ];
+        if ($this->ratePerMin !== null) {
+            $array['rate_per_min'] = $this->ratePerMin;
+        }
         if ($this->goodbye !== null) {
             $array['goodbye'] = $this->goodbye->toArray();
         }

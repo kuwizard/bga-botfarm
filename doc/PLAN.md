@@ -18,13 +18,15 @@ next one starts.** Each instance reads §0–§4, its own block's section and th
 names. It asks the open questions its commit depends on (§11) before writing code. When it finishes,
 it updates the "Current position" line below.
 
-**Current position:** E5 done (`agent/src/Guard`: `MemoryGuard` and `Diagnostics`; memory-sized auto targets using the new optional `settings.worker_budget_mb`, pressure/swap back-off, critical worker kills with `memory` results, recovery, self-pause after 3 kills in 10 min, previous-boot OOM events, non-blocking diagnostics; §4.3 changed for the derived budget). Before it, E4 done (`agent/src/Workers`: `Pool`, `Work`, `Outbox`, `WorkerProcess`, `WorkerSpec`; `agent/src/Tasks` and `curl_multi`, so no HTTP call or bundle stops the loop; `cancel_jobs`, `drain`, `undrain`; §4.3's lease reply gained `attempt`; only the game being played is blamed for a crash; E3's `vendor` link replaced by hard links, see §7.2; checked with 5 real Nemesis games on the Mac). Before it, E3 done (`agent/src/Workspace`: `Workspaces` (`ensure`, `ready`, `gc`, `purge`, `checkDisk`) and `WorkspaceException`; `HttpClient::download` and `ServerApi::download` with `Range` resume; `Requirements` moved from `server/` to `common/`; the heartbeat's `projects_ready` is filled, `purge_workspace` works, a short disk is an event; no contract changed). Before it, E2 done (`agent/src/Mysql`: `MysqlManager` (start, stop, restart, health every 10 s with a restart after 3 misses), `MysqlLocator`, `MysqlPaths`, `MysqlBinary`, `MysqliProbe`; `botfarm-agent mysql start|status|stop|restart`; `run` starts MySQL if none answers and handles `restart_mysql`; enroll sends `mysql_version`; `System` gained `kill`, `isDir`, `isExecutable`, `ensureDir`, `deleteFile`; no contract changed). Before it, E1 done (`agent/src`: `Agent` loop with heartbeat every 5 s, backoff 1…30 s, the goodbye on SIGTERM/SIGINT; `Metrics\MetricsCollector` + `Parse` for Linux `/proc` and macOS `sysctl`/`vm_stat`/`ps`, `HostSampler` for WSL's Windows memory; `Cli\AgentCli` with `enroll|run|status`; `agent/bin/botfarm-agent`; no contract changed). Before it, D3 done (in the Nemesis repo: `botfarm.json`; `composer.json` path repo `../bga-botfarm/packages/bot-kit`; `RandomPlayTest` through `FarmCases`, `MemoryHygiene`, `FarmResults` + `FailureReport`; `BotRuns::entry`; §4.2 gained `entry.branches`, which `Exporter::lines` writes out). Before it, D2 done (`packages/bot-kit`: `FailureReport::fromThrowable` builds §4.6 from an exception and the game's context; `MemoryHygiene`: `afterMove`, `startGame`, `peakMb`). Before it, D1 done (`packages/bot-kit`: `FarmCases`, `FarmResults`, `JobFile`, `Cli`, `bin/botfarm-kit list`; its own `composer.json`, no dependency on the rest of the repo). Before it, C4 done (`server/src/Export`: `Exporter`; `server/src/Import`: `Importer`, `LegacyFailure`;
+**Previously:** E5 done (`agent/src/Guard`: `MemoryGuard` and `Diagnostics`; memory-sized auto targets using the new optional `settings.worker_budget_mb`, pressure/swap back-off, critical worker kills with `memory` results, recovery, self-pause after 3 kills in 10 min, previous-boot OOM events, non-blocking diagnostics; §4.3 changed for the derived budget). Before it, E4 done (`agent/src/Workers`: `Pool`, `Work`, `Outbox`, `WorkerProcess`, `WorkerSpec`; `agent/src/Tasks` and `curl_multi`, so no HTTP call or bundle stops the loop; `cancel_jobs`, `drain`, `undrain`; §4.3's lease reply gained `attempt`; only the game being played is blamed for a crash; E3's `vendor` link replaced by hard links, see §7.2; checked with 5 real Nemesis games on the Mac). Before it, E3 done (`agent/src/Workspace`: `Workspaces` (`ensure`, `ready`, `gc`, `purge`, `checkDisk`) and `WorkspaceException`; `HttpClient::download` and `ServerApi::download` with `Range` resume; `Requirements` moved from `server/` to `common/`; the heartbeat's `projects_ready` is filled, `purge_workspace` works, a short disk is an event; no contract changed). Before it, E2 done (`agent/src/Mysql`: `MysqlManager` (start, stop, restart, health every 10 s with a restart after 3 misses), `MysqlLocator`, `MysqlPaths`, `MysqlBinary`, `MysqliProbe`; `botfarm-agent mysql start|status|stop|restart`; `run` starts MySQL if none answers and handles `restart_mysql`; enroll sends `mysql_version`; `System` gained `kill`, `isDir`, `isExecutable`, `ensureDir`, `deleteFile`; no contract changed). Before it, E1 done (`agent/src`: `Agent` loop with heartbeat every 5 s, backoff 1…30 s, the goodbye on SIGTERM/SIGINT; `Metrics\MetricsCollector` + `Parse` for Linux `/proc` and macOS `sysctl`/`vm_stat`/`ps`, `HostSampler` for WSL's Windows memory; `Cli\AgentCli` with `enroll|run|status`; `agent/bin/botfarm-agent`; no contract changed). Before it, D3 done (in the Nemesis repo: `botfarm.json`; `composer.json` path repo `../bga-botfarm/packages/bot-kit`; `RandomPlayTest` through `FarmCases`, `MemoryHygiene`, `FarmResults` + `FailureReport`; `BotRuns::entry`; §4.2 gained `entry.branches`, which `Exporter::lines` writes out). Before it, D2 done (`packages/bot-kit`: `FailureReport::fromThrowable` builds §4.6 from an exception and the game's context; `MemoryHygiene`: `afterMove`, `startGame`, `peakMb`). Before it, D1 done (`packages/bot-kit`: `FarmCases`, `FarmResults`, `JobFile`, `Cli`, `bin/botfarm-kit list`; its own `composer.json`, no dependency on the rest of the repo). Before it, C4 done (`server/src/Export`: `Exporter`; `server/src/Import`: `Importer`, `LegacyFailure`;
 `farm export|import`; the ticker exports every tick; §4.1 gained `results.import`). Before it, C3 done (`server/src/Runs`: `RunService`, `GameLister`/`ProcessGameLister`, `RunOptions`; `farm run|stop|pause|resume`). Before it, C2 done (`server/src/Bundles`: `Snapshotter`, `Bundler`, `CodeBundles`, `Pruner`;
 `Api/BundleApi` serves the two download URLs). Before it, C1 done (`server/src/Projects`: `Manifest`, `SplitExpression`, `ProjectRegistry`;
 `farm project add|list|show|refresh`; §4.1 gained its validation and defaults). Before it, B5 done (`server/src/Service`: `Ticker`, `Serve` (one `php -S` per
 address), `ServerCli` (`bin/botfarm-server start|stop|status|install-launchd|uninstall-launchd|
 serve|tick`), `Caffeinate`, `Launchd`; `Notify` interface; `/` placeholder; D-BF-11 extended to
-sleep, §4.4 and §4.7 updated). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11). Q-BF-11 answered 2026-12-06. The **Milestone 1** check with Pavel (§12) was done before E5. Next: commit E6.
+sleep, §4.4 and §4.7 updated). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11). Q-BF-11 answered 2026-12-06. The **Milestone 1** check with Pavel (§12) was done before E5. Next: commit E7.
+
+**Current position:** E6 is complete: durable spools, restart recovery, measured throughput reporting, offline-hours scheduling and `flush_spool` are implemented. The offline cap and heartbeat change the §4 contract and are documented below. FarmTest runs two real agent processes concurrently, restarts the server for 10 s while both have work, SIGKILLs one agent after its leases drain while the other still holds jobs, verifies result replay and duplicate recording, and asserts 200 stored results under 60 s.
 
 ---
 
@@ -361,13 +363,17 @@ idempotency key.
 | Endpoint | Body | Reply |
 |---|---|---|
 | `POST /api/agent/enroll` (no bearer; `enroll_token` in body) | `{enroll_token, name, location, hostname, os, arch, wsl: bool, cpus, threads, mem_total_mb, php_version, php_extensions[], mysql_version, agent_version}` | `{client_id, token}` (token shown once, stored hashed) |
-| `POST /api/agent/heartbeat` every 5 s, and once more on stop (the goodbye, below) | `{agent_version, state: "idle\|working\|draining\|updating\|preparing\|stopping", goodbye?: {reason: "shutdown\|restart"}, metrics: {cpu_pct, load1, mem_total_mb, mem_avail_mb, swap_total_mb, swap_used_mb, disk_free_mb, php_rss_mb, mysql_rss_mb, workers, host?: {mem_avail_mb, mem_total_mb}}, held: [job ids queued or running], running: [{job, pid, rss_mb, started_at}], projects_ready: [{project, code}], events: [{time, level: "info\|warn\|error", kind, text}], spooled: n}` | `{server_time, settings: {max_workers, projects[], paused, mem_floor_pct, offline_buffer_min, batch_size_override?, worker_budget_mb?}, commands: [{id, kind, args}], agent_target: {version, sha256} \| null}` |
+| `POST /api/agent/heartbeat` every 5 s, and once more on stop (the goodbye, below) | `{agent_version, state: "idle\|working\|draining\|updating\|preparing\|stopping", goodbye?: {reason: "shutdown\|restart"}, metrics: {cpu_pct, load1, mem_total_mb, mem_avail_mb, swap_total_mb, swap_used_mb, disk_free_mb, php_rss_mb, mysql_rss_mb, workers, host?: {mem_avail_mb, mem_total_mb}}, held: [job ids queued or running], running: [{job, pid, rss_mb, started_at}], projects_ready: [{project, code}], events: [{time, level: "info\|warn\|error", kind, text}], spooled: n, rate_per_min?: number}` | `{server_time, settings: {max_workers, projects[], paused, mem_floor_pct, offline_buffer_min, batch_size_override?, worker_budget_mb?}, commands: [{id, kind, args}], agent_target: {version, sha256} \| null}` |
 | `POST /api/agent/lease` | `{want, projects_ready}` | `{jobs: [{job, run, project, code, name, data, seed, env, batch_size, job_timeout_s, attempt}], bundles: {"<project>/<code>": {src: {url, sha256, bytes}, vendor: {url, sha256, bytes}}}}` |
 | `POST /api/agent/results` | `{results: [{job, attempt, status: "pass\|fail\|error\|cancelled", entry?, failure?, error?: {kind: "crash\|timeout\|memory\|setup", text}, peak_mb?, rss_mb?, duration_ms?, finished_at}]}` (batched, up to 200) | `{accepted: [job…], duplicate: [job…], rejected: [{job, reason}]}` |
 | `POST /api/agent/ack` | `{command_ids: [...], outcome: {id: "done\|failed: …"}}` | `{}` |
 | `GET /api/agent/bundle/{project}/{code}/src.tar.gz`, `GET /api/agent/bundle/vendor/{key}.tar.gz` (the lease reply's `url`s, relative to the server) | | the file; `ETag` = sha256 |
 | `GET /api/agent/release/{version}.tar.gz` | | the agent release |
 | `GET /install.sh`, `/install-windows.ps1` (no bearer; enroll token in the query) | | installers (§9.2) |
+
+`rate_per_min` is the agent's rolling games-per-minute estimate over up to 10 minutes, persisted
+across restarts and including pass, fail, error, and cancelled results. Older agents may omit it;
+the server then estimates `workers × 2` games/minute.
 
 **Worker budget (E5).** `settings.worker_budget_mb` is derived by the server on every heartbeat:
 the largest `bot.worker_budget_mb` among the client's allowed projects, or 300 when none is
@@ -453,10 +459,14 @@ On `lease {want}` from client C:
    step 2 at that moment, so one big lease (a prefetch) is split fairly too (Pavel, 2026-12-05).
    Within a run, the lowest job ids go first (seed order), so a stopped run has played a
    contiguous prefix.
-4. `want` is the agent's free capacity plus its prefetch target (§7.6). The server caps it at
-   `max_workers × batch_size × 2`, that is two batches per worker; `max_workers` null (auto) is
-   `2 × threads` from enroll, as the agent's own target (§7.4). The cap for a run with
-   `offline_hours` (§7.6) comes in E6.
+4. `want` is the agent's free capacity plus prefetch target (§7.6); ordinary demand is not capped
+   by worker count. (`BATCHES_PER_WORKER` was removed, so larger client prefetches apply to all
+   runs.) `max_workers` null (auto) is `2 × threads` from enroll (§7.4). Offline-hours demand is
+   separately budgeted for those runs and capped by each eligible client's measured throughput
+   share (legacy fallback: workers × 2 games/minute). Its cap is
+   `ceil((pending + leased) × client_rate / eligible_fleet_rate)`, less this client's existing
+   leases. Pending plus leased keeps shares stable as pending work shrinks; ceiling handles
+   indivisible jobs. This clarifies B4's earlier pending-only cap wording (Pavel, 2026-12-09).
 
 ### 4.6 A structured failure
 
@@ -1132,21 +1142,26 @@ the loop. Linux sends `free -m`, `vmstat`, the top 10 by RSS and the previous-bo
 uses `vm_stat` and `top` and has no previous-boot journal check.
 
 **E6 · Offline and spool.**
-- **Prefetch**: held jobs ≥ running plus `ceil(rate_per_min × offline_buffer_min)`, where rate is
-  the measured games per minute over the last 10 min (before any measurement: `target × 2`). If the
-  run has `offline_hours`, the agent asks for its share up front:
-  `rate × 60 × offline_hours`, and the server caps it at the run's pending count × the client's
-  share of total fleet rate. That server-side cap is E6's too: B4 left it out (Pavel, 2026-12-05),
-  so `Scheduler::lease` gains it here, with its tests.
+- **Prefetch**: held jobs ≥ running games plus `ceil(rate_per_min × offline_buffer_min)`, where rate
+  is measured over up to 10 minutes and persisted across restarts (before any measurement:
+  `target × 2`). Outbox results do not count as held jobs.
+- **Offline-hours demand**: request up to `rate_per_min × 60 × offline_hours` per offline run,
+  less jobs already held for that run. This extra demand applies only to offline runs. The server
+  caps this client's total held plus newly leased jobs at
+  `ceil((pending + leased) × client_rate / eligible_fleet_rate)`. Rates are measured when reported,
+  with `workers × 2` as the legacy fallback; only clients eligible for the project and run count.
+  Pending plus leased keeps shares stable as pending work shrinks, and ceiling handles indivisible
+  jobs. This documents the pending-only cap in the earlier B4 wording (Pavel, 2026-12-09).
 - **Spool**: results that fail to post are appended to `spool/results.jsonl`, sent oldest first on
   reconnect, and the file is truncated only after a 200 reply. `flush_spool` forces it.
 - On start, the agent re-reads unsent spool and held jobs (`spool/held.json`, rewritten on every
   change) and resumes them. A restart (update, crash, reboot) loses at most the games in progress.
-- **Integration test** (`tests/Integration/FarmTest.php`): a real server (`php -S` on a random
-  port, temporary DB), a real agent with the fake worker and a fake project. It covers: create a
-  run of 200 jobs, two agents, kill the server for 10 s mid-run, restart it, kill one agent, and
-  end with every job done exactly once, its duplicates recorded, and the counts right. This test is
-  the main guard for the whole system; keep it under 60 s.
+- **Integration test** (`tests/Integration/FarmTest.php`, launched through
+  `tests/Integration/farm-agent.php`): two real agent processes share one 200-job run. Both run
+  during a 10 s server outage while results reach their durable spools and replay after restart.
+  Agent A receives SIGKILL without a goodbye after its leases drain while agent B still holds jobs.
+  Agent B finishes the remaining jobs and submits a duplicate through its outbox. Assert
+  exactly 200 result rows, a recorded duplicate, no pending or leased jobs, and under 60 s.
 
 **E7 · Agent releases and self-update.** See §7.7.
 
@@ -1488,7 +1503,7 @@ checks it before F and H start.
 | G1 | Signature, clusterer, regressions (§10) | Nemesis `doc/test-failures.md`, `tools/bot-runs/failures/` | fixtures group as that file says |
 | G2 | Triage model and CLI (§10) | | every transition and JSON shape tested |
 | G3 | Failures UI, viewer, notes (§10) | | Pavel: notes and merge from the page |
-| G4 | Replay a cluster (§10) | Nemesis `tools/replay-failures.sh` | a replay run created with per-job env; summary shown |
+| G4 | Replay a cluster (§10) | Nemesis `tools/replay-failures.sh` | a replay run c<br/>reated with per-job env; summary shown |
 | H1 | Tailscale doc, `doctor`, WSL spike (§9.1) | | spike result written in §9.1 |
 | H2 | Linux/WSL installer, systemd user unit (§9.2) | Nemesis `tools/harness/setup-bot-linux.sh` | Pavel: a fresh WSL distro to enrolled agent in one command |
 | H3 | Windows host script (§9.2) | BotRemote's WSL keep-alive comment | Pavel: reboot without login, the client is back within 2 min |

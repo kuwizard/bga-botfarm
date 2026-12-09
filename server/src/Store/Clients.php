@@ -56,6 +56,14 @@ final class Clients
         return array_map(Client::fromRow(...), $this->store->all("SELECT * FROM clients {$where} ORDER BY name"));
     }
 
+    /** Latest throughput estimate supplied on heartbeat, if any. */
+    public function ratePerMinute(Client $client): ?float
+    {
+        $rate = $client->lastHeartbeat['rate_per_min'] ?? null;
+
+        return is_int($rate) || is_float($rate) ? max(0.0, (float) $rate) : null;
+    }
+
     /** @param array<string, mixed> $info */
     public function setInfo(int $id, array $info, string $agentVersion): void
     {

@@ -75,7 +75,7 @@ final class MetricsCollector
             ? $this->linuxMemory()
             : $this->darwinMemory();
 
-        return new Metrics(null, null, $total, $avail, $swapTotal, $swapUsed, 0, 0, null, 0);
+        return new Metrics(null, 0.0, $total, $avail, $swapTotal, $swapUsed, 0, 0, null, 0);
     }
 
     /** @return array{int, int, int, int} */

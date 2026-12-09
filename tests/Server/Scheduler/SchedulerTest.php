@@ -194,21 +194,53 @@ final class SchedulerTest extends SchedulerTestCase
         self::assertSame(JobState::Pending, $this->job(1)->state);
     }
 
-    public function testWantIsCappedAtTwoBatchesPerWorker(): void
+    public function testPrefetchMayExceedTwoBatchesPerWorker(): void
     {
         $this->makeRun('nemesis', 500);
 
-        // max_workers 3 × batch 10 × 2
-        self::assertCount(60, $this->leaseIds($this->agent('three', ['max_workers' => 3]), 500));
-        // max_workers null: 2 × threads (16 in the fixture) = 32 workers × 10 × 2 = 640, more than is left
-        self::assertCount(440, $this->leaseIds($this->agent('auto'), 1000));
+        self::assertCount(500, $this->leaseIds($this->agent('three', ['max_workers' => 3]), 500));
+        self::assertSame([], $this->leaseIds($this->agent('auto'), 1000));
+    }
+
+    public function testOfflineHoursLeaseIsCappedToTheClientsFleetRateShare(): void
+    {
+        $run = $this->makeRun('nemesis', 100, ['offlineHours' => 8.0]);
+        $laptop = $this->agent('attic-laptop', ['max_workers' => 1]);
+        $abroad = $this->agent('abroad', ['max_workers' => 3]);
+
+        self::assertSame(range(1, 25), $this->leaseIds($laptop, 10));
+        self::assertSame(range(26, 100), $this->leaseIds($abroad, 10));
+        self::assertSame([], $this->leaseIds($laptop, 100));
+        self::assertSame(RunStatus::Running, $this->runStatus($run));
+    }
+
+    public function testOfflineHoursShareUsesReportedClientThroughput(): void
+    {
+        $this->makeRun('nemesis', 100, ['offlineHours' => 8.0]);
+        $clients = new Clients($this->store);
+        $slower = $this->agent('slow', ['max_workers' => 2]);
+        $faster = $this->agent('fast', ['max_workers' => 1]);
+        $at = $this->clock->now();
+        $clients->recordHeartbeat($slower->id, $at, ['rate_per_min' => 1.0], 'test');
+        $clients->recordHeartbeat($faster->id, $at, ['rate_per_min' => 9.0], 'test');
+
+        self::assertSame(range(1, 10), $this->leaseIds($this->getClient($slower->id), 10));
+        self::assertSame(range(11, 100), $this->leaseIds($this->getClient($faster->id), 10));
+    }
+
+    public function testZeroOrdinaryWantStillChecksOfflineHoursDemand(): void
+    {
+        $this->makeRun('nemesis', 100, ['offlineHours' => 8.0]);
+        $client = $this->agent('overnight', ['max_workers' => 1]);
+
+        self::assertCount(100, $this->leaseIds($client, 0));
     }
 
     public function testAutoWorkersWithoutThreadsInfoIsTwo(): void
     {
         $this->makeRun('nemesis', 100);
 
-        self::assertCount(40, $this->leaseIds($this->agent('unknown', [], ['threads' => null]), 100));
+        self::assertCount(100, $this->leaseIds($this->agent('unknown', [], ['threads' => null]), 100));
     }
 
     public function testBatchSizeOverrideReplacesTheManifests(): void
@@ -217,9 +249,9 @@ final class SchedulerTest extends SchedulerTestCase
         $this->makeRun('robinson', 100);
         $client = $this->agent('small', ['max_workers' => 1, 'batch_size_override' => 3]);
 
-        $reply = $this->lease($client, 100);
+        $reply = $this->lease($client, 6);
 
-        // 1 worker × 2 batches of 3, one per run (fair share)
+        // A six-job request is split in whole batches, one per run (fair share).
         self::assertSame([1, 2, 3, 101, 102, 103], array_map(static fn($j): int => $j->job, $reply->jobs));
         self::assertSame([3], array_values(array_unique(array_map(static fn($j): int => $j->batchSize, $reply->jobs))));
     }

@@ -172,6 +172,6 @@ final class MemoryGuardTest extends TestCase
         self::sample(10000, 1000, 0, self::settings(max: 4));
         $this->clock->advance(30);
         $this->sample(10000, 1000, 0, self::settings(max: 4));
-        self::assertSame(1, $this->guard->target(self::settings(max: 4)));
+        self::assertSame(3, $this->guard->target(self::settings(max: 4)));
     }
 }

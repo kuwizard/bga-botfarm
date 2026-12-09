@@ -53,6 +53,13 @@ final class Pool
     /** @var array<string, array{string, WorkerSpec}> `<project>/<code>` → the workspace that is ready */
     private array $ready = [];
     private int $sequence = 0;
+    private ?string $heldSnapshot = null;
+    private bool $corruptHeld = false;
+    private bool $corruptRate = false;
+    private bool $heldUnavailable = false;
+    private bool $rateUnavailable = false;
+    /** @var list<int> completion timestamps for the rolling ten-minute throughput estimate */
+    private array $completedAt = [];
 
     public function __construct(
         private readonly string $batchDir,
@@ -73,6 +80,24 @@ final class Pool
         foreach (self::files("{$this->batchDir}/*.jsonl") as $file) {
             @unlink($file);
         }
+        $heldFile = dirname($this->batchDir) . '/held.json';
+        if (is_file($heldFile)) {
+            try {
+                $rows = json_decode((string) file_get_contents($heldFile), true, 512, JSON_THROW_ON_ERROR);
+                if (!is_array($rows) || !array_is_list($rows)) {
+                    throw new \JsonException('held jobs must be a JSON list');
+                }
+                foreach ($rows as $row) {
+                    $job = LeasedJob::fromArray($row, 'held job');
+                    $this->queued[$job->job] = $job;
+                }
+                $this->heldSnapshot = json_encode($rows, JSON_THROW_ON_ERROR);
+            } catch (\Throwable) {
+                $this->corruptHeld = true;
+                $this->heldUnavailable = !$this->quarantine($heldFile);
+            }
+        }
+        $this->loadRate();
     }
 
     /**
@@ -100,6 +125,7 @@ final class Pool
             }
             $this->queued[$job->job] = $job;
         }
+        $this->persistHeld();
     }
 
     /** The code's workspace is ready: its jobs may start. */
@@ -123,6 +149,7 @@ final class Pool
                 unset($this->queued[$id]);
             }
         }
+        $this->persistHeld();
     }
 
     /**
@@ -231,6 +258,7 @@ final class Pool
                 }
             }
         }
+        $this->persistHeld();
     }
 
     /**
@@ -254,6 +282,7 @@ final class Pool
             $this->removeFiles($batch);
         }
         $this->running = [];
+        $this->persistHeld();
     }
 
     /** @return list<int> jobs queued or running */
@@ -265,6 +294,65 @@ final class Pool
         }
 
         return $ids;
+    }
+
+    /** @return list<LeasedJob> */
+    public function heldJobs(): array
+    {
+        $jobs = array_values($this->queued);
+        foreach ($this->running as $batch) {
+            $jobs = [...$jobs, ...array_values($batch->jobs)];
+        }
+
+        return $jobs;
+    }
+
+    public function forgetHeld(): void
+    {
+        foreach ($this->running as $batch) {
+            if ($batch->process->running()) {
+                $batch->process->signal(SIGKILL);
+            }
+            $this->removeFiles($batch);
+        }
+        $this->queued = [];
+        $this->running = [];
+        $this->persistHeld();
+    }
+
+    /** Games per minute over the rolling ten-minute window; saved across restarts. */
+    public function ratePerMinute(int $now, float $fallback): float
+    {
+        $this->completedAt = array_values(array_filter($this->completedAt, static fn(int $at): bool => $at > $now - 600));
+        if ($this->completedAt === []) {
+            return $fallback;
+        }
+
+        $minutes = max(1.0, min(10.0, ($now - min($this->completedAt)) / 60));
+
+        return count($this->completedAt) / $minutes;
+    }
+
+    public function recoverableDataWasCorrupt(): bool
+    {
+        return $this->corruptHeld || $this->corruptRate;
+    }
+
+    /** Remove restored jobs with no local workspace; stop extending their leases so they requeue. */
+    public function releaseQueuedCode(string $project, string $code): int
+    {
+        $removed = 0;
+        foreach ($this->queued as $id => $job) {
+            if (self::key($job) === "{$project}/{$code}") {
+                unset($this->queued[$id]);
+                $removed++;
+            }
+        }
+        if ($removed > 0) {
+            $this->persistHeld();
+        }
+
+        return $removed;
     }
 
     /** @return list<ProjectCode> the codes of the held jobs */
@@ -396,6 +484,8 @@ final class Pool
             ));
             unset($batch->jobs[$job->job]);
             $batch->since = $this->clock->now()->getTimestamp();
+            $this->recordCompletion();
+            $this->persistHeld();
         }
     }
 
@@ -430,6 +520,7 @@ final class Pool
         // The rest goes first in line
         $this->queued = $batch->jobs + $this->queued;
         $this->removeFiles($batch);
+        $this->persistHeld();
         $this->pruneLogs();
     }
 
@@ -448,11 +539,13 @@ final class Pool
     private function error(LeasedJob $job, ErrorKind $kind, string $text): void
     {
         $this->outbox->add(new JobResult($job->job, $job->attempt, ResultStatus::Error, $this->now(), error: new JobError($kind, $text)));
+        $this->recordCompletion();
     }
 
     private function cancelled(LeasedJob $job): void
     {
         $this->outbox->add(new JobResult($job->job, $job->attempt, ResultStatus::Cancelled, $this->now()));
+        $this->recordCompletion();
     }
 
     /** The log's last 4 KB, as valid UTF-8 (it goes into JSON). */
@@ -529,5 +622,74 @@ final class Pool
     private static function key(LeasedJob $job): string
     {
         return "{$job->project}/{$job->code}";
+    }
+
+    private function persistHeld(): void
+    {
+        if ($this->heldUnavailable) {
+            return;
+        }
+        $file = dirname($this->batchDir) . '/held.json';
+        $json = json_encode(array_map(static fn(LeasedJob $j) => $j->toArray(), $this->heldJobs()), JSON_THROW_ON_ERROR);
+        if ($json === $this->heldSnapshot) {
+            return;
+        }
+        self::atomicWrite($file, $json);
+        $this->heldSnapshot = $json;
+    }
+
+    private function recordCompletion(): void
+    {
+        $now = $this->clock->now()->getTimestamp();
+        $this->completedAt[] = $now;
+        $this->completedAt = array_values(array_filter($this->completedAt, static fn(int $at): bool => $at > $now - 600));
+        if (!$this->rateUnavailable) {
+            self::atomicWrite(dirname($this->batchDir) . '/rate.json', json_encode($this->completedAt, JSON_THROW_ON_ERROR));
+        }
+    }
+
+    private function loadRate(): void
+    {
+        $file = dirname($this->batchDir) . '/rate.json';
+        if (!is_file($file)) {
+            return;
+        }
+        try {
+            $data = json_decode((string) file_get_contents($file), true, 512, JSON_THROW_ON_ERROR);
+            if (!is_array($data) || !array_is_list($data) || array_filter($data, 'is_int') !== $data) {
+                throw new \JsonException('rate history must be a list of timestamps');
+            }
+            $now = $this->clock->now()->getTimestamp();
+            $this->completedAt = array_values(array_filter($data, static fn(int $at): bool => $at > $now - 600));
+        } catch (\Throwable) {
+            $this->corruptRate = true;
+            $this->rateUnavailable = !$this->quarantine($file);
+        }
+    }
+
+    private function quarantine(string $file): bool
+    {
+        return @rename($file, $file . '.corrupt.' . gmdate('YmdHis') . '.' . bin2hex(random_bytes(3)));
+    }
+
+    private static function atomicWrite(string $file, string $contents): void
+    {
+        $dir = dirname($file);
+        if (!is_dir($dir) && !mkdir($dir, 0700, true) && !is_dir($dir)) {
+            throw new \RuntimeException("Cannot create spool directory {$dir}");
+        }
+        $tmp = $file . '.tmp';
+        $stream = @fopen($tmp, 'wb');
+        if ($stream === false) {
+            throw new \RuntimeException("Cannot open spool temp file {$tmp}");
+        }
+        $written = fwrite($stream, $contents);
+        $ok = $written === strlen($contents) && fflush($stream) && (!function_exists('fsync') || fsync($stream));
+        fclose($stream);
+        if (!$ok || !rename($tmp, $file)) {
+            @unlink($tmp);
+            throw new \RuntimeException("Cannot persist spool file {$file}");
+        }
+        @chmod($file, 0600);
     }
 }

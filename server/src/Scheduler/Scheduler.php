@@ -14,6 +14,7 @@ use Botfarm\Common\Protocol\LeaseResponse;
 use Botfarm\Common\Protocol\ProtocolException;
 use Botfarm\Server\Clients\Heartbeats;
 use Botfarm\Server\Store\Codes;
+use Botfarm\Server\Store\Clients;
 use Botfarm\Server\Store\Jobs;
 use Botfarm\Server\Store\JobState;
 use Botfarm\Server\Store\Projects;
@@ -39,13 +40,11 @@ final class Scheduler
     /** D-BF-11: no lease expires in the server's first 2 min, so returning agents can re-send `held`. */
     public const int START_GRACE_S = 120;
 
-    /** §4.5 step 4: at most this many batches per worker in one lease. */
-    public const int BATCHES_PER_WORKER = 2;
-
     private readonly Runs $runs;
     private readonly Jobs $jobs;
     private readonly Projects $projects;
     private readonly Codes $codes;
+    private readonly Clients $clients;
     private readonly RunLifecycle $lifecycle;
 
     public function __construct(private readonly Store $store, private readonly Clock $clock)
@@ -54,6 +53,7 @@ final class Scheduler
         $this->jobs = new Jobs($store);
         $this->projects = new Projects($store);
         $this->codes = new Codes($store);
+        $this->clients = new Clients($store);
         $this->lifecycle = new RunLifecycle($store);
     }
 
@@ -62,21 +62,49 @@ final class Scheduler
         return $this->store->transaction(function () use ($client, $request): LeaseResponse {
             $now = $this->clock->now();
             $settings = self::settings($client);
-            $batches = self::workers($client, $settings) * self::BATCHES_PER_WORKER;
             $want = $request->want;
-            if ($settings->paused || $want === 0 || $batches === 0) {
+            if ($settings->paused || self::workers($client, $settings) === 0) {
                 return new LeaseResponse([], []);
             }
             $candidates = $this->candidates($client, $settings);
+            $budgets = $this->jobs->leaseBudgetCounts(array_keys($candidates), $client->id);
+            $offlineBudget = $this->offlineDemand($candidates, $client, $budgets);
+            $ordinaryWant = $request->want;
+            $shares = [];
+            $offlineCandidates = array_filter($candidates, static fn(Candidate $candidate): bool => $candidate->run->offlineHours !== null);
+            $members = $offlineCandidates === [] ? [] : $this->clients->all();
+            foreach ($candidates as $id => $candidate) {
+                if ($candidate->run->offlineHours !== null) {
+                    $shares[$id] = $this->offlineShare($candidate, $client, $members);
+                }
+            }
 
             /** @var array<string, list<int>> $leased job ids by run, in the order they were handed out */
             $leased = [];
             /** @var array<string, Candidate> $used */
             $used = [];
-            while ($want > 0 && $batches > 0 && $candidates !== []) {
+            while (($ordinaryWant > 0 || array_sum($offlineBudget) > 0) && $candidates !== []) {
                 $key = self::pick($candidates);
                 $candidate = $candidates[$key];
-                $size = min($candidate->batchSize, $want);
+                $offlineExtra = max(0, ($offlineBudget[$key] ?? 0));
+                $normalPart = min($ordinaryWant, $candidate->batchSize);
+                $extraPart = min($offlineExtra, max(0, $candidate->batchSize - $normalPart));
+                $size = $normalPart + $extraPart;
+                if ($size === 0) {
+                    unset($candidates[$key]);
+                    continue;
+                }
+                if ($candidate->run->offlineHours !== null) {
+                    $count = $budgets[$key] ?? ['pending' => 0, 'leased' => 0, 'client_leased' => 0];
+                    $share = $shares[$key] ?? 0.0;
+                    $alreadyLeasedHere = $count['client_leased'] + count($leased[$key] ?? []);
+                    $allowance = max(0, (int) ceil(($count['pending'] + $count['leased']) * $share) - $alreadyLeasedHere);
+                    $size = min($size, $allowance);
+                    if ($size === 0) {
+                        unset($candidates[$key]);
+                        continue;
+                    }
+                }
                 $ids = $this->jobs->pendingIds($candidate->run->id, $size);
                 $changed = $this->jobs->lease($ids, $client->id, $now->modify('+' . self::LEASE_S . ' seconds'), $now);
                 if ($changed !== count($ids)) {
@@ -87,8 +115,11 @@ final class Scheduler
                     $leased[$candidate->run->id] = [...$leased[$candidate->run->id] ?? [], ...$ids];
                     $used[$candidate->run->id] = $candidate;
                     $candidate->leased += count($ids);
-                    $want -= count($ids);
-                    $batches--;
+                    $fromNormal = min($ordinaryWant, count($ids));
+                    $ordinaryWant -= $fromNormal;
+                    if ($candidate->run->offlineHours !== null) {
+                        $offlineBudget[$key] = max(0, ($offlineBudget[$key] ?? 0) - count($ids));
+                    }
                 }
                 if (count($ids) < $size) {
                     unset($candidates[$key]); // its pending jobs ran out
@@ -97,6 +128,61 @@ final class Scheduler
 
             return $this->reply($leased, $used, $now);
         });
+    }
+
+    /** @param array<string, Candidate> $candidates
+     *  @param array<string, array{pending: int, leased: int, client_leased: int}> $budgets
+     *  @return array<string, int> additional requested jobs by run
+     */
+    private function offlineDemand(array $candidates, Client $client, array $budgets): array
+    {
+        $demand = [];
+        foreach ($candidates as $candidate) {
+            if ($candidate->run->offlineHours === null) {
+                continue;
+            }
+            $rate = $this->clientRate($client);
+            $counts = $budgets[$candidate->run->id] ?? ['pending' => 0, 'leased' => 0, 'client_leased' => 0];
+            $target = (int) ceil($rate * 60 * $candidate->run->offlineHours);
+            $demand[$candidate->run->id] = min($counts['pending'], max(0, $target - $counts['client_leased']));
+        }
+
+        return $demand;
+    }
+
+    /** Cap by the eligible fleet's measured throughput share (fallback: workers × 2 games/min). */
+    /** @param list<Client> $members */
+    private function offlineShare(Candidate $candidate, Client $client, array $members): float
+    {
+        $fleetRate = 0;
+        $clientRate = 0;
+        $project = $this->projects->byName($candidate->project);
+        if ($project === null) return 0.0;
+        $rules = ProjectRules::of($project);
+        foreach ($members as $member) {
+            $memberSettings = self::settings($member);
+            if ($memberSettings->paused || self::workers($member, $memberSettings) === 0
+                || (!in_array('*', $memberSettings->projects, true) && !in_array($candidate->project, $memberSettings->projects, true))
+                || ($candidate->run->clients !== null && !in_array($member->name, $candidate->run->clients, true))
+                || $rules->requires->unmetBy($member->info) !== null) {
+                continue;
+            }
+            $rate = $this->clientRate($member);
+            $fleetRate += $rate;
+            if ($member->id === $client->id) {
+                $clientRate = $rate;
+            }
+        }
+        if ($fleetRate === 0 || $clientRate === 0) {
+            return 0.0;
+        }
+        return $clientRate / $fleetRate;
+    }
+
+    private function clientRate(Client $client): float
+    {
+        $settings = self::settings($client);
+        return $this->clients->ratePerMinute($client) ?? (self::workers($client, $settings) * 2.0);
     }
 
     /**

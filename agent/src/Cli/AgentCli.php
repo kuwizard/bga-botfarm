@@ -192,7 +192,7 @@ final class AgentCli
 
         $mysql = $this->mysqlManager($home, $log, $events);
         $workspaces = new Workspaces($home->workspaces(), $this->system, $api, $log);
-        $outbox = new Outbox();
+        $outbox = new Outbox($home->resultsSpool());
         $host = HostInfo::gather($this->system, $mysql->version());
         $guard = new MemoryGuard($host, $this->clock, $log, $mysql->bufferPoolMb());
         $diagnostics = new Diagnostics($this->system, $this->clock, $log, $events, $home->bootIdFile());

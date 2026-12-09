@@ -60,6 +60,7 @@ final class Fixtures
             'projects_ready' => [['project' => 'nemesis', 'code' => 'a1b2c3d4e5+0f9e8d7c']],
             'events' => [['time' => '2026-12-05T12:00:01Z', 'level' => 'warn', 'kind' => 'mem_low', 'text' => 'Backing off']],
             'spooled' => 0,
+            'rate_per_min' => 3.5,
         ];
     }
 

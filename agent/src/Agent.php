@@ -248,6 +248,11 @@ final class Agent
     /** @return string `done`, or `failed: <why>` */
     private function execute(Command $command): string
     {
+        if ($command->knownKind() === CommandKind::FlushSpool && $this->work !== null) {
+            $this->work->flushSpool();
+
+            return 'done';
+        }
         if ($command->knownKind() === CommandKind::RestartMysql && $this->mysql !== null) {
             try {
                 $this->mysql->restart();
@@ -303,6 +308,7 @@ final class Agent
         $request = $this->request(AgentState::Stopping, new Goodbye(GoodbyeReason::Shutdown), $this->events->pending());
         try {
             $this->api->heartbeat($request, self::GOODBYE_TIMEOUT_S);
+            $this->work?->shutdownAccepted();
             $this->log->info('agent_stop', 'Agent stopped (goodbye sent)');
         } catch (ApiException $e) {
             $this->log->warn('goodbye_failed', "The goodbye was not delivered: {$e->errorCode}");
@@ -333,6 +339,7 @@ final class Agent
             $events,
             $this->work?->spooled() ?? 0,
             $goodbye,
+            $this->work?->ratePerMinute() ?? null,
         );
     }
 

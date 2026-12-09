@@ -119,6 +119,51 @@ final class Jobs
         );
     }
 
+    public function pendingCount(string $runId): int
+    {
+        return (new Row($this->store->one("SELECT COUNT(*) AS n FROM jobs WHERE run_id = ? AND state = 'pending'", [$runId]) ?? [], 'jobs'))->int('n');
+    }
+
+    public function leasedCountForClient(string $runId, int $clientId): int
+    {
+        return (new Row($this->store->one("SELECT COUNT(*) AS n FROM jobs WHERE run_id = ? AND state = 'leased' AND client_id = ?", [$runId, $clientId]) ?? [], 'jobs'))->int('n');
+    }
+
+    public function pendingAndLeasedCount(string $runId): int
+    {
+        return (new Row($this->store->one("SELECT COUNT(*) AS n FROM jobs WHERE run_id = ? AND state IN ('pending', 'leased')", [$runId]) ?? [], 'jobs'))->int('n');
+    }
+
+    /**
+     * Pending and leased budgets for a set of runs, in one query.
+     * @param list<string> $runIds
+     * @return array<string, array{pending: int, leased: int, client_leased: int}>
+     */
+    public function leaseBudgetCounts(array $runIds, int $clientId): array
+    {
+        if ($runIds === []) {
+            return [];
+        }
+        $counts = [];
+        foreach ($this->store->all(
+            "SELECT run_id,
+                    SUM(CASE WHEN state = 'pending' THEN 1 ELSE 0 END) AS pending,
+                    SUM(CASE WHEN state = 'leased' THEN 1 ELSE 0 END) AS leased,
+                    SUM(CASE WHEN state = 'leased' AND client_id = ? THEN 1 ELSE 0 END) AS client_leased
+             FROM jobs WHERE run_id IN (" . Store::placeholders(count($runIds)) . ") AND state IN ('pending', 'leased') GROUP BY run_id",
+            [$clientId, ...$runIds],
+        ) as $row) {
+            $row = new Row($row, 'jobs');
+            $counts[$row->string('run_id')] = [
+                'pending' => $row->int('pending'),
+                'leased' => $row->int('leased'),
+                'client_leased' => $row->int('client_leased'),
+            ];
+        }
+
+        return $counts;
+    }
+
     /**
      * The lease UPDATE of PLAN.md B4: only jobs still `pending` change, so the caller compares the
      * count with what it chose.

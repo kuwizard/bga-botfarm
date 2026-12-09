@@ -327,4 +327,15 @@ final class PoolTest extends WorkerTestCase
         self::assertFileExists("{$this->dir}/logs/old-59.log");
         self::assertFileDoesNotExist("{$this->dir}/batches/x.results.jsonl");
     }
+
+    public function testHeldJobsAreRestoredAndTheirAttemptUpdatesWhenReleasedAgain(): void
+    {
+        $this->pool->add([self::job(1), self::job(2)]);
+        $restarted = $this->makePool();
+        $restarted->reset();
+
+        self::assertSame([1, 2], $restarted->held());
+        $restarted->add([self::job(1, attempt: 2)]);
+        self::assertSame(2, $restarted->heldJobs()[0]->attempt);
+    }
 }

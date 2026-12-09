@@ -57,6 +57,11 @@ final readonly class AgentHome
         return "{$this->dir}/spool/batches";
     }
 
+    public function resultsSpool(): string
+    {
+        return "{$this->dir}/spool/results.jsonl";
+    }
+
     public function workerLogs(): string
     {
         return "{$this->dir}/logs/workers";

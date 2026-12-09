@@ -118,7 +118,7 @@ final class WorkTest extends WorkerTestCase
         $this->step();
         self::assertSame(AgentState::Working, $this->work->state());
         self::assertSame([1, 2], $this->work->held());
-        self::assertSame(10, $this->sentTo('/lease')[0]['want'], 'one idle worker, the default batch');
+        self::assertSame(60, $this->sentTo('/lease')[0]['want'], 'one worker prefetched for the 30-minute offline buffer');
         for ($i = 0; $i < 1000 && count(array_merge([], ...array_column($this->sentTo('/results'), 'results'))) < 2; $i++) {
             usleep(10_000);
             $this->step(mayLease: false);
@@ -164,7 +164,7 @@ final class WorkTest extends WorkerTestCase
         $guard->sample(new Metrics(0.0, 1.0, 10000, 5000, 0, 0, 10000, 0, null, 0), $settings); // lease again; no recovery yet
         $this->step($settings);
 
-        self::assertSame(30, $this->sentTo('/lease')[0]['want'], '4 automatic workers, less one after 30 s of pressure');
+        self::assertSame(180, $this->sentTo('/lease')[0]['want'], '3 automatic workers prefetched for the offline buffer');
     }
 
     public function testWantFollowsTheIdleWorkersAndTheBatchSize(): void
@@ -172,7 +172,7 @@ final class WorkTest extends WorkerTestCase
         $this->http->default = FakeHttp::json(200, ['jobs' => [], 'bundles' => new \stdClass()]);
 
         $this->step(self::settings(max: null, batch: 3));
-        self::assertSame(12, $this->sentTo('/lease')[0]['want'], '2 × 2 threads × 3');
+        self::assertSame(240, $this->sentTo('/lease')[0]['want'], '4 workers × 2 games/min × 30-minute buffer');
 
         $this->step();
         self::assertCount(1, $this->sentTo('/lease'), 'nothing to be had: asked again in 5 s');

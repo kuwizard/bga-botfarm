@@ -9,7 +9,7 @@ use Botfarm\Common\Protocol\JobResult;
 use Botfarm\Common\Protocol\ResultsRequest;
 
 /**
- * The results not yet taken by the server, oldest first. In memory: E6 adds the spool on disk.
+ * The results not yet taken by the server, oldest first, persisted to disk when configured.
  */
 final class Outbox
 {
@@ -18,10 +18,33 @@ final class Outbox
 
     /** @var list<JobResult> */
     private array $results = [];
+    private bool $corrupt = false;
+    private bool $unavailable = false;
+
+    public function __construct(private readonly ?string $spoolFile = null)
+    {
+        if ($spoolFile !== null && is_file($spoolFile)) {
+            $lines = file($spoolFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+            $restored = [];
+            try {
+                if ($lines === false) {
+                    throw new \RuntimeException('cannot read the file');
+                }
+                foreach ($lines as $line) {
+                    $restored[] = JobResult::fromArray(Json::decodeObject($line), 'spool result');
+                }
+                $this->results = $restored;
+            } catch (\Throwable) {
+                $this->corrupt = true;
+                $this->unavailable = !@rename($spoolFile, $spoolFile . '.corrupt.' . gmdate('YmdHis') . '.' . bin2hex(random_bytes(3)));
+            }
+        }
+    }
 
     public function add(JobResult $result): void
     {
         $this->results[] = $result;
+        $this->append($result);
     }
 
     public function count(): int
@@ -59,5 +82,70 @@ final class Outbox
     public function drop(int $count): void
     {
         $this->results = array_slice($this->results, $count);
+        $this->persist();
+    }
+
+    public function recoverableDataWasCorrupt(): bool
+    {
+        return $this->corrupt;
+    }
+
+    private function persist(): void
+    {
+        if ($this->spoolFile === null) {
+            return;
+        }
+        if ($this->unavailable) {
+            return;
+        }
+        $dir = dirname($this->spoolFile);
+        if (!is_dir($dir) && !mkdir($dir, 0700, true) && !is_dir($dir)) {
+            throw new \RuntimeException("Cannot create result spool directory {$dir}");
+        }
+        $data = '';
+        foreach ($this->results as $result) {
+            $data .= Json::encode($result->toArray(), "the result of job {$result->job}") . "\n";
+        }
+        self::atomicReplace($this->spoolFile, $data);
+    }
+
+    private function append(JobResult $result): void
+    {
+        if ($this->spoolFile === null || $this->unavailable) {
+            return;
+        }
+        $dir = dirname($this->spoolFile);
+        if (!is_dir($dir) && !mkdir($dir, 0700, true) && !is_dir($dir)) {
+            throw new \RuntimeException("Cannot create result spool directory {$dir}");
+        }
+        $stream = @fopen($this->spoolFile, 'ab');
+        if ($stream === false) {
+            throw new \RuntimeException("Cannot append result spool {$this->spoolFile}");
+        }
+        $line = Json::encode($result->toArray(), "the result of job {$result->job}") . "\n";
+        $ok = flock($stream, LOCK_EX) && fwrite($stream, $line) === strlen($line) && fflush($stream)
+            && (!function_exists('fsync') || fsync($stream));
+        flock($stream, LOCK_UN);
+        fclose($stream);
+        if (!$ok) {
+            throw new \RuntimeException("Cannot durably append result spool {$this->spoolFile}");
+        }
+    }
+
+    private static function atomicReplace(string $file, string $contents): void
+    {
+        $tmp = $file . '.tmp';
+        $stream = @fopen($tmp, 'wb');
+        if ($stream === false) {
+            throw new \RuntimeException("Cannot open result spool temp file {$tmp}");
+        }
+        $ok = fwrite($stream, $contents) === strlen($contents) && fflush($stream)
+            && (!function_exists('fsync') || fsync($stream));
+        fclose($stream);
+        if (!$ok || !rename($tmp, $file)) {
+            @unlink($tmp);
+            throw new \RuntimeException("Cannot persist result spool {$file}");
+        }
+        @chmod($file, 0600);
     }
 }

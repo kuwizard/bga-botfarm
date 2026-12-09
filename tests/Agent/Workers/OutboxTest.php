@@ -43,4 +43,21 @@ final class OutboxTest extends TestCase
         $outbox->drop(1);
         self::assertCount(1, $outbox->batch());
     }
+
+    public function testTheDurableSpoolReloadsInOrderAndOnlyDropsAcknowledgedRows(): void
+    {
+        $file = sys_get_temp_dir() . '/botfarm-results-' . bin2hex(random_bytes(5)) . '/results.jsonl';
+        $outbox = new Outbox($file);
+        $outbox->add(self::error(10));
+        $outbox->add(self::error(11));
+
+        $restarted = new Outbox($file);
+        self::assertSame([10, 11], $restarted->jobIds());
+        $restarted->drop(1);
+        self::assertSame([11], (new Outbox($file))->jobIds());
+        self::assertSame([11], array_map(static fn(JobResult $r): int => $r->job, $restarted->batch()));
+
+        @unlink($file);
+        @rmdir(dirname($file));
+    }
 }

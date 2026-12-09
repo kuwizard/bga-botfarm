@@ -75,7 +75,7 @@ final class ValidationTest extends TestCase
         yield 'bad enum' => [
             HeartbeatRequest::class,
             array_replace($heartbeat, ['state' => 'sleeping']),
-            'heartbeat.state: expected one of idle|working|draining|updating|preparing|stopping, got "sleeping"',
+            'heartbeat.state: expected one of idle|working|draining|updating|preparing|memory_paused|stopping, got "sleeping"',
         ];
         yield 'bad time' => [
             HeartbeatRequest::class,

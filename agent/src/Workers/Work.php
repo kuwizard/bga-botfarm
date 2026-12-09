@@ -34,14 +34,12 @@ final class Work
     public const int LEASE_IDLE_S = 5;
     /** And this long after a code couldn't be prepared, so its jobs' 3 attempts aren't gone in seconds */
     public const int LEASE_AFTER_SETUP_FAILURE_S = 30;
-    private const int DEFAULT_BATCH_SIZE = 10;
-
     private int $nextLeaseAt = 0;
     private int $nextPostAt = 0;
     /** Results to send one at a time, after the server refused a whole request */
     private int $oneByOne = 0;
-    private int $batchSize = self::DEFAULT_BATCH_SIZE;
     private bool $draining = false;
+    private ?float $currentRatePerMinute = null;
     private readonly Backoff $leaseBackoff;
     private readonly Backoff $postBackoff;
 
@@ -62,8 +60,19 @@ final class Work
     public function start(): void
     {
         $this->pool->reset();
-        // E6 will pass the codes of the jobs it resumes from spool/held.json here
-        $this->workspaces->gc([]);
+        if ($this->outbox->recoverableDataWasCorrupt() || $this->pool->recoverableDataWasCorrupt()) {
+            $this->log->error('spool_corrupt', 'A corrupt spool was detected and quarantined when possible; affected leases or results may be reissued');
+        }
+        foreach ($this->pool->heldCodes() as $code) {
+            $dir = $this->workspaces->path($code->project, $code->code);
+            if (is_file("{$dir}/.ready")) {
+                $this->pool->prepared($code->project, $code->code, $dir);
+            } else {
+                $released = $this->pool->releaseQueuedCode($code->project, $code->code);
+                $this->log->warn('workspace_missing_on_resume', "Released {$released} restored job(s) for {$code->project}/{$code->code}; the server will requeue them when their leases expire");
+            }
+        }
+        $this->workspaces->gc($this->pool->heldCodes());
     }
 
     /**
@@ -76,20 +85,22 @@ final class Work
     {
         // E5's guard applies the memory-sized automatic target and its pressure reductions.
         $target = $this->guard?->target($settings) ?? ($settings->maxWorkers ?? 2 * $this->host->threads);
-        $this->pool->tick($target, $mysqlUp && ($this->guard?->mayStart() ?? true), $stopping);
         $now = $this->clock->now()->getTimestamp();
+        $this->currentRatePerMinute = $this->pool->ratePerMinute($now, $target * 2.0);
+        $this->pool->tick($target, $mysqlUp && ($this->guard?->mayStart() ?? true), $stopping);
         if ($this->outbox->count() > 0 && $now >= $this->nextPostAt) {
             $tasks->start('results', fn() => $this->post());
         }
-        if ($settings === null || $settings->paused || $this->draining || !$mayLease || !$mysqlUp
+        if ($settings === null || $settings->paused || $target === 0 || $this->draining || !$mayLease || !$mysqlUp
             || ($this->guard !== null && !$this->guard->allowsLeasing()) || $now < $this->nextLeaseAt) {
             return;
         }
-        $free = $this->pool->freeSlots($target);
-        if ($free > 0) {
-            $want = $free * ($settings->batchSizeOverride ?? $this->batchSize);
-            $tasks->start('lease', fn() => $this->lease($want));
-        }
+        $held = count($this->pool->held());
+        $ratePerMinute = $this->currentRatePerMinute ?? ($target * 2.0);
+        $desired = count($this->pool->running()) + (int) ceil($ratePerMinute * $settings->offlineBufferMin);
+        // A zero-want poll still lets the server top up runs with offline_hours.
+        $want = max(0, $desired - $held);
+        $tasks->start('lease', fn() => $this->lease($want));
     }
 
     /** @return array{pid: int, jobs: list<int>}|null */
@@ -123,7 +134,7 @@ final class Work
 
     public function state(): AgentState
     {
-        if ($this->guard?->paused()) {
+        if (($this->guard?->paused() ?? false)) {
             return AgentState::MemoryPaused;
         }
         $held = $this->pool->held() !== [];
@@ -144,7 +155,7 @@ final class Work
      */
     public function held(): array
     {
-        if ($this->guard?->paused()) {
+        if (($this->guard?->paused() ?? false)) {
             return $this->outbox->jobIds();
         }
         return array_values(array_unique([...$this->pool->held(), ...$this->outbox->jobIds()]));
@@ -171,6 +182,25 @@ final class Work
     public function spooled(): int
     {
         return $this->outbox->count();
+    }
+
+    /** Retry any durable result spool immediately. */
+    public function flushSpool(): void
+    {
+        $this->nextPostAt = 0;
+        $this->postBackoff->reset();
+        $this->oneByOne = 0;
+    }
+
+    public function ratePerMinute(): float
+    {
+        return $this->currentRatePerMinute ?? 4.0 * $this->host->threads;
+    }
+
+    /** The server accepted a shutdown goodbye and released these leases. */
+    public function shutdownAccepted(): void
+    {
+        $this->pool->forgetHeld();
     }
 
     /** §4.3's goodbye, steps 2 and 3: stop the workers, then one try at sending what is finished. */
@@ -232,7 +262,6 @@ final class Work
         }
         // Held from now on, so the heartbeats keep their leases while the code is fetched
         $this->pool->add($reply->jobs);
-        $this->batchSize = $reply->jobs[0]->batchSize;
         $this->prepare($reply);
         $this->workspaces->gc($this->pool->heldCodes());
     }

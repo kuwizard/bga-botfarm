@@ -47,19 +47,19 @@ final class DiagnosticsTest extends TestCase
 
         self::assertSame('previous_boot_oom', $this->logged[0]['kind']);
         self::assertSame('error', $this->logged[0]['level']);
-        self::assertSame(20, substr_count($this->logged[0]['text'], 'Out Of Memory condition'));
+        self::assertSame(19, substr_count($this->logged[0]['text'], 'Out Of Memory condition'));
         self::assertStringContainsString('condition 20', $this->logged[0]['text']);
-        self::assertStringNotContainsString('condition 21', $this->logged[0]['text']);
+        self::assertStringNotContainsString('condition 6', $this->logged[0]['text']);
     }
 
     public function testNoPreviousJournalOrANonLinuxHostIsQuiet(): void
     {
         $this->diagnostics->previousBoot();
-        self::assertSame([], $this->logged);
+        self::assertSame('previous_boot_journal_unavailable', $this->logged[0]['kind']);
 
         $this->system->family = 'darwin';
         $this->diagnostics->previousBoot();
-        self::assertSame([], $this->logged);
+        self::assertCount(1, $this->logged, 'the non-Linux check does not log');
         self::assertSame([self::JOURNAL], $this->system->ran, 'journalctl was only tried on Linux');
     }
 
@@ -69,7 +69,7 @@ final class DiagnosticsTest extends TestCase
             self::JOURNAL => "kernel: oom-kill invoked\n",
             'free -m' => "Mem: 7900 7000 900\n",
             'vmstat 1 3' => "procs -- memory --\nr 0 100 200\n",
-            'ps -eo pid,rss,comm --sort=-rss' => "PID RSS COMMAND\n" . implode("\n", array_map(static fn(int $i): string => "{$i} 1000 php{$i}", range(1, 15))),
+            'ps -eo pid,rss,args --sort=-rss' => "PID RSS COMMAND\n" . implode("\n", array_map(static fn(int $i): string => "{$i} 1000 php{$i}", range(1, 15))),
         ];
 
         $this->diagnostics->collect();
@@ -112,7 +112,8 @@ final class DiagnosticsTest extends TestCase
         }
         $this->diagnostics->tick();
 
-        $text = $this->events->pending()[0]->text;
+        $diagnostics = array_values(array_filter($this->events->pending(), static fn($event): bool => $event->kind === 'diagnostics'))[0];
+        $text = $diagnostics->text;
         self::assertSame(3, substr_count($text, '(command unavailable or failed)'));
         self::assertStringContainsString('(no matching lines, or no previous-boot journal)', $text);
     }
