@@ -114,7 +114,9 @@ final class MysqlManagerTest extends TestCase
 
     public function testStartsFromScratch(): void
     {
+        self::assertFalse($this->mysql->isUp());
         $this->mysql->ensureUp();
+        self::assertTrue($this->mysql->isUp());
 
         self::assertSame([self::ROOT], $this->system->created);
         $ran = implode("\n", $this->system->ran);

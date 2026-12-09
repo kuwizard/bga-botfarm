@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace Botfarm\Agent\Http;
 
 /**
- * The real HTTP client, with curl. One blocking call per heartbeat: with no workers (E1) nothing
- * else waits on it, and its timeout is 10 s (3 s for the goodbye). E4 moves it to `curl_multi`
- * when the loop has workers to tick (PLAN.md §7.2).
+ * The real HTTP client, with `curl_multi` (PLAN.md §7.2). Called inside a Fiber (the agent's tasks),
+ * a transfer yields between reads, so the loop goes on watching the workers. Outside one (`enroll`,
+ * the goodbye) it blocks until the answer, or the timeout.
  */
 final class CurlHttp implements HttpClient
 {
@@ -26,14 +26,12 @@ final class CurlHttp implements HttpClient
             CURLOPT_TIMEOUT_MS => (int) ($timeoutS * 1000),
             CURLOPT_CONNECTTIMEOUT_MS => (int) min($timeoutS * 1000, 5000),
         ]);
-        $reply = curl_exec($curl);
-        $status = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
-        $error = curl_error($curl);
-        if (!is_string($reply)) {
+        $error = self::perform($curl);
+        if ($error !== null) {
             throw new TransportError("{$url}: {$error}");
         }
 
-        return new HttpReply($status, $reply);
+        return new HttpReply(curl_getinfo($curl, CURLINFO_RESPONSE_CODE), (string) curl_multi_getcontent($curl));
     }
 
     public function download(string $url, array $headers, string $file, int $resumeFrom, float $timeoutS): HttpReply
@@ -75,13 +73,15 @@ final class CurlHttp implements HttpClient
             CURLOPT_TIMEOUT_MS => (int) ($timeoutS * 1000),
             CURLOPT_CONNECTTIMEOUT_MS => (int) min($timeoutS * 1000, 5000),
         ]);
-        $ok = curl_exec($curl);
-        $status = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
-        $why = curl_error($curl);
-        if (is_resource($handle)) {
-            fclose($handle);
+        try {
+            $why = self::perform($curl);
+        } finally {
+            if (is_resource($handle)) {
+                fclose($handle);
+            }
         }
-        if ($ok === false) {
+        $status = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+        if ($why !== null) {
             throw new TransportError("{$url}: {$why}");
         }
         if ($status === 200 && $handle === null) {
@@ -89,5 +89,39 @@ final class CurlHttp implements HttpClient
         }
 
         return new HttpReply($status, $error);
+    }
+
+    /** @return ?string what went wrong with the transfer; null when an answer arrived */
+    private static function perform(\CurlHandle $curl): ?string
+    {
+        $multi = curl_multi_init();
+        curl_multi_add_handle($multi, $curl);
+        try {
+            do {
+                $code = curl_multi_exec($multi, $running);
+                if ($code !== CURLM_OK) {
+                    return (string) curl_multi_strerror($code); // @codeCoverageIgnore
+                }
+                if ($running > 0) {
+                    // Wait for bytes: briefly when there is a loop to go back to
+                    $fiber = \Fiber::getCurrent();
+                    curl_multi_select($multi, $fiber === null ? 0.25 : 0.02);
+                    if ($fiber !== null) {
+                        \Fiber::suspend();
+                    }
+                }
+            } while ($running > 0);
+            $info = curl_multi_info_read($multi);
+            $result = is_array($info) ? $info['result'] : CURLE_OK;
+
+            if ($result === CURLE_OK) {
+                return null;
+            }
+            $why = curl_error($curl);
+
+            return $why !== '' ? $why : (string) curl_strerror($result);
+        } finally {
+            curl_multi_remove_handle($multi, $curl);
+        }
     }
 }

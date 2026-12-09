@@ -126,7 +126,8 @@ final class MetricsCollector
         return $this->need('disk', Parse::dfFreeMb($this->system->run(['df', '-Pk', $dir]) ?? '')) ?? 0;
     }
 
-    private function rssMb(int $pid): ?int
+    /** The resident memory of one process, null when it is gone. */
+    public function rssMb(int $pid): ?int
     {
         $rss = $this->system->family() === 'linux'
             ? Parse::statusRssMb($this->system->readFile("/proc/{$pid}/status") ?? '')

@@ -1,0 +1,480 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Botfarm\Agent\Workers;
+
+use Botfarm\Agent\Runtime\Runtime;
+use Botfarm\Agent\System\System;
+use Botfarm\Agent\Workspace\WorkspaceException;
+use Botfarm\Common\Clock;
+use Botfarm\Common\Json;
+use Botfarm\Common\Log;
+use Botfarm\Common\Protocol\ErrorKind;
+use Botfarm\Common\Protocol\JobError;
+use Botfarm\Common\Protocol\JobLine;
+use Botfarm\Common\Protocol\JobResult;
+use Botfarm\Common\Protocol\KitResult;
+use Botfarm\Common\Protocol\LeasedJob;
+use Botfarm\Common\Protocol\ProjectCode;
+use Botfarm\Common\Protocol\ProtocolException;
+use Botfarm\Common\Protocol\ResultStatus;
+use Botfarm\Common\Protocol\RunningJob;
+use Botfarm\Common\Time;
+
+/**
+ * The workers (PLAN.md §7.2 E4, D-BF-5): held jobs are cut into batches of `batch_size` of one run,
+ * each batch gets a fresh process, and every line it writes to its results file goes to the
+ * {@see Outbox} at once.
+ *
+ * Only the game that was being played is blamed for a worker's death: it gets `crash` (or `timeout`)
+ * and the games behind it are batched again with no error (Pavel, 2026-12-06). Blaming the whole rest
+ * would let one game that always kills PHP use up the attempts of its batch mates.
+ *
+ * `tick()` never blocks. The tests drive it with real processes (a fake worker script) and a frozen
+ * clock.
+ */
+final class Pool
+{
+    /** A worker that ignores SIGTERM is killed after this long (§7.2) */
+    public const int KILL_AFTER_S = 5;
+    /** The goodbye's version of it (§4.3) */
+    public const int SHUTDOWN_KILL_AFTER_S = 3;
+    public const int LOG_MAX_BYTES = 5 * 1024 * 1024;
+    public const int LOG_KEEP_BYTES = 1024 * 1024;
+    public const int LOGS_KEPT = 50;
+    /** How much of the worker's log goes with a crash or a timeout */
+    public const int TAIL_BYTES = 4096;
+
+    /** @var array<int, LeasedJob> waiting for a worker, by job id, in order */
+    private array $queued = [];
+    /** @var array<string, Batch> by batch id */
+    private array $running = [];
+    /** @var array<string, array{string, WorkerSpec}> `<project>/<code>` → the workspace that is ready */
+    private array $ready = [];
+    private int $sequence = 0;
+
+    public function __construct(
+        private readonly string $batchDir,
+        private readonly string $logDir,
+        private readonly string $client,
+        private readonly Outbox $outbox,
+        private readonly System $system,
+        private readonly Clock $clock,
+        private readonly Log $log,
+        /** @var \Closure(int): ?int the resident MB of a process */
+        private readonly \Closure $rssMb,
+    ) {
+    }
+
+    /** Clears the batch files a killed agent left: a new batch must never read an old result. */
+    public function reset(): void
+    {
+        foreach (self::files("{$this->batchDir}/*.jsonl") as $file) {
+            @unlink($file);
+        }
+    }
+
+    /**
+     * Takes leased jobs. Nothing of a code starts before {@see prepared()}. A job held already (its
+     * lease expired and came back to us) only gets its new attempt number.
+     *
+     * @param list<LeasedJob> $jobs
+     */
+    public function add(array $jobs): void
+    {
+        $held = [];
+        foreach ($this->heldCodes() as $code) {
+            $held["{$code->project}/{$code->code}"] = true;
+        }
+        foreach ($jobs as $job) {
+            // A code with nothing held may have been purged since: it is prepared again
+            if (!isset($held[self::key($job)])) {
+                unset($this->ready[self::key($job)]);
+            }
+            foreach ($this->running as $batch) {
+                if (isset($batch->jobs[$job->job])) {
+                    $batch->jobs[$job->job] = $job;
+                    continue 2;
+                }
+            }
+            $this->queued[$job->job] = $job;
+        }
+    }
+
+    /** The code's workspace is ready: its jobs may start. */
+    public function prepared(string $project, string $code, string $dir): void
+    {
+        try {
+            $this->ready["{$project}/{$code}"] = [$dir, WorkerSpec::fromDir($dir)];
+        } catch (WorkspaceException $e) {
+            $this->log->warn('workspace_failed', "{$project}/{$code}: {$e->getMessage()}");
+            $this->setupFailed($project, $code, $e->getMessage());
+        }
+    }
+
+    /** No game of this code can be played here: each queued job gets a `setup` error. */
+    public function setupFailed(string $project, string $code, string $why): void
+    {
+        unset($this->ready["{$project}/{$code}"]);
+        foreach ($this->queued as $id => $job) {
+            if (self::key($job) === "{$project}/{$code}") {
+                $this->error($job, ErrorKind::Setup, $why);
+                unset($this->queued[$id]);
+            }
+        }
+    }
+
+    /**
+     * Reads new results, ends what has ended, kills what is over time, and starts batches while
+     * fewer than `$target` workers run.
+     *
+     * @param bool $mayStart false while no MySQL answers
+     * @param \Closure(): bool $stopping true once the agent was told to stop: Ctrl-C and systemd signal
+     *        the workers too, and their death then is no crash
+     */
+    public function tick(int $target, bool $mayStart, \Closure $stopping): void
+    {
+        $now = $this->clock->now()->getTimestamp();
+        foreach ($this->running as $id => $batch) {
+            $alive = $batch->process->running();
+            // After the look at the process: what it wrote before it ended is all there
+            $this->read($batch);
+            if (!$alive) {
+                if (!$stopping()) {
+                    unset($this->running[$id]);
+                    $this->finish($batch);
+                }
+                continue;
+            }
+            $this->capLog($batch);
+            $job = $batch->current();
+            if ($batch->killed) {
+                if ($now >= $batch->killAt) {
+                    $batch->process->signal(SIGKILL);
+                }
+            } elseif ($job !== null && $now - $batch->since >= $job->jobTimeoutS) {
+                $this->log->warn('job_timeout', "Job {$job->job} ({$job->name}) has no result after {$job->jobTimeoutS} s: killing its worker");
+                $batch->timedOut = $job->job;
+                $this->kill($batch);
+            }
+        }
+        while ($mayStart && !$stopping() && count($this->running) < $target && $this->startNext()) {
+        }
+    }
+
+    /**
+     * `cancel_jobs`: queued ones are dropped at once; a worker playing a batch with one of them is
+     * killed, and its other games are batched again.
+     *
+     * @param list<int> $ids
+     */
+    public function cancel(array $ids): void
+    {
+        foreach ($ids as $id) {
+            if (isset($this->queued[$id])) {
+                $this->cancelled($this->queued[$id]);
+                unset($this->queued[$id]);
+                continue;
+            }
+            foreach ($this->running as $batch) {
+                if (isset($batch->jobs[$id])) {
+                    $batch->cancelled[$id] = true;
+                    if (!$batch->killed) {
+                        $this->kill($batch);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * §4.3's goodbye, step 2: SIGTERM, SIGKILL after 3 s, and no result for the games cut off. Games
+     * finished meanwhile are read; the rest stay held.
+     */
+    public function shutdown(Runtime $runtime): void
+    {
+        foreach ($this->running as $batch) {
+            $batch->process->signal(SIGTERM);
+        }
+        for ($i = 0; $i < self::SHUTDOWN_KILL_AFTER_S * 10 && $this->anyAlive(); $i++) {
+            $runtime->sleep(0.1);
+        }
+        foreach ($this->running as $batch) {
+            $batch->process->signal(SIGKILL);
+            $this->read($batch);
+            foreach ($batch->jobs as $id => $job) {
+                $this->queued[$id] = $job;
+            }
+            $this->removeFiles($batch);
+        }
+        $this->running = [];
+    }
+
+    /** @return list<int> jobs queued or running */
+    public function held(): array
+    {
+        $ids = array_keys($this->queued);
+        foreach ($this->running as $batch) {
+            $ids = [...$ids, ...array_keys($batch->jobs)];
+        }
+
+        return $ids;
+    }
+
+    /** @return list<ProjectCode> the codes of the held jobs */
+    public function heldCodes(): array
+    {
+        $codes = [];
+        $jobs = array_values($this->queued);
+        foreach ($this->running as $batch) {
+            $jobs = [...$jobs, ...array_values($batch->jobs)];
+        }
+        foreach ($jobs as $job) {
+            $codes[self::key($job)] = new ProjectCode($job->project, $job->code);
+        }
+
+        return array_values($codes);
+    }
+
+    /** @return list<RunningJob> one per worker: the game it is playing */
+    public function running(): array
+    {
+        $running = [];
+        foreach ($this->running as $batch) {
+            $job = $batch->current();
+            if ($job !== null) {
+                $running[] = new RunningJob($job->job, $batch->process->pid, (float) (($this->rssMb)($batch->process->pid) ?? 0), Time::format(new \DateTimeImmutable("@{$batch->since}")));
+            }
+        }
+
+        return $running;
+    }
+
+    /** @return list<int> */
+    public function pids(): array
+    {
+        return array_values(array_map(static fn(Batch $b): int => $b->process->pid, $this->running));
+    }
+
+    /** Workers that would have nothing to do: `$target`, less those running and the batches waiting. */
+    public function freeSlots(int $target): int
+    {
+        $waiting = [];
+        foreach ($this->queued as $job) {
+            $waiting[$job->run] = ($waiting[$job->run] ?? 0) + 1 / $job->batchSize;
+        }
+
+        return max(0, $target - count($this->running) - (int) array_sum(array_map(static fn(float|int $n): float => ceil($n - 1e-9), $waiting)));
+    }
+
+    /** Starts the oldest batch that is ready; false when there is none. */
+    private function startNext(): bool
+    {
+        $first = null;
+        $jobs = [];
+        foreach ($this->queued as $id => $job) {
+            if (!isset($this->ready[self::key($job)])) {
+                continue;
+            }
+            $first ??= $job;
+            if ($job->run === $first->run && $job->code === $first->code && count($jobs) < $first->batchSize) {
+                $jobs[$id] = $job;
+            }
+        }
+        if ($first === null) {
+            return false;
+        }
+        [$dir, $spec] = $this->ready[self::key($first)];
+        $now = $this->clock->now();
+        $batch = $now->format('Ymd-His') . '-' . ++$this->sequence;
+        $this->queued = array_diff_key($this->queued, $jobs);
+        try {
+            if (!$this->system->ensureDir($this->batchDir) || !$this->system->ensureDir($this->logDir)) {
+                throw new \RuntimeException("Cannot create {$this->batchDir} and {$this->logDir}");
+            }
+            $lines = '';
+            foreach ($jobs as $job) {
+                $lines .= Json::encode((new JobLine($job->job, $job->name, $job->data))->toArray(), "job {$job->job}") . "\n";
+            }
+            if (@file_put_contents($this->jobsFile($batch), $lines) === false) {
+                throw new \RuntimeException("Cannot write {$this->jobsFile($batch)}");
+            }
+            $process = WorkerProcess::start($spec->command, $dir, [
+                ...$spec->env,
+                ...$first->env,
+                'BOTFARM_JOBS' => $this->jobsFile($batch),
+                'BOTFARM_RESULTS' => $this->resultsFile($batch),
+                'BOT_RUN' => substr($first->run, (int) strrpos($first->run, '/') + 1),
+                'BOT_CODE' => $first->code,
+                'HARNESS_DB_SCHEMA' => $spec->schemaPrefix,
+                'BOTFARM_CLIENT' => $this->client,
+            ], $this->logFile($batch));
+        } catch (\RuntimeException $e) {
+            $this->log->error('worker_start_failed', $e->getMessage());
+            foreach ($jobs as $job) {
+                $this->error($job, ErrorKind::Setup, $e->getMessage());
+            }
+
+            return true;
+        }
+        $this->running[$batch] = new Batch($batch, $jobs, $process, $now->getTimestamp());
+
+        return true;
+    }
+
+    private function read(Batch $batch): void
+    {
+        $text = @file_get_contents($this->resultsFile($batch->id), false, null, $batch->offset);
+        // Whole lines only: the last one may still be on its way
+        $end = $text === false ? false : strrpos($text, "\n");
+        if ($text === false || $end === false) {
+            return;
+        }
+        $batch->offset += $end + 1;
+        foreach (explode("\n", substr($text, 0, $end)) as $line) {
+            try {
+                $result = KitResult::fromArray(Json::decode($line, 'a result line'));
+            } catch (\JsonException | ProtocolException $e) {
+                $this->log->warn('bad_result_line', "Batch {$batch->id}: {$e->getMessage()}");
+                continue;
+            }
+            $job = $batch->jobs[$result->job] ?? null;
+            if ($job === null) {
+                $this->log->warn('bad_result_line', "Batch {$batch->id}: a result for job {$result->job}, which it is not playing");
+                continue;
+            }
+            $rss = ($this->rssMb)($batch->process->pid);
+            $this->outbox->add(new JobResult(
+                $job->job, $job->attempt, ResultStatus::from($result->status->value), $this->now(),
+                $result->entry, $result->failure, null, $result->peakMb, $rss === null ? null : (float) $rss, $result->durationMs,
+            ));
+            unset($batch->jobs[$job->job]);
+            $batch->since = $this->clock->now()->getTimestamp();
+        }
+    }
+
+    /** The worker has ended: answer for the games without a result. */
+    private function finish(Batch $batch): void
+    {
+        foreach (array_keys($batch->cancelled) as $id) {
+            if (isset($batch->jobs[$id])) {
+                $this->cancelled($batch->jobs[$id]);
+                unset($batch->jobs[$id]);
+            }
+        }
+        $blamed = $batch->timedOut !== null ? ($batch->jobs[$batch->timedOut] ?? null) : ($batch->killed ? null : $batch->current());
+        if ($blamed !== null) {
+            [$kind, $why] = $batch->timedOut !== null
+                ? [ErrorKind::Timeout, "No result after {$blamed->jobTimeoutS} s"]
+                : [ErrorKind::Crash, "The worker ended with {$batch->process->ended()} and no result"];
+            if ($kind === ErrorKind::Crash) {
+                $this->log->warn('worker_crash', "Job {$blamed->job} ({$blamed->name}): {$why}");
+            }
+            $this->error($blamed, $kind, "{$why}\n" . $this->tail($batch));
+            unset($batch->jobs[$blamed->job]);
+        }
+        // The rest goes first in line
+        $this->queued = $batch->jobs + $this->queued;
+        $this->removeFiles($batch);
+        $this->pruneLogs();
+    }
+
+    private function kill(Batch $batch): void
+    {
+        $batch->killed = true;
+        $batch->killAt = $this->clock->now()->getTimestamp() + self::KILL_AFTER_S;
+        $batch->process->signal(SIGTERM);
+    }
+
+    private function anyAlive(): bool
+    {
+        return array_any($this->running, static fn(Batch $b): bool => $b->process->running());
+    }
+
+    private function error(LeasedJob $job, ErrorKind $kind, string $text): void
+    {
+        $this->outbox->add(new JobResult($job->job, $job->attempt, ResultStatus::Error, $this->now(), error: new JobError($kind, $text)));
+    }
+
+    private function cancelled(LeasedJob $job): void
+    {
+        $this->outbox->add(new JobResult($job->job, $job->attempt, ResultStatus::Cancelled, $this->now()));
+    }
+
+    /** The log's last 4 KB, as valid UTF-8 (it goes into JSON). */
+    private function tail(Batch $batch): string
+    {
+        $file = $this->logFile($batch->id);
+        clearstatcache(true, $file);
+        $size = (int) @filesize($file);
+
+        return mb_scrub((string) @file_get_contents($file, false, null, max(0, $size - self::TAIL_BYTES)), 'UTF-8');
+    }
+
+    /** A game gone wild must not fill the disk: past 5 MB only the last MB stays. */
+    private function capLog(Batch $batch): void
+    {
+        $file = $this->logFile($batch->id);
+        clearstatcache(true, $file);
+        if ((int) @filesize($file) <= self::LOG_MAX_BYTES) {
+            return;
+        }
+        $tail = (string) @file_get_contents($file, false, null, (int) filesize($file) - self::LOG_KEEP_BYTES);
+        file_put_contents($file, "[cut by the agent]\n{$tail}");
+    }
+
+    private function pruneLogs(): void
+    {
+        $age = [];
+        foreach (self::files("{$this->logDir}/*.log") as $file) {
+            $age[$file] = (int) filemtime($file);
+        }
+        arsort($age);
+        $inUse = array_map(fn(string $id): string => $this->logFile($id), array_keys($this->running));
+        foreach (array_slice(array_keys($age), self::LOGS_KEPT) as $file) {
+            if (!in_array($file, $inUse, true)) {
+                @unlink($file);
+            }
+        }
+    }
+
+    private function removeFiles(Batch $batch): void
+    {
+        @unlink($this->jobsFile($batch->id));
+        @unlink($this->resultsFile($batch->id));
+    }
+
+    private function jobsFile(string $batch): string
+    {
+        return "{$this->batchDir}/{$batch}.jobs.jsonl";
+    }
+
+    private function resultsFile(string $batch): string
+    {
+        return "{$this->batchDir}/{$batch}.results.jsonl";
+    }
+
+    private function logFile(string $batch): string
+    {
+        return "{$this->logDir}/{$batch}.log";
+    }
+
+    private function now(): string
+    {
+        return Time::format($this->clock->now());
+    }
+
+    /** @return list<string> */
+    private static function files(string $pattern): array
+    {
+        $found = glob($pattern);
+
+        return $found === false ? [] : $found;
+    }
+
+    private static function key(LeasedJob $job): string
+    {
+        return "{$job->project}/{$job->code}";
+    }
+}

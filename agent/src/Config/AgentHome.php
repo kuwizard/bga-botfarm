@@ -46,6 +46,17 @@ final readonly class AgentHome
         return "{$this->dir}/workspaces";
     }
 
+    /** The batches' jobs and results files */
+    public function batches(): string
+    {
+        return "{$this->dir}/spool/batches";
+    }
+
+    public function workerLogs(): string
+    {
+        return "{$this->dir}/logs/workers";
+    }
+
     public function mysqlPidFile(): string
     {
         return "{$this->dir}/mysql/mysqld.pid";

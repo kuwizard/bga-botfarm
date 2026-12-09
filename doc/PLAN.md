@@ -18,13 +18,14 @@ next one starts.** Each instance reads §0–§4, its own block's section and th
 names. It asks the open questions its commit depends on (§11) before writing code. When it finishes,
 it updates the "Current position" line below.
 
-**Current position:** E3 done (`agent/src/Workspace`: `Workspaces` (`ensure`, `ready`, `gc`, `purge`, `checkDisk`) and `WorkspaceException`; `HttpClient::download` and `ServerApi::download` with `Range` resume; `Requirements` moved from `server/` to `common/`; the heartbeat's `projects_ready` is filled, `purge_workspace` works, a short disk is an event; no contract changed). Before it, E2 done (`agent/src/Mysql`: `MysqlManager` (start, stop, restart, health every 10 s with a restart after 3 misses), `MysqlLocator`, `MysqlPaths`, `MysqlBinary`, `MysqliProbe`; `botfarm-agent mysql start|status|stop|restart`; `run` starts MySQL if none answers and handles `restart_mysql`; enroll sends `mysql_version`; `System` gained `kill`, `isDir`, `isExecutable`, `ensureDir`, `deleteFile`; no contract changed). Before it, E1 done (`agent/src`: `Agent` loop with heartbeat every 5 s, backoff 1…30 s, the goodbye on SIGTERM/SIGINT; `Metrics\MetricsCollector` + `Parse` for Linux `/proc` and macOS `sysctl`/`vm_stat`/`ps`, `HostSampler` for WSL's Windows memory; `Cli\AgentCli` with `enroll|run|status`; `agent/bin/botfarm-agent`; no contract changed). Before it, D3 done (in the Nemesis repo: `botfarm.json`; `composer.json` path repo `../bga-botfarm/packages/bot-kit`; `RandomPlayTest` through `FarmCases`, `MemoryHygiene`, `FarmResults` + `FailureReport`; `BotRuns::entry`; §4.2 gained `entry.branches`, which `Exporter::lines` writes out). Before it, D2 done (`packages/bot-kit`: `FailureReport::fromThrowable` builds §4.6 from an exception and the game's context; `MemoryHygiene`: `afterMove`, `startGame`, `peakMb`). Before it, D1 done (`packages/bot-kit`: `FarmCases`, `FarmResults`, `JobFile`, `Cli`, `bin/botfarm-kit list`; its own `composer.json`, no dependency on the rest of the repo). Before it, C4 done (`server/src/Export`: `Exporter`; `server/src/Import`: `Importer`, `LegacyFailure`;
+**Current position:** E4 done (`agent/src/Workers`: `Pool`, `Work`, `Outbox`, `WorkerProcess`, `WorkerSpec`; `agent/src/Tasks` and `curl_multi`, so no HTTP call or bundle stops the loop; `cancel_jobs`, `drain`, `undrain`; §4.3's lease reply gained `attempt`; only the game being played is blamed for a crash; E3's `vendor` link replaced by hard links, see §7.2; checked with 5 real Nemesis games on the Mac). Before it, E3 done (`agent/src/Workspace`: `Workspaces` (`ensure`, `ready`, `gc`, `purge`, `checkDisk`) and `WorkspaceException`; `HttpClient::download` and `ServerApi::download` with `Range` resume; `Requirements` moved from `server/` to `common/`; the heartbeat's `projects_ready` is filled, `purge_workspace` works, a short disk is an event; no contract changed). Before it, E2 done (`agent/src/Mysql`: `MysqlManager` (start, stop, restart, health every 10 s with a restart after 3 misses), `MysqlLocator`, `MysqlPaths`, `MysqlBinary`, `MysqliProbe`; `botfarm-agent mysql start|status|stop|restart`; `run` starts MySQL if none answers and handles `restart_mysql`; enroll sends `mysql_version`; `System` gained `kill`, `isDir`, `isExecutable`, `ensureDir`, `deleteFile`; no contract changed). Before it, E1 done (`agent/src`: `Agent` loop with heartbeat every 5 s, backoff 1…30 s, the goodbye on SIGTERM/SIGINT; `Metrics\MetricsCollector` + `Parse` for Linux `/proc` and macOS `sysctl`/`vm_stat`/`ps`, `HostSampler` for WSL's Windows memory; `Cli\AgentCli` with `enroll|run|status`; `agent/bin/botfarm-agent`; no contract changed). Before it, D3 done (in the Nemesis repo: `botfarm.json`; `composer.json` path repo `../bga-botfarm/packages/bot-kit`; `RandomPlayTest` through `FarmCases`, `MemoryHygiene`, `FarmResults` + `FailureReport`; `BotRuns::entry`; §4.2 gained `entry.branches`, which `Exporter::lines` writes out). Before it, D2 done (`packages/bot-kit`: `FailureReport::fromThrowable` builds §4.6 from an exception and the game's context; `MemoryHygiene`: `afterMove`, `startGame`, `peakMb`). Before it, D1 done (`packages/bot-kit`: `FarmCases`, `FarmResults`, `JobFile`, `Cli`, `bin/botfarm-kit list`; its own `composer.json`, no dependency on the rest of the repo). Before it, C4 done (`server/src/Export`: `Exporter`; `server/src/Import`: `Importer`, `LegacyFailure`;
 `farm export|import`; the ticker exports every tick; §4.1 gained `results.import`). Before it, C3 done (`server/src/Runs`: `RunService`, `GameLister`/`ProcessGameLister`, `RunOptions`; `farm run|stop|pause|resume`). Before it, C2 done (`server/src/Bundles`: `Snapshotter`, `Bundler`, `CodeBundles`, `Pruner`;
 `Api/BundleApi` serves the two download URLs). Before it, C1 done (`server/src/Projects`: `Manifest`, `SplitExpression`, `ProjectRegistry`;
 `farm project add|list|show|refresh`; §4.1 gained its validation and defaults). Before it, B5 done (`server/src/Service`: `Ticker`, `Serve` (one `php -S` per
 address), `ServerCli` (`bin/botfarm-server start|stop|status|install-launchd|uninstall-launchd|
 serve|tick`), `Caffeinate`, `Launchd`; `Notify` interface; `/` placeholder; D-BF-11 extended to
-sleep, §4.4 and §4.7 updated). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11). Next: commit E4.
+sleep, §4.4 and §4.7 updated). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11). Q-BF-11 answered 2026-12-06. Next: the **Milestone 1** check with
+Pavel (§12), then commit E5.
 
 ---
 
@@ -362,7 +363,7 @@ idempotency key.
 |---|---|---|
 | `POST /api/agent/enroll` (no bearer; `enroll_token` in body) | `{enroll_token, name, location, hostname, os, arch, wsl: bool, cpus, threads, mem_total_mb, php_version, php_extensions[], mysql_version, agent_version}` | `{client_id, token}` (token shown once, stored hashed) |
 | `POST /api/agent/heartbeat` every 5 s, and once more on stop (the goodbye, below) | `{agent_version, state: "idle\|working\|draining\|updating\|preparing\|stopping", goodbye?: {reason: "shutdown\|restart"}, metrics: {cpu_pct, load1, mem_total_mb, mem_avail_mb, swap_total_mb, swap_used_mb, disk_free_mb, php_rss_mb, mysql_rss_mb, workers, host?: {mem_avail_mb, mem_total_mb}}, held: [job ids queued or running], running: [{job, pid, rss_mb, started_at}], projects_ready: [{project, code}], events: [{time, level: "info\|warn\|error", kind, text}], spooled: n}` | `{server_time, settings: {max_workers, projects[], paused, mem_floor_pct, offline_buffer_min, batch_size_override?}, commands: [{id, kind, args}], agent_target: {version, sha256} \| null}` |
-| `POST /api/agent/lease` | `{want, projects_ready}` | `{jobs: [{job, run, project, code, name, data, seed, env, batch_size, job_timeout_s}], bundles: {"<project>/<code>": {src: {url, sha256, bytes}, vendor: {url, sha256, bytes}}}}` |
+| `POST /api/agent/lease` | `{want, projects_ready}` | `{jobs: [{job, run, project, code, name, data, seed, env, batch_size, job_timeout_s, attempt}], bundles: {"<project>/<code>": {src: {url, sha256, bytes}, vendor: {url, sha256, bytes}}}}` |
 | `POST /api/agent/results` | `{results: [{job, attempt, status: "pass\|fail\|error\|cancelled", entry?, failure?, error?: {kind: "crash\|timeout\|memory\|setup", text}, peak_mb?, rss_mb?, duration_ms?, finished_at}]}` (batched, up to 200) | `{accepted: [job…], duplicate: [job…], rejected: [{job, reason}]}` |
 | `POST /api/agent/ack` | `{command_ids: [...], outcome: {id: "done\|failed: …"}}` | `{}` |
 | `GET /api/agent/bundle/{project}/{code}/src.tar.gz`, `GET /api/agent/bundle/vendor/{key}.tar.gz` (the lease reply's `url`s, relative to the server) | | the file; `ETag` = sha256 |
@@ -567,6 +568,8 @@ Details §4.2–§4.3 leave open, as the DTOs implement them:
   commits may add codes. Every reply carries `X-Request-Id`; the server log has it on every
   refused or failed request. An enroll token that is unknown, used or expired is `unauthorized`
   too (B3).
+- **A leased job's `attempt`** (E4) is the number that lease gave it; the agent sends it back in the
+  job's result. A job it already holds that is leased to it again takes the new number.
 - **The goodbye** (B3): `goodbye` comes with `state: "stopping"` and only with it; either one
   alone is `bad_request`. The reply to a goodbye carries no commands: they wait for the agent's
   next start. The server keeps a `restart` goodbye's window as `restarting_until` in
@@ -1020,7 +1023,9 @@ the health check starts the agent's own after 3 misses. A restart blocks the loo
 **E3 · Workspaces.** `Workspace::ensure(project, code, bundles)`:
 - download src and vendor (resumable with `Range` if the server supports it; otherwise a plain
   retry), verify sha256, extract src to `workspaces/<project>/<code>/` and vendor to
-  `workspaces/_vendor/<key>/vendor`, then symlink `<code>/vendor → ../../_vendor/<key>/vendor`;
+  `workspaces/_vendor/<key>/vendor`, then hard-link its files into `<code>/vendor/` (not a symlink:
+  Composer finds the game's classes from `dirname(dirname(__DIR__))` of `vendor/composer/`, and
+  `__DIR__` follows links, so through one they were looked for in `_vendor/<key>/`; found in E4);
 - a `.ready` marker is written last; until then the heartbeat state is `preparing`;
 - check `requires` locally (PHP version, extensions) and refuse with a `setup` error result if they
   aren't met;
@@ -1057,7 +1062,10 @@ a vendor bundle on a slow line is a gap in the heartbeats. Not covered by tests:
   `logs/workers/<batch>.log`, which is rotated and capped;
 - results: tail `<id>.results.jsonl` by offset each tick, and each complete line goes to the outbox
   at once (live progress);
-- on exit, every job of the batch without a result becomes an `error {kind: crash, text: <last 4 KB of the log>}`;
+- on exit, the game that was being played (the first of the batch without a result) becomes an
+  `error {kind: crash, text: <last 4 KB of the log>}`, and the rest are re-batched with no error
+  (Pavel, 2026-12-06: blaming them all would let one game that always kills PHP use up the three
+  attempts of the games behind it);
 - timeout: the oldest job without a result after `job_timeout_s` kills the worker (SIGTERM, then
   SIGKILL after 5 s), that job becomes `timeout`, and the rest of the batch is re-batched;
 - `cancel_jobs`: remove the jobs from queued batches; a running batch containing one is killed and
@@ -1066,6 +1074,19 @@ a vendor bundle on a slow line is a gap in the heartbeats. Not covered by tests:
 
 Tests: a fake worker script (a PHP file that reads `BOTFARM_JOBS` and writes results with
 configurable delays, crashes and hangs) driven through the real `Pool`.
+
+*As built (E4):* `Pool` runs the workers, `Work` leases, prepares and posts, `Outbox` holds the results
+in memory until the server takes them (E6 adds the disk). The heartbeat, the lease with its downloads
+and the results post are `Fiber`s (`Tasks`): `curl_multi` and `tar` yield inside one, so the loop goes
+on and `preparing` shows. A lease asks for a batch per idle worker, only when one would be idle (E6
+adds the prefetch); after an empty one it waits 5 s, after a code that couldn't be prepared 30 s.
+Nothing is leased or started while MySQL doesn't answer, nor leased while the disk is short, the
+client is paused or draining. A leading `php` in `bot.worker` is the agent's own PHP. The worker's
+command, `env` and `schema_prefix` come from the bundle's `botfarm.json`. A worker's log is cut to its
+last MB past 5 MB, and the 50 newest are kept. `held` includes jobs whose result isn't posted yet, and
+the heartbeat's `spooled` counts those results. A `bad_request` on a results post makes the agent send
+them one at a time and drop the one the server can't read. `purge_workspace` is refused while a
+workspace is being made. `flush_spool` stays unsupported until E6.
 
 **E5 · Memory guard.** Every 2 s:
 - `avail% = mem_avail / mem_total` (WSL: the WSL view; the host view is shown on the dashboard
@@ -1391,8 +1412,8 @@ edit is listed for Pavel; Claude doesn't edit skills unasked.
   Robinson's), or start empty? Proposed: import, since `new:` needs it.
 - **Q-BF-10** (block K): start the shared harness package right after J, or after a few weeks of
   the farm in use?
-- **Q-BF-11** (E4): Robinson's browser bot (`tools/bga-client`, Playwright): a farm job type later,
-  or out of scope? Proposed: out of scope for BF, possible as block M.
+- ~~**Q-BF-11**~~ CLOSED 2026-12-06 (Pavel): Robinson's browser bot (`tools/bga-client`, Playwright)
+  is out of scope for BF, possible later as block M.
 
 ---
 

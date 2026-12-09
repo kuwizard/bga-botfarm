@@ -1,0 +1,297 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Botfarm\Tests\Agent\Workers;
+
+use Botfarm\Agent\Workers\Pool;
+use Botfarm\Common\Protocol\JobResult;
+use Botfarm\Common\Protocol\ProjectCode;
+use Botfarm\Tests\Agent\FakeRuntime;
+
+final class PoolTest extends WorkerTestCase
+{
+    public function testABatchIsPlayedAndItsResultsGoToTheOutbox(): void
+    {
+        $dir = $this->hold([self::job(1, attempt: 2), self::job(2, 'fail'), self::job(3)]);
+
+        $this->until(fn() => $this->pool->held() === []);
+
+        self::assertSame([1 => 'pass', 2 => 'fail', 3 => 'pass'], $this->results());
+        $first = $this->resultOf(1);
+        self::assertSame([2, 12.5, 42.0, 7, '2026-12-06T10:00:00Z'], [$first->attempt, $first->peakMb, $first->rssMb, $first->durationMs, $first->finishedAt]);
+        self::assertSame(
+            ['BOT_RUN' => '20261206-100000', 'BOT_CODE' => self::CODE, 'HARNESS_DB_SCHEMA' => 'bga_bot', 'HARNESS_TRACE' => '0', 'BOT_CANT_LOSE' => '0.5', 'BOTFARM_CLIENT' => 'attic'],
+            $first->entry['env'] ?? null,
+        );
+        self::assertSame($dir, $first->entry['cwd'] ?? null);
+        self::assertSame('LogicException', $this->resultOf(2)->failure?->class);
+        // What the server will read
+        JobResult::fromArray($this->resultOf(2)->toArray());
+        $this->until(fn() => $this->pool->pids() === []);
+        self::assertSame([], glob("{$this->dir}/batches/*"), 'the batch files are removed');
+        self::assertCount(1, $this->files('logs/*.log'), 'one process for the batch');
+    }
+
+    public function testJobsAreCutIntoBatchesAndNoMoreWorkersThanTheTargetRun(): void
+    {
+        $jobs = [];
+        for ($i = 1; $i <= 5; $i++) {
+            $jobs[] = self::job($i, 'hang', batchSize: 2);
+        }
+        $this->hold($jobs);
+        self::assertSame(0, $this->pool->freeSlots(3), '3 batches wait');
+        self::assertSame(2, $this->pool->freeSlots(5));
+
+        $this->tick(2);
+
+        self::assertCount(2, $this->pool->pids());
+        self::assertSame([5, 1, 2, 3, 4], $this->pool->held(), 'the queued one, then the batches');
+        self::assertSame(0, $this->pool->freeSlots(3));
+        self::assertSame(1, $this->pool->freeSlots(4));
+    }
+
+    public function testEachRunHasItsOwnBatches(): void
+    {
+        $this->hold([self::job(1, 'hang'), self::job(2, 'hang', run: 'nemesis/20261206-110000'), self::job(3, 'hang')]);
+
+        $this->tick();
+
+        self::assertCount(2, $this->pool->pids());
+        self::assertSame([1, 3, 2], $this->pool->held());
+    }
+
+    public function testResultsArriveWhileTheWorkerStillRuns(): void
+    {
+        $this->hold([self::job(1), self::job(2, 'hang')]);
+        $this->tick();
+        $this->clock->advance(5);
+
+        $this->until(fn() => $this->outbox->count() === 1);
+
+        self::assertSame([2], $this->pool->held());
+        [$running] = $this->pool->running();
+        self::assertSame([2, $this->pool->pids()[0], 42.0, '2026-12-06T10:00:05Z'], [$running->job, $running->pid, $running->rssMb, $running->startedAt]);
+        self::assertEquals([new ProjectCode('nemesis', self::CODE)], $this->pool->heldCodes());
+    }
+
+    public function testOnlyTheGameBeingPlayedIsBlamedForACrash(): void
+    {
+        $this->hold([self::job(1), self::job(2, 'crash', attempt: 3), self::job(3), self::job(4)]);
+
+        $this->until(fn() => $this->pool->held() === []);
+
+        self::assertSame([1 => 'pass', 2 => 'crash', 3 => 'pass', 4 => 'pass'], $this->results());
+        $crash = $this->resultOf(2);
+        self::assertSame(3, $crash->attempt);
+        self::assertStringContainsString('exit code 255', (string) $crash->error?->text);
+        self::assertStringContainsString("playing game 2\nboom", (string) $crash->error?->text);
+        self::assertCount(2, $this->files('logs/*.log'), 'the rest got a new process');
+        self::assertContains('worker_crash', $this->logged);
+    }
+
+    public function testAGameOverItsTimeIsKilledAndTheRestPlayedAgain(): void
+    {
+        $this->hold([self::job(1, 'hang'), self::job(2)]);
+        $this->untilLogged('playing game 1');
+        $this->clock->advance(59);
+        $this->tick();
+        self::assertContains(1, $this->pool->held());
+        self::assertNotContains('job_timeout', $this->logged);
+
+        $this->clock->advance(1);
+        $this->until(fn() => $this->pool->held() === []);
+
+        self::assertSame([1 => 'timeout', 2 => 'pass'], $this->results());
+        self::assertStringStartsWith('No result after 60 s', (string) $this->resultOf(1)->error?->text);
+    }
+
+    public function testAWorkerThatIgnoresSigtermIsKilled(): void
+    {
+        $this->hold([self::job(1, 'stubborn')]);
+        $this->untilLogged('ignoring SIGTERM');
+        $this->clock->advance(60);
+        $this->tick();
+        usleep(50_000);
+        $this->tick();
+        self::assertSame([1], $this->pool->held(), 'still there');
+
+        $this->clock->advance(Pool::KILL_AFTER_S);
+        $this->until(fn() => $this->pool->held() === []);
+
+        self::assertSame([1 => 'timeout'], $this->results());
+    }
+
+    public function testCancellingAQueuedJobAndARunningOne(): void
+    {
+        $this->hold([self::job(1, 'hang', batchSize: 2), self::job(2, batchSize: 2), self::job(3, batchSize: 2)]);
+        $this->tick(1);
+        $this->untilLogged('playing game 1', 1);
+
+        $this->pool->cancel([3, 99]);
+        self::assertSame([3 => 'cancelled'], $this->results());
+
+        $this->pool->cancel([1]);
+        $this->pool->cancel([1]); // a repeat changes nothing
+        $this->until(fn() => $this->pool->held() === [], 1);
+
+        self::assertSame([1 => 'cancelled', 2 => 'pass', 3 => 'cancelled'], $this->results(), 'the other game of the batch is played');
+    }
+
+    public function testJobsWaitUntilTheirCodeIsPrepared(): void
+    {
+        $this->pool->add([self::job(1)]);
+        $this->tick();
+        self::assertSame([], $this->pool->pids());
+        self::assertSame([1], $this->pool->held());
+
+        $this->pool->setupFailed('nemesis', self::CODE, 'no space');
+
+        self::assertSame([1 => 'setup'], $this->results());
+        self::assertSame('no space', $this->resultOf(1)->error?->text);
+        self::assertSame([], $this->pool->held());
+    }
+
+    public function testAManifestWithoutAWorkerIsASetupError(): void
+    {
+        foreach (['{"bot": {}}', '{not json', '{"bot": {"worker": ["php", 1], "schema_prefix": "p"}}'] as $n => $manifest) {
+            $this->pool->add([self::job($n + 1)]);
+            $this->pool->prepared('nemesis', self::CODE, $this->workspace($manifest, "bad{$n}"));
+        }
+        $this->pool->add([self::job(4)]);
+        $this->pool->prepared('nemesis', self::CODE, "{$this->dir}/nowhere");
+
+        self::assertSame([1 => 'setup', 2 => 'setup', 3 => 'setup', 4 => 'setup'], $this->results());
+    }
+
+    public function testAWorkerThatCannotStartIsASetupError(): void
+    {
+        $manifest = self::manifest();
+        $manifest['bot']['worker'] = ['/no/such/program'];
+        $this->pool->add([self::job(1)]);
+        $this->pool->prepared('nemesis', self::CODE, $this->workspace($manifest));
+
+        $this->tick();
+
+        self::assertSame([1 => 'setup'], $this->results());
+        self::assertStringContainsString('Cannot start /no/such/program', (string) $this->resultOf(1)->error?->text);
+        self::assertContains('worker_start_failed', $this->logged);
+    }
+
+    public function testASpoolThatCannotBeWrittenIsASetupError(): void
+    {
+        $this->hold([self::job(1)]);
+        $this->system->ensureDirFails = true;
+        $this->tick();
+        $this->system->ensureDirFails = false;
+        rmdir("{$this->dir}/batches");
+        $this->pool->add([self::job(2)]);
+        $this->pool->prepared('nemesis', self::CODE, "{$this->dir}/workspace");
+        $this->tick();
+
+        self::assertSame([1 => 'setup', 2 => 'setup'], $this->results());
+        self::assertStringContainsString('Cannot create', (string) $this->resultOf(1)->error?->text);
+        self::assertStringContainsString('Cannot write', (string) $this->resultOf(2)->error?->text);
+    }
+
+    public function testBadLinesAreSkipped(): void
+    {
+        $this->hold([self::job(1, 'junk')]);
+
+        $this->until(fn() => $this->pool->held() === []);
+
+        self::assertSame([1 => 'pass'], $this->results());
+        self::assertSame(['bad_result_line', 'bad_result_line'], $this->logged);
+    }
+
+    public function testNothingStartsWithoutMysqlOrWhileStopping(): void
+    {
+        $this->hold([self::job(1)]);
+
+        $this->pool->tick(4, false, static fn(): bool => false);
+        $this->pool->tick(4, true, static fn(): bool => true);
+
+        self::assertSame([], $this->pool->pids());
+    }
+
+    public function testAWorkerThatDiesWhileTheAgentStopsIsNoCrash(): void
+    {
+        $this->hold([self::job(1, 'crash')]);
+        $this->tick();
+        for ($i = 0; $i < 100; $i++) {
+            usleep(10_000);
+            $this->pool->tick(4, true, static fn(): bool => true);
+        }
+
+        self::assertSame([], $this->results());
+        self::assertSame([1], $this->pool->held());
+    }
+
+    public function testAJobLeasedAgainTakesItsNewAttempt(): void
+    {
+        $this->hold([self::job(1, 'hang'), self::job(2), self::job(3, batchSize: 1, code: self::CODE, run: 'nemesis/20261206-110000')]);
+        $this->tick(1);
+
+        $this->pool->add([self::job(2, attempt: 2), self::job(3, attempt: 2, run: 'nemesis/20261206-110000')]);
+        $this->pool->cancel([2, 3]);
+
+        self::assertSame(2, $this->resultOf(3)->attempt);
+        $this->until(fn() => $this->outbox->count() === 2, 1);
+        self::assertSame(2, $this->resultOf(2)->attempt);
+        self::assertSame([1], $this->pool->held());
+    }
+
+    public function testShutdownStopsTheWorkersAndKeepsWhatWasNotPlayed(): void
+    {
+        $this->hold([self::job(1), self::job(2, 'hang'), self::job(3, 'stubborn', batchSize: 1, run: 'nemesis/20261206-110000')]);
+        $this->tick();
+        $this->untilLogged('ignoring SIGTERM');
+        $this->untilLogged('playing game 2');
+        $pids = $this->pool->pids();
+        $runtime = new FakeRuntime($this->clock);
+        $runtime->onSleep = static function (): void {
+            usleep(5_000);
+        };
+
+        $this->pool->shutdown($runtime);
+
+        self::assertSame([1 => 'pass'], $this->results(), 'no result for the games cut off');
+        self::assertSame([2, 3], $this->pool->held());
+        self::assertSame([], $this->pool->pids());
+        self::assertSame([], $this->pool->running());
+        self::assertCount(30, $runtime->sleeps, '3 s for the stubborn one, then SIGKILL');
+        usleep(100_000);
+        foreach ($pids as $pid) {
+            pcntl_waitpid($pid, $status, WNOHANG);
+            self::assertFalse(posix_kill($pid, 0), "worker {$pid} is gone");
+        }
+    }
+
+    public function testAHugeLogIsCut(): void
+    {
+        $this->hold([self::job(1, 'spam')]);
+        $this->untilLogged('[cut by the agent]');
+
+        $log = $this->files('logs/*.log')[0];
+        clearstatcache();
+        self::assertLessThan(Pool::LOG_MAX_BYTES, filesize($log));
+        self::assertStringContainsString('the end of the spam', (string) file_get_contents($log));
+    }
+
+    public function testOldLogsAreRemovedAndStrayBatchFilesToo(): void
+    {
+        for ($i = 0; $i < 60; $i++) {
+            touch("{$this->dir}/logs/old-{$i}.log", 1000 + $i);
+        }
+        file_put_contents("{$this->dir}/batches/x.results.jsonl", "old\n");
+
+        $this->pool->reset();
+        $this->hold([self::job(1)]);
+        $this->until(fn() => $this->pool->held() === [] && $this->pool->pids() === []);
+
+        self::assertCount(Pool::LOGS_KEPT, $this->files('logs/*.log'));
+        self::assertFileDoesNotExist("{$this->dir}/logs/old-0.log");
+        self::assertFileExists("{$this->dir}/logs/old-59.log");
+        self::assertFileDoesNotExist("{$this->dir}/batches/x.results.jsonl");
+    }
+}

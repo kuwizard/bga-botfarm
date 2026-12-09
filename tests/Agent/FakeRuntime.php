@@ -13,6 +13,7 @@ final class FakeRuntime implements Runtime
     /** @var list<float> */
     public array $sleeps = [];
     public ?\Closure $stop = null;
+    private int $slept = 0;
     public int $pid = 4242;
     /** Sleeps before the stop signal; null never stops */
     public ?int $stopAfter = null;
@@ -31,7 +32,9 @@ final class FakeRuntime implements Runtime
             ($this->onSleep)($n);
         }
         // 250 ms ticks move a whole-second clock by one second every fourth sleep
-        if ($n % 4 === 0) {
+        $this->slept += (int) round($seconds * 1000);
+        while ($this->slept >= 1000) {
+            $this->slept -= 1000;
             $this->clock->advance(1);
         }
         if ($this->stopAfter !== null && $n >= $this->stopAfter && $this->stop !== null) {

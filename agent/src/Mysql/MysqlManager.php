@@ -45,6 +45,7 @@ final class MysqlManager
     public const int STOP_WAIT_S = 30;
 
     private bool $external = false;
+    private bool $up = false;
     private int $failures = 0;
     private int $nextCheckAt = 0;
     private bool $reportedExternalDown = false;
@@ -92,6 +93,12 @@ final class MysqlManager
         return $this->external;
     }
 
+    /** Whether the last look found a MySQL that answers: no game is started without one. */
+    public function isUp(): bool
+    {
+        return $this->up;
+    }
+
     /**
      * Makes sure a MySQL answers: uses the one that does, or starts one.
      *
@@ -100,6 +107,7 @@ final class MysqlManager
     public function ensureUp(): void
     {
         if ($this->probe->ping()) {
+            $this->up = true;
             $this->external = $this->ownPid() === null;
             if ($this->external) {
                 $this->note('mysql_external', 'A MySQL already answers on ' . self::HOST . ':' . self::PORT . ' and was not started by the agent: using it, and leaving it alone');
@@ -123,11 +131,13 @@ final class MysqlManager
         }
         $this->nextCheckAt = $now + self::CHECK_EVERY_S;
         if ($this->probe->ping()) {
+            $this->up = true;
             $this->failures = 0;
             $this->reportedExternalDown = false;
 
             return;
         }
+        $this->up = false;
         if (++$this->failures < self::FAILURES_BEFORE_RESTART) {
             return;
         }
@@ -174,6 +184,7 @@ final class MysqlManager
         if ($pid === null) {
             return false;
         }
+        $this->up = false;
         $this->system->kill($pid, SIGTERM);
         for ($i = 0; $i < self::STOP_WAIT_S && $this->system->alive($pid); $i++) {
             $this->runtime->sleep(1.0);
@@ -266,6 +277,7 @@ final class MysqlManager
         if (!$this->probe->ping()) {
             throw new \RuntimeException('mysqld runs, but ' . self::HOST . ':' . self::PORT . " does not answer as root/root; see {$paths->log()}");
         }
+        $this->up = true;
         $version = $this->version() ?? 'unknown version';
         $this->note('mysql_started', "MySQL {$version} started on " . self::HOST . ':' . self::PORT . ", data in {$paths->data}, buffer pool {$this->bufferPoolMb} MB");
     }

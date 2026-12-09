@@ -18,7 +18,12 @@ use Botfarm\Common\Version;
 use Botfarm\Agent\Config\AgentHome;
 use Botfarm\Agent\Mysql\MysqlManager;
 use Botfarm\Agent\Workspace\Workspaces;
+use Botfarm\Agent\Config\HostInfo;
+use Botfarm\Agent\Workers\Outbox;
+use Botfarm\Agent\Workers\Pool;
+use Botfarm\Agent\Workers\Work;
 use Botfarm\Common\Protocol\ProjectCode;
+use Botfarm\Common\Protocol\LeasedJob;
 use PHPUnit\Framework\TestCase;
 
 final class AgentTest extends TestCase
@@ -342,19 +347,18 @@ final class AgentTest extends TestCase
         $api = new ServerApi($this->http, 'http://s:8787', 'tok', Version::CURRENT);
         $this->workspaces = new Workspaces("{$this->dir}/workspaces", $this->system, $api, $log);
 
-        return new Agent($api, $collector, $this->events, $this->status, $this->runtime, $this->clock, $log, null, $this->workspaces);
+        $outbox = new Outbox();
+        $pool = new Pool("{$this->dir}/batches", "{$this->dir}/worker-logs", 'attic', $outbox, $this->system, $this->clock, $log, fn() => null);
+        $work = new Work($pool, $outbox, $this->workspaces, $api, HostInfo::gather($this->system, '8.4.4'), $this->clock, $log);
+
+        return new Agent($api, $collector, $this->events, $this->status, $this->runtime, $this->clock, $log, null, $this->workspaces, $work);
     }
 
     private function readyWorkspace(string $project, string $code): void
     {
         $dir = "{$this->dir}/workspaces/{$project}/{$code}";
-        $vendor = "{$this->dir}/workspaces/_vendor/" . str_repeat('a', 40) . '/vendor';
-        if (!is_dir($vendor)) {
-            mkdir($vendor, 0700, true);
-        }
-        mkdir($dir, 0700, true);
-        symlink('../../_vendor/' . str_repeat('a', 40) . '/vendor', "{$dir}/vendor");
-        touch("{$dir}/.ready");
+        mkdir("{$dir}/vendor", 0700, true);
+        file_put_contents("{$dir}/.ready", str_repeat('a', 40));
     }
 
     public function testTheHeartbeatListsTheReadyWorkspaces(): void
@@ -433,5 +437,77 @@ final class AgentTest extends TestCase
         $this->agent->tick();
 
         self::assertStringStartsWith('failed: purge_workspace is not supported', $this->http->calls[1]['body']['outcome']['6']);
+    }
+
+    public function testCancelDrainAndUndrainAreThePoolsCommands(): void
+    {
+        $agent = $this->agentWithWorkspaces();
+        $this->http->replies = [
+            FakeHttp::json(200, FakeHttp::heartbeatReply([
+                ['id' => 1, 'kind' => 'cancel_jobs', 'args' => ['jobs' => [5, 6]]],
+                ['id' => 2, 'kind' => 'drain', 'args' => []],
+                ['id' => 3, 'kind' => 'undrain', 'args' => []],
+                ['id' => 4, 'kind' => 'cancel_jobs', 'args' => []],
+            ])),
+            FakeHttp::json(200, []),
+        ];
+
+        $agent->tick();
+
+        $ack = array_values(array_filter($this->http->calls, static fn(array $c) => str_ends_with($c['url'], '/ack')))[0]['body'];
+        self::assertSame(['done', 'done', 'done', 'failed: cancel_jobs needs a list of jobs'], array_values($ack['outcome']));
+    }
+
+    public function testAPurgeDuringAPreparationIsRefused(): void
+    {
+        $agent = $this->agentWithWorkspaces();
+        $src = ['url' => '/api/agent/bundle/nemesis/a1b2c3d4e5/src.tar.gz', 'sha256' => str_repeat('a', 64), 'bytes' => 5];
+        $this->http->replies = [
+            FakeHttp::json(200, FakeHttp::heartbeatReply()),
+            FakeHttp::json(200, [
+                'jobs' => [(new LeasedJob(1, 'nemesis/20261206-100000', 'nemesis', 'a1b2c3d4e5', 'g', [1], 1, [], 10, 60, 1))->toArray()],
+                'bundles' => ['nemesis/a1b2c3d4e5' => ['src' => $src, 'vendor' => $src]],
+            ]),
+            FakeHttp::json(200, FakeHttp::heartbeatReply([['id' => 9, 'kind' => 'purge_workspace', 'args' => []]])),
+            FakeHttp::json(200, []),
+        ];
+        $this->http->files = [static function (): HttpReply {
+            \Fiber::suspend();
+            \Fiber::suspend();
+            \Fiber::suspend();
+
+            return new HttpReply(404, '{"error": "not_found", "message": "pruned"}');
+        }];
+
+        $agent->tick(); // the heartbeat, then the lease, whose download is under way
+        $this->clock->advance(5);
+        $agent->tick(); // the next heartbeat brings the purge
+
+        self::assertSame('preparing', $this->beats()[1]['state']);
+        self::assertSame([1], $this->beats()[1]['held']);
+        $ack = array_values(array_filter($this->http->calls, static fn(array $c) => str_ends_with($c['url'], '/ack')))[0]['body'];
+        self::assertStringStartsWith('failed: a workspace is being prepared', $ack['outcome']['9']);
+    }
+
+    public function testTheLoopTicksFasterWhileATaskIsUnderWayAndTheGoodbyeSendsResultsFirst(): void
+    {
+        $agent = $this->agentWithWorkspaces();
+        $this->http->replies = [
+            static function (): HttpReply {
+                \Fiber::suspend();
+
+                return FakeHttp::json(200, FakeHttp::heartbeatReply());
+            },
+            FakeHttp::json(200, [
+                'jobs' => [(new LeasedJob(1, 'nemesis/20261206-100000', 'nemesis', 'a1b2c3d4e5', 'g', [1], 1, [], 10, 60, 1))->toArray()],
+                'bundles' => new \stdClass(),
+            ]),
+            FakeHttp::json(200, ['accepted' => [1], 'duplicate' => [], 'rejected' => []]),
+        ];
+        $this->runtime->stopAfter = 1;
+
+        $agent->run();
+
+        self::assertSame([Agent::BUSY_TICK_S], $this->runtime->sleeps);
     }
 }

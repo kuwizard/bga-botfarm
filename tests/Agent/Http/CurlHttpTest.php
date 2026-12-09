@@ -167,4 +167,26 @@ final class CurlHttpTest extends TestCase
         $this->expectException(TransportError::class);
         (new CurlHttp())->download("http://127.0.0.1:{$this->port}/download", [], $this->target(), 0, 2.0);
     }
+
+    public function testInsideAFiberATransferYields(): void
+    {
+        $file = $this->target();
+        $replies = [];
+        $fiber = new \Fiber(function () use ($file, &$replies): void {
+            $http = new CurlHttp();
+            $replies[] = $http->post("http://127.0.0.1:{$this->port}/x", [], '{}', 5.0)->status;
+            $replies[] = $http->download("http://127.0.0.1:{$this->port}/download", [], $file, 0, 5.0)->status;
+        });
+        $fiber->start();
+        $yields = 0;
+        while (!$fiber->isTerminated()) {
+            $yields++;
+            $fiber->resume();
+        }
+
+        self::assertGreaterThan(0, $yields);
+        self::assertSame([200, 200], $replies);
+        self::assertSame(self::payload(), file_get_contents($file));
+        unlink($file);
+    }
 }

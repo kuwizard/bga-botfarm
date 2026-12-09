@@ -24,6 +24,9 @@ use Botfarm\Agent\Runtime\Runtime;
 use Botfarm\Agent\Runtime\SystemRuntime;
 use Botfarm\Agent\System\LocalSystem;
 use Botfarm\Agent\System\System;
+use Botfarm\Agent\Workers\Outbox;
+use Botfarm\Agent\Workers\Pool;
+use Botfarm\Agent\Workers\Work;
 use Botfarm\Agent\Workspace\Workspaces;
 use Botfarm\Common\Clock;
 use Botfarm\Common\Json;
@@ -43,6 +46,9 @@ final class AgentCli
     public const int OK = 0;
     public const int FAILED = 1;
     public const int USAGE = 2;
+
+    /** The workers of `run`: the metrics ask it for their pids */
+    private ?Pool $pool = null;
 
     private const string USAGE_TEXT = <<<'TXT'
         Usage: botfarm-agent <command>
@@ -176,13 +182,19 @@ final class AgentCli
         $collector = new MetricsCollector(
             $this->system,
             $home->workspaces(),
-            fn() => [],
+            fn() => $this->pool?->pids() ?? [],
             fn() => $this->mysqlPid($home),
             HostInfo::isWsl($this->system) ? new HostSampler($this->system, $this->clock) : null,
         );
         $api = new ServerApi($this->http, $config->server, $config->token, Version::CURRENT);
 
-        return (new Agent($api, $collector, $events, $statusFile, $this->runtime, $this->clock, $log, $this->mysqlManager($home, $log, $events), new Workspaces($home->workspaces(), $this->system, $api, $log)))->run();
+        $mysql = $this->mysqlManager($home, $log, $events);
+        $workspaces = new Workspaces($home->workspaces(), $this->system, $api, $log);
+        $outbox = new Outbox();
+        $this->pool = new Pool($home->batches(), $home->workerLogs(), $config->name, $outbox, $this->system, $this->clock, $log, $collector->rssMb(...));
+        $work = new Work($this->pool, $outbox, $workspaces, $api, HostInfo::gather($this->system, $mysql->version()), $this->clock, $log);
+
+        return (new Agent($api, $collector, $events, $statusFile, $this->runtime, $this->clock, $log, $mysql, $workspaces, $work))->run();
     }
 
     private function mysqlManager(AgentHome $home, Log $log, Events $events): MysqlManager

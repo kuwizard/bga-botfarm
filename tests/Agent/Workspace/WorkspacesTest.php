@@ -129,7 +129,8 @@ final class WorkspacesTest extends TestCase
             mkdir("{$this->root}/_vendor/{$key}/vendor", 0700, true);
         }
         touch("{$this->root}/_vendor/{$key}/.ready");
-        symlink("../../_vendor/{$key}/vendor", "{$dir}/vendor");
+        mkdir("{$dir}/vendor");
+        file_put_contents("{$dir}/.ready", $key);
         touch("{$dir}/.ready", $mtime);
     }
 
@@ -158,8 +159,9 @@ final class WorkspacesTest extends TestCase
         self::assertNull($this->workspaces->preparing());
         self::assertSame('<?php // ' . self::CODE, file_get_contents("{$dir}/src/Game.php"));
         self::assertSame('<?php // vendor', file_get_contents("{$dir}/vendor/autoload.php"));
-        self::assertSame('../../_vendor/' . self::KEY . '/vendor', readlink("{$dir}/vendor"));
-        self::assertFileExists("{$dir}/.ready");
+        self::assertFalse(is_link("{$dir}/vendor"), 'a real directory, or Composer looks for the game in _vendor');
+        self::assertSame(fileinode("{$this->root}/_vendor/" . self::KEY . '/vendor/autoload.php'), fileinode("{$dir}/vendor/autoload.php"), 'hard links');
+        self::assertSame(self::KEY, file_get_contents("{$dir}/.ready"));
         self::assertFileExists("{$this->root}/_vendor/" . self::KEY . '/.ready');
         self::assertSame([], glob("{$this->root}/_downloads/*"), 'the tarballs are deleted once extracted');
         self::assertEquals([new ProjectCode('nemesis', self::CODE)], $this->workspaces->ready());
@@ -194,7 +196,7 @@ final class WorkspacesTest extends TestCase
         $b = $this->workspaces->ensure('nemesis', 'b2c3d4e5f6', $second, $this->host());
 
         self::assertCount(3, $this->http->downloads, 'the vendor was fetched once');
-        self::assertSame(realpath("{$a}/vendor"), realpath("{$b}/vendor"));
+        self::assertSame(fileinode("{$a}/vendor/autoload.php"), fileinode("{$b}/vendor/autoload.php"));
     }
 
     public function testACorruptDownloadIsFetchedAgainFromTheStart(): void
@@ -347,18 +349,58 @@ final class WorkspacesTest extends TestCase
         self::assertFileExists("{$dir}/src/Game.php");
     }
 
-    public function testAWorkspaceWhoseVendorWasDeletedIsNotReady(): void
+    public function testAWorkspaceWithE3sLinkedVendorIsMadeAgain(): void
     {
         [$bundle, $src, $vendor] = $this->bundle();
-        $this->http->files = [$src, $vendor, $src, $vendor];
+        $this->http->files = [$src, $vendor, $src];
         $dir = $this->workspaces->ensure('nemesis', self::CODE, $bundle, $this->host());
-        self::rm("{$this->root}/_vendor");
+        self::rm("{$dir}/vendor");
+        symlink('../../_vendor/' . self::KEY . '/vendor', "{$dir}/vendor");
 
         self::assertSame([], $this->workspaces->ready());
         $this->workspaces->ensure('nemesis', self::CODE, $bundle, $this->host());
 
-        self::assertCount(4, $this->http->downloads, 'made again');
+        self::assertFalse(is_link("{$dir}/vendor"));
         self::assertFileExists("{$dir}/vendor/autoload.php");
+    }
+
+    public function testALinkInsideTheVendorStaysALinkAndABlockedOneFails(): void
+    {
+        [$bundle, $src] = $this->bundle();
+        mkdir("{$this->root}/_vendor/" . self::KEY . '/vendor/sub', 0700, true);
+        symlink('sub', "{$this->root}/_vendor/" . self::KEY . '/vendor/alias');
+        touch("{$this->root}/_vendor/" . self::KEY . '/.ready');
+        $this->http->files = [$src];
+
+        $dir = $this->workspaces->ensure('nemesis', self::CODE, $bundle, $this->host());
+        self::assertSame('sub', readlink("{$dir}/vendor/alias"));
+
+        // A src bundle with its own vendor file in the way
+        $blocked = $this->tarball(['botfarm.json' => '{}', 'vendor' => 'a file']);
+        $this->http->files = [$blocked];
+        $this->expectException(WorkspaceException::class);
+        $this->expectExceptionMessage('Cannot link');
+        $this->workspaces->ensure('nemesis', 'b2c3d4e5f6', new Bundle(self::file($bundle->src->url, $blocked), $bundle->vendor), $this->host());
+    }
+
+    public function testExtractionYieldsInsideAFiber(): void
+    {
+        [$bundle, $src, $vendor] = $this->bundle();
+        $this->http->files = [$src, $vendor];
+        $dir = null;
+        $fiber = new \Fiber(function () use ($bundle, &$dir): void {
+            $dir = $this->workspaces->ensure('nemesis', self::CODE, $bundle, $this->host());
+        });
+        $fiber->start();
+        $yields = 0;
+        while (!$fiber->isTerminated()) {
+            $yields++;
+            usleep(1000);
+            $fiber->resume();
+        }
+
+        self::assertGreaterThan(0, $yields, 'tar runs while the loop goes on');
+        self::assertFileExists("{$dir}/.ready");
     }
 
     public function testATarballThatCannotBeExtracted(): void

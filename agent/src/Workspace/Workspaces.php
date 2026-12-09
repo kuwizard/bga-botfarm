@@ -21,18 +21,23 @@ use Botfarm\Common\Requirements;
  * The code a worker runs on (PLAN.md §7.2 E3, D-BF-6):
  *
  * ```
- * workspaces/<project>/<code>/          the src bundle, extracted; `.ready` is written last
- *                         vendor  →  ../../_vendor/<key>/vendor
+ * workspaces/<project>/<code>/          the src bundle, extracted; `.ready` (the vendor's key) is written last
+ *                         vendor/       hard links to the files of `_vendor/<key>/vendor`
  * workspaces/_vendor/<key>/vendor/      the vendor bundle, shared by every code with the same lock
  * workspaces/_downloads/<sha256>.part   a download in progress, resumed after a break
  * ```
+ *
+ * `vendor/` must be a real directory, not a link to the shared one: Composer finds the game's own
+ * classes from `dirname(dirname(__DIR__))` of `vendor/composer/`, and PHP's `__DIR__` follows links, so
+ * through a link they were looked for under `_vendor/<key>/` (E4, seen with Nemesis). Hard links cost
+ * no disk.
  *
  * A workspace without `.ready` is an interrupted one: it is deleted and made again, never used.
  * Everything here is plain files, so the tests run it on a temporary directory with a real `tar`;
  * only the HTTP call is faked (through {@see ServerApi}).
  *
- * The downloads block (blocking curl) until E4 moves the HTTP to `curl_multi`: no heartbeat goes out
- * meanwhile, and the `preparing` state of §4.3 can't show yet. {@see preparing()} is what E4 reads.
+ * Inside a Fiber (the agent's lease task) the download and `tar` yield to the loop, so the workers are
+ * watched and the heartbeats go out, with state `preparing`, while a bundle arrives.
  */
 final class Workspaces
 {
@@ -82,6 +87,7 @@ final class Workspaces
         $dir = $this->path($project, $code);
         if ($this->isReady($dir)) {
             touch("{$dir}/.ready");
+            clearstatcache();
 
             return $dir;
         }
@@ -94,10 +100,8 @@ final class Workspaces
             $this->checkRequirements($project, $dir, $host);
             $key = $this->vendorKey($bundle->vendor);
             $this->ensureVendor($key, $bundle->vendor);
-            if (!symlink("../../_vendor/{$key}/vendor", "{$dir}/vendor")) {
-                throw new WorkspaceException("Cannot link {$dir}/vendor");
-            }
-            if (file_put_contents("{$dir}/.ready", $code) === false) {
+            self::linkTree("{$this->root}/_vendor/{$key}/vendor", "{$dir}/vendor");
+            if (file_put_contents("{$dir}/.ready", $key) === false) {
                 throw new WorkspaceException("Cannot write {$dir}/.ready");
             }
         } catch (WorkspaceException $e) {
@@ -173,8 +177,8 @@ final class Workspaces
 
     private function isReady(string $dir): bool
     {
-        // is_dir follows the link: a workspace whose vendor was deleted is not ready
-        return is_file("{$dir}/.ready") && is_dir("{$dir}/vendor");
+        // A linked `vendor` is E3's layout, which could not load the game's classes: made again
+        return is_file("{$dir}/.ready") && is_dir("{$dir}/vendor") && !is_link("{$dir}/vendor");
     }
 
     /**
@@ -220,9 +224,45 @@ final class Workspaces
     /** @throws WorkspaceException */
     private function extract(string $tarball, string $into): void
     {
-        if (!$this->system->ensureDir($into) || $this->system->run(['tar', '-xzf', $tarball, '-C', $into]) === null) {
+        if (!$this->system->ensureDir($into) || !$this->untar($tarball, $into)) {
             self::removeTree($into);
             throw new WorkspaceException("Cannot extract {$tarball} into {$into} (disk full, or no tar?)");
+        }
+    }
+
+    private function untar(string $tarball, string $into): bool
+    {
+        $tar = $this->system->start(['tar', '-xzf', $tarball, '-C', $into]);
+        while (!$tar->finished()) {
+            if (\Fiber::getCurrent() !== null) {
+                \Fiber::suspend();
+            } else {
+                usleep(10_000);
+            }
+        }
+
+        return $tar->output() !== null;
+    }
+
+    /**
+     * `$from` as a tree of real directories and hard-linked files at `$to`.
+     *
+     * @throws WorkspaceException
+     */
+    private static function linkTree(string $from, string $to): void
+    {
+        if (is_link($from)) {
+            $ok = @symlink((string) readlink($from), $to);
+        } elseif (is_dir($from)) {
+            $ok = @mkdir($to, 0700);
+            foreach ($ok ? self::entries($from) : [] as $name) {
+                self::linkTree("{$from}/{$name}", "{$to}/{$name}");
+            }
+        } else {
+            $ok = @link($from, $to);
+        }
+        if (!$ok) {
+            throw new WorkspaceException("Cannot link {$to}");
         }
     }
 
@@ -306,9 +346,7 @@ final class Workspaces
                     || ($only !== null && $only !== $project)
                     || ($this->isReady($dir) && $kept++ < $keepNewest);
                 if ($keep) {
-                    if (preg_match('#/_vendor/([0-9a-f]{40})/vendor$#D', (string) readlink("{$dir}/vendor"), $m) === 1) {
-                        $linked[$m[1]] = true;
-                    }
+                    $linked[trim((string) @file_get_contents("{$dir}/.ready"))] = true;
                     continue;
                 }
                 self::removeTree($dir);

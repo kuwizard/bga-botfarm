@@ -27,8 +27,8 @@ final class SchedulerTest extends SchedulerTestCase
         self::assertCount(15, $reply->jobs);
         $first = $reply->jobs[0];
         self::assertSame(
-            [1, $run, 'nemesis', '0123456789', '2p, seed 1', [2, 1], 1, ['BOT_CANT_LOSE' => '0.5'], 10, 1800],
-            [$first->job, $first->run, $first->project, $first->code, $first->name, $first->data, $first->seed, $first->env, $first->batchSize, $first->jobTimeoutS],
+            [1, $run, 'nemesis', '0123456789', '2p, seed 1', [2, 1], 1, ['BOT_CANT_LOSE' => '0.5'], 10, 1800, 1],
+            [$first->job, $first->run, $first->project, $first->code, $first->name, $first->data, $first->seed, $first->env, $first->batchSize, $first->jobTimeoutS, $first->attempt],
         );
         self::assertSame(range(1, 15), array_map(static fn($j): int => $j->job, $reply->jobs));
         self::assertSame(['nemesis/0123456789'], array_keys($reply->bundles));

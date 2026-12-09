@@ -10,11 +10,13 @@ use Botfarm\Agent\Http\ServerApi;
 use Botfarm\Agent\Metrics\MetricsCollector;
 use Botfarm\Agent\Mysql\MysqlManager;
 use Botfarm\Agent\Runtime\Runtime;
+use Botfarm\Agent\Workers\Work;
 use Botfarm\Agent\Workspace\Workspaces;
 use Botfarm\Common\Clock;
 use Botfarm\Common\Log;
 use Botfarm\Common\Protocol\AckRequest;
 use Botfarm\Common\Protocol\AgentState;
+use Botfarm\Common\Protocol\ClientSettings;
 use Botfarm\Common\Protocol\Command;
 use Botfarm\Common\Protocol\CommandKind;
 use Botfarm\Common\Protocol\Goodbye;
@@ -25,27 +27,28 @@ use Botfarm\Common\Time;
 use Botfarm\Common\Version;
 
 /**
- * The agent's loop (PLAN.md §7.2), as far as E1 goes: it ticks every 250 ms and sends a heartbeat
- * every 5 s with its metrics and events. No jobs yet (E4), so its state is always `idle`.
+ * The agent's loop (PLAN.md §7.2): it ticks every 250 ms, keeps the workers going ({@see Work}) and
+ * sends a heartbeat every 5 s. The slow calls run as {@see Tasks}, so none of them stops the loop.
  *
- * - A server that can't be reached is retried at 1 s, 2 s, 4 s … 30 s; nothing else stops.
+ * - A server that can't be reached is retried at 1 s, 2 s, 4 s … 30 s; the games go on.
  * - MySQL (E2): started at the beginning if none answers, checked every 10 s, and `restart_mysql`
  *   restarts it. A MySQL that can't be started is an error event, not the end of the agent: the
- *   heartbeats go on, so the dashboard shows why.
+ *   heartbeats go on, so the dashboard shows why. No job is leased or started without one.
  * - Workspaces (E3): old ones are cleared at the start, `projects_ready` lists the ready ones, the free
- *   disk is watched (below 2 GB a warning goes out; the pool of E4 reads `Workspaces::checkDisk`'s
- *   answer before it leases), and `purge_workspace` empties them. Preparing one is E4's call.
+ *   disk is watched (below 2 GB nothing is leased), and `purge_workspace` empties them.
+ * - Jobs (E4): `cancel_jobs`, `drain` and `undrain` are the pool's.
  * - The other commands are acked `failed: …`: this agent doesn't know them yet (§4.8). An id
  *   that comes again is acked with the same outcome.
- * - On SIGTERM/SIGINT it sends the goodbye (`state: stopping`, `reason: shutdown`) with a 3 s
- *   timeout and exits (§4.3). The steps that stop workers and post results have nothing to do
- *   until E4.
+ * - On SIGTERM/SIGINT it stops the workers, sends the finished results and then the goodbye
+ *   (`state: stopping`, `reason: shutdown`), 3 s timeouts each, and exits (§4.3).
  */
 final class Agent
 {
     public const float TICK_S = 0.25;
     public const int HEARTBEAT_EVERY_S = 5;
     public const float GOODBYE_TIMEOUT_S = 3.0;
+    /** The loop's pause while a task is under way: the transfer itself waits for its bytes */
+    public const float BUSY_TICK_S = 0.01;
 
     private bool $stopRequested = false;
     private int $nextBeatAt = 0;
@@ -60,6 +63,12 @@ final class Agent
     private ?array $metrics = null;
     /** @var array<int, string> command id → the outcome already sent for it */
     private array $acked = [];
+    /** @var array<string, true> */
+    private array $reportedUnreadable = [];
+    /** False while the disk is short (E3): nothing is leased then */
+    private bool $diskOk = true;
+    private ?ClientSettings $clientSettings = null;
+    private readonly Tasks $tasks;
 
     public function __construct(
         private readonly ServerApi $api,
@@ -71,7 +80,9 @@ final class Agent
         private readonly Log $log,
         private readonly ?MysqlManager $mysql = null,
         private readonly ?Workspaces $workspaces = null,
+        private readonly ?Work $work = null,
     ) {
+        $this->tasks = new Tasks();
         $this->backoff = new Backoff();
         $this->startedAt = Time::format($clock->now());
     }
@@ -84,12 +95,11 @@ final class Agent
         });
         $this->log->info('agent_start', 'Agent ' . Version::CURRENT . ' started', ['pid' => $this->runtime->pid()]);
         $this->startMysql();
-        // E6 will pass the codes of the jobs it resumes from spool/held.json here
-        $this->workspaces?->gc([]);
+        $this->work?->start();
         while (!$this->stopRequested) {
             $this->tick();
             if (!$this->stopRequested) {
-                $this->runtime->sleep(self::TICK_S);
+                $this->runtime->sleep($this->tasks->any() ? self::BUSY_TICK_S : self::TICK_S);
             }
         }
         $this->goodbye();
@@ -101,8 +111,18 @@ final class Agent
     public function tick(): void
     {
         $this->mysql?->tick();
+        $this->tasks->resume();
         if ($this->clock->now()->getTimestamp() >= $this->nextBeatAt) {
-            $this->heartbeat();
+            $this->tasks->start('heartbeat', fn() => $this->heartbeat());
+        }
+        if (!$this->stopRequested) {
+            $this->work?->tick(
+                $this->clientSettings,
+                $this->lastOkAt !== null && $this->lastError === null && $this->diskOk,
+                $this->mysql?->isUp() ?? true,
+                $this->tasks,
+                fn(): bool => $this->stopRequested,
+            );
         }
     }
 
@@ -111,13 +131,14 @@ final class Agent
         $now = $this->clock->now();
         $this->lastBeatAt = Time::format($now);
         $events = $this->events->pending();
-        $request = $this->request(AgentState::Idle, null, $events);
+        $state = $this->work?->state() ?? AgentState::Idle;
+        $request = $this->request($state, null, $events);
         try {
             $reply = $this->api->heartbeat($request);
         } catch (ApiException $e) {
             $this->failed($e);
             $this->nextBeatAt = $now->getTimestamp() + $this->backoff->next();
-            $this->writeStatus(AgentState::Idle);
+            $this->writeStatus($state);
 
             return;
         }
@@ -130,7 +151,8 @@ final class Agent
         $this->lastOkAt = $this->lastBeatAt;
         $this->nextBeatAt = $now->getTimestamp() + self::HEARTBEAT_EVERY_S;
         $this->settings = $reply->settings->toArray();
-        $this->writeStatus(AgentState::Idle);
+        $this->clientSettings = $reply->settings;
+        $this->writeStatus($state);
         $this->handleCommands($reply);
     }
 
@@ -186,11 +208,26 @@ final class Agent
             } catch (\RuntimeException $e) {
                 $outcome = "failed: {$e->getMessage()}";
             }
-        } elseif ($command->knownKind() === CommandKind::PurgeWorkspace && $this->workspaces !== null) {
+        } elseif ($command->knownKind() === CommandKind::PurgeWorkspace && $this->work !== null) {
             $project = $command->args['project'] ?? null;
-            // No job is held before E4: nothing needs to be spared
-            $removed = $this->workspaces->purge(is_string($project) ? $project : null, []);
-            $this->log->info('command_done', "Command {$command->id}: purged " . count($removed) . ' workspace(s)');
+            $project = is_string($project) ? $project : null;
+            $removed = $this->work->purge($project);
+            if ($removed !== null) {
+                $this->log->info('command_done', "Command {$command->id}: purged {$removed} workspace(s)");
+
+                return 'done';
+            }
+            $outcome = 'failed: a workspace is being prepared; try again';
+        } elseif ($command->knownKind() === CommandKind::CancelJobs && $this->work !== null) {
+            $jobs = $command->args['jobs'] ?? null;
+            if (is_array($jobs)) {
+                $this->work->cancel(array_values(array_filter($jobs, is_int(...))));
+
+                return 'done';
+            }
+            $outcome = 'failed: cancel_jobs needs a list of jobs';
+        } elseif (in_array($command->knownKind(), [CommandKind::Drain, CommandKind::Undrain], true) && $this->work !== null) {
+            $this->work->drain($command->knownKind() === CommandKind::Drain);
 
             return 'done';
         } else {
@@ -204,6 +241,7 @@ final class Agent
     /** §4.3's goodbye: the last heartbeat, 3 s at most, whether or not it gets through. */
     private function goodbye(): void
     {
+        $this->work?->shutdown($this->runtime, self::GOODBYE_TIMEOUT_S);
         $request = $this->request(AgentState::Stopping, new Goodbye(GoodbyeReason::Shutdown), $this->events->pending());
         try {
             $this->api->heartbeat($request, self::GOODBYE_TIMEOUT_S);
@@ -219,7 +257,7 @@ final class Agent
     {
         $metrics = $this->metricsCollector->collect();
         $this->metrics = $metrics->toArray();
-        $this->leasingAllowed = $this->workspaces?->checkDisk($metrics->diskFreeMb) ?? true;
+        $this->diskOk = $this->workspaces?->checkDisk($metrics->diskFreeMb) ?? true;
         foreach ($this->metricsCollector->unreadable() as $name) {
             // Said once per start: the metric is reported as 0 meanwhile
             if (!isset($this->reportedUnreadable[$name])) {
@@ -228,17 +266,22 @@ final class Agent
             }
         }
 
-        return new HeartbeatRequest(Version::CURRENT, $state, $metrics, [], [], $this->workspaces?->ready() ?? [], $events, 0, $goodbye);
+        return new HeartbeatRequest(
+            Version::CURRENT,
+            $state,
+            $metrics,
+            $this->work?->held() ?? [],
+            $this->work?->running() ?? [],
+            $this->workspaces?->ready() ?? [],
+            $events,
+            $this->work?->spooled() ?? 0,
+            $goodbye,
+        );
     }
-
-    /** @var array<string, true> */
-    private array $reportedUnreadable = [];
-    /** False while the disk is short (E3): the pool of E4 leases nothing then */
-    private bool $leasingAllowed = true;
 
     public function leasingAllowed(): bool
     {
-        return $this->leasingAllowed;
+        return $this->diskOk;
     }
 
     private function writeStatus(AgentState $state): void

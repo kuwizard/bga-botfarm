@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Botfarm\Common\Protocol;
 
-/** One leased job (§4.3): one game of one run, on one exact code. Lenient. */
+/**
+ * One leased job (§4.3): one game of one run, on one exact code. Lenient. `attempt` is the number this
+ * lease gave the job: the agent sends it back with the result (§4.4).
+ */
 final readonly class LeasedJob implements Dto
 {
     /**
@@ -22,13 +25,14 @@ final readonly class LeasedJob implements Dto
         public array $env,
         public int $batchSize,
         public int $jobTimeoutS,
+        public int $attempt,
     ) {
     }
 
     public static function fromArray(mixed $data, ?string $path = null): static
     {
         $r = Reader::of($data, $path ?? 'job', [
-            'job', 'run', 'project', 'code', 'name', 'data', 'seed', 'env', 'batch_size', 'job_timeout_s',
+            'job', 'run', 'project', 'code', 'name', 'data', 'seed', 'env', 'batch_size', 'job_timeout_s', 'attempt',
         ], strict: false);
 
         return new static(
@@ -42,6 +46,7 @@ final readonly class LeasedJob implements Dto
             $r->mapOf('env', fn(mixed $v, string $p) => Reader::checkString($v, $p, null), '/^[A-Z_][A-Z0-9_]*$/D'),
             $r->int('batch_size', min: 1),
             $r->int('job_timeout_s', min: 1),
+            $r->int('attempt', min: 1),
         );
     }
 
@@ -58,6 +63,7 @@ final readonly class LeasedJob implements Dto
             'env' => $this->env,
             'batch_size' => $this->batchSize,
             'job_timeout_s' => $this->jobTimeoutS,
+            'attempt' => $this->attempt,
         ];
     }
 }

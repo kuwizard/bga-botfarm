@@ -12,7 +12,11 @@ use Botfarm\Common\Protocol\EnrollResponse;
 use Botfarm\Common\Protocol\ErrorResponse;
 use Botfarm\Common\Protocol\HeartbeatRequest;
 use Botfarm\Common\Protocol\HeartbeatResponse;
+use Botfarm\Common\Protocol\LeaseRequest;
+use Botfarm\Common\Protocol\LeaseResponse;
 use Botfarm\Common\Protocol\ProtocolException;
+use Botfarm\Common\Protocol\ResultsRequest;
+use Botfarm\Common\Protocol\ResultsResponse;
 
 /** The agent's calls to the server (PLAN.md §4.3): typed, with every failure as an {@see ApiException}. */
 final class ServerApi
@@ -47,6 +51,20 @@ final class ServerApi
     public function ack(AckRequest $request): void
     {
         $this->post('/api/agent/ack', $request, self::TIMEOUT_S, bearer: true);
+    }
+
+    public function lease(LeaseRequest $request): LeaseResponse
+    {
+        $data = $this->post('/api/agent/lease', $request, self::TIMEOUT_S, bearer: true);
+
+        return $this->parsed(fn() => LeaseResponse::fromArray($data), 'lease');
+    }
+
+    public function results(ResultsRequest $request, float $timeoutS = self::TIMEOUT_S): ResultsResponse
+    {
+        $data = $this->post('/api/agent/results', $request, $timeoutS, bearer: true);
+
+        return $this->parsed(fn() => ResultsResponse::fromArray($data), 'results');
     }
 
     /**
