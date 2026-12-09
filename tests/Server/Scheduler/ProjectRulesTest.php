@@ -24,30 +24,31 @@ final class ProjectRulesTest extends TestCase
     {
         $rules = ProjectRules::of(self::project([
             'requires' => ['php' => '>=8.4', 'extensions' => ['mysqli'], 'mysql' => '8.4'],
-            'bot' => ['batch_size' => 10, 'job_timeout_s' => 1800],
+            'bot' => ['batch_size' => 10, 'job_timeout_s' => 1800, 'worker_budget_mb' => 450],
             'results' => ['tally' => ['round', 'end', 'winner']],
         ]));
 
-        self::assertSame([10, 1800, ['round', 'end', 'winner']], [$rules->batchSize, $rules->jobTimeoutS, $rules->compareKeys]);
+        self::assertSame([10, 1800, 450, ['round', 'end', 'winner']], [$rules->batchSize, $rules->jobTimeoutS, $rules->workerBudgetMb, $rules->compareKeys]);
         self::assertEquals(new Requirements('>=8.4', ['mysqli'], '8.4'), $rules->requires);
     }
 
     public function testDefaults(): void
     {
-        $rules = ProjectRules::of(self::project(['bot' => ['batch_size' => 1, 'job_timeout_s' => 1], 'results' => ['tally' => []]]));
+        $rules = ProjectRules::of(self::project(['bot' => ['batch_size' => 1, 'job_timeout_s' => 1, 'worker_budget_mb' => 300], 'results' => ['tally' => []]]));
 
         self::assertEquals(new Requirements(), $rules->requires);
         self::assertSame(ProjectRules::DEFAULT_COMPARE, $rules->compareKeys);
-        self::assertSame(['round', 'end'], ProjectRules::of(self::project(['bot' => ['batch_size' => 1, 'job_timeout_s' => 1]]))->compareKeys);
+        self::assertSame(['round', 'end'], ProjectRules::of(self::project(['bot' => ['batch_size' => 1, 'job_timeout_s' => 1, 'worker_budget_mb' => 300]]))->compareKeys);
     }
 
     /** @return iterable<string, array{array<string, mixed>, string}> */
     public static function bad(): iterable
     {
-        $bot = ['batch_size' => 10, 'job_timeout_s' => 60];
+        $bot = ['batch_size' => 10, 'job_timeout_s' => 60, 'worker_budget_mb' => 300];
         yield 'no bot' => [[], 'bot is missing'];
         yield 'batch 0' => [['bot' => ['batch_size' => 0, 'job_timeout_s' => 60]], 'bot.batch_size is not a positive integer'];
         yield 'timeout text' => [['bot' => ['batch_size' => 1, 'job_timeout_s' => '60']], 'bot.job_timeout_s is not a positive integer'];
+        yield 'budget zero' => [['bot' => ['batch_size' => 1, 'job_timeout_s' => 60, 'worker_budget_mb' => 0]], 'bot.worker_budget_mb is not a positive integer'];
         yield 'requires list' => [['bot' => $bot, 'requires' => 'php'], 'requires is not an object'];
         yield 'php number' => [['bot' => $bot, 'requires' => ['php' => 8.4]], 'requires has a value of the wrong type'];
         yield 'mysql number' => [['bot' => $bot, 'requires' => ['mysql' => 8]], 'requires has a value of the wrong type'];

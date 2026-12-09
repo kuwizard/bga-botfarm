@@ -6,6 +6,7 @@ namespace Botfarm\Agent\Workers;
 
 use Botfarm\Agent\Backoff;
 use Botfarm\Agent\Config\HostInfo;
+use Botfarm\Agent\Guard\MemoryGuard;
 use Botfarm\Agent\Http\ApiException;
 use Botfarm\Agent\Http\ServerApi;
 use Botfarm\Agent\Runtime\Runtime;
@@ -52,6 +53,7 @@ final class Work
         private readonly HostInfo $host,
         private readonly Clock $clock,
         private readonly Log $log,
+        private readonly ?MemoryGuard $guard = null,
     ) {
         $this->leaseBackoff = new Backoff();
         $this->postBackoff = new Backoff();
@@ -72,14 +74,15 @@ final class Work
      */
     public function tick(?ClientSettings $settings, bool $mayLease, bool $mysqlUp, Tasks $tasks, \Closure $stopping): void
     {
-        // §7.2 E4: 2 × threads is the measured optimum (§1); E5's guard will lower it
-        $target = $settings->maxWorkers ?? 2 * $this->host->threads;
-        $this->pool->tick($target, $mysqlUp, $stopping);
+        // E5's guard applies the memory-sized automatic target and its pressure reductions.
+        $target = $this->guard?->target($settings) ?? ($settings->maxWorkers ?? 2 * $this->host->threads);
+        $this->pool->tick($target, $mysqlUp && ($this->guard?->mayStart() ?? true), $stopping);
         $now = $this->clock->now()->getTimestamp();
         if ($this->outbox->count() > 0 && $now >= $this->nextPostAt) {
             $tasks->start('results', fn() => $this->post());
         }
-        if ($settings === null || $settings->paused || $this->draining || !$mayLease || !$mysqlUp || $now < $this->nextLeaseAt) {
+        if ($settings === null || $settings->paused || $this->draining || !$mayLease || !$mysqlUp
+            || ($this->guard !== null && !$this->guard->allowsLeasing()) || $now < $this->nextLeaseAt) {
             return;
         }
         $free = $this->pool->freeSlots($target);
@@ -87,6 +90,12 @@ final class Work
             $want = $free * ($settings->batchSizeOverride ?? $this->batchSize);
             $tasks->start('lease', fn() => $this->lease($want));
         }
+    }
+
+    /** @return array{pid: int, jobs: list<int>}|null */
+    public function killNewestForMemory(): ?array
+    {
+        return $this->pool->killNewestForMemory();
     }
 
     /** @param list<int> $jobs */
@@ -114,6 +123,9 @@ final class Work
 
     public function state(): AgentState
     {
+        if ($this->guard?->paused()) {
+            return AgentState::MemoryPaused;
+        }
         $held = $this->pool->held() !== [];
 
         return match (true) {
@@ -132,7 +144,15 @@ final class Work
      */
     public function held(): array
     {
+        if ($this->guard?->paused()) {
+            return $this->outbox->jobIds();
+        }
         return array_values(array_unique([...$this->pool->held(), ...$this->outbox->jobIds()]));
+    }
+
+    public function pauseForMemory(): void
+    {
+        $this->pool->pauseForMemory();
     }
 
     /** @return list<RunningJob> */

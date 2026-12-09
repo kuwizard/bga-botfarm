@@ -164,6 +164,51 @@ final class Pool
     }
 
     /**
+     * E5's critical-memory path: kill the newest worker that isn't already being stopped. All its
+     * unfinished jobs get `error {kind: memory}` when it exits (§4.4: no attempt is counted).
+     * Null means there was no new worker to kill, so the guard must not count a kill.
+     *
+     * @return array{pid: int, jobs: list<int>}|null the process and its unfinished jobs
+     */
+    public function killNewestForMemory(): ?array
+    {
+        foreach (array_reverse($this->running) as $batch) {
+            // The guard runs before the normal reap: an already-dead worker is not another kill.
+            if ($batch->killed || !$batch->process->running()) {
+                continue;
+            }
+            $batch->memoryKilled = true;
+            // At the critical memory floor, waiting through SIGTERM's grace period can
+            // leave the machine thrashing and let another sample kill another worker.
+            $batch->killed = true;
+            $batch->killAt = $this->clock->now()->getTimestamp();
+            $batch->process->signal(SIGKILL);
+
+            return ['pid' => $batch->process->pid, 'jobs' => array_keys($batch->jobs)];
+        }
+
+        return null;
+    }
+
+    /** Stop all remaining held work when the guard trips its self-pause circuit breaker. */
+    public function pauseForMemory(): void
+    {
+        foreach ($this->queued as $job) {
+            $this->error($job, ErrorKind::Memory, 'The agent paused because repeated workers were killed by memory pressure');
+        }
+        $this->queued = [];
+        foreach ($this->running as $batch) {
+            if ($batch->killed || !$batch->process->running()) {
+                continue;
+            }
+            $batch->memoryKilled = true;
+            $batch->killed = true;
+            $batch->killAt = $this->clock->now()->getTimestamp();
+            $batch->process->signal(SIGKILL);
+        }
+    }
+
+    /**
      * `cancel_jobs`: queued ones are dropped at once; a worker playing a batch with one of them is
      * killed, and its other games are batched again.
      *
@@ -362,6 +407,14 @@ final class Pool
                 $this->cancelled($batch->jobs[$id]);
                 unset($batch->jobs[$id]);
             }
+        }
+        if ($batch->memoryKilled) {
+            // Unlike a crash, this is not one game's fault: every unfinished job is re-queued by
+            // the server as a memory error, without using up an attempt (§4.4, §7.2 E5).
+            foreach ($batch->jobs as $job) {
+                $this->error($job, ErrorKind::Memory, 'The agent killed this worker because available memory was below the critical floor');
+            }
+            $batch->jobs = [];
         }
         $blamed = $batch->timedOut !== null ? ($batch->jobs[$batch->timedOut] ?? null) : ($batch->killed ? null : $batch->current());
         if ($blamed !== null) {

@@ -18,14 +18,13 @@ next one starts.** Each instance reads §0–§4, its own block's section and th
 names. It asks the open questions its commit depends on (§11) before writing code. When it finishes,
 it updates the "Current position" line below.
 
-**Current position:** E4 done (`agent/src/Workers`: `Pool`, `Work`, `Outbox`, `WorkerProcess`, `WorkerSpec`; `agent/src/Tasks` and `curl_multi`, so no HTTP call or bundle stops the loop; `cancel_jobs`, `drain`, `undrain`; §4.3's lease reply gained `attempt`; only the game being played is blamed for a crash; E3's `vendor` link replaced by hard links, see §7.2; checked with 5 real Nemesis games on the Mac). Before it, E3 done (`agent/src/Workspace`: `Workspaces` (`ensure`, `ready`, `gc`, `purge`, `checkDisk`) and `WorkspaceException`; `HttpClient::download` and `ServerApi::download` with `Range` resume; `Requirements` moved from `server/` to `common/`; the heartbeat's `projects_ready` is filled, `purge_workspace` works, a short disk is an event; no contract changed). Before it, E2 done (`agent/src/Mysql`: `MysqlManager` (start, stop, restart, health every 10 s with a restart after 3 misses), `MysqlLocator`, `MysqlPaths`, `MysqlBinary`, `MysqliProbe`; `botfarm-agent mysql start|status|stop|restart`; `run` starts MySQL if none answers and handles `restart_mysql`; enroll sends `mysql_version`; `System` gained `kill`, `isDir`, `isExecutable`, `ensureDir`, `deleteFile`; no contract changed). Before it, E1 done (`agent/src`: `Agent` loop with heartbeat every 5 s, backoff 1…30 s, the goodbye on SIGTERM/SIGINT; `Metrics\MetricsCollector` + `Parse` for Linux `/proc` and macOS `sysctl`/`vm_stat`/`ps`, `HostSampler` for WSL's Windows memory; `Cli\AgentCli` with `enroll|run|status`; `agent/bin/botfarm-agent`; no contract changed). Before it, D3 done (in the Nemesis repo: `botfarm.json`; `composer.json` path repo `../bga-botfarm/packages/bot-kit`; `RandomPlayTest` through `FarmCases`, `MemoryHygiene`, `FarmResults` + `FailureReport`; `BotRuns::entry`; §4.2 gained `entry.branches`, which `Exporter::lines` writes out). Before it, D2 done (`packages/bot-kit`: `FailureReport::fromThrowable` builds §4.6 from an exception and the game's context; `MemoryHygiene`: `afterMove`, `startGame`, `peakMb`). Before it, D1 done (`packages/bot-kit`: `FarmCases`, `FarmResults`, `JobFile`, `Cli`, `bin/botfarm-kit list`; its own `composer.json`, no dependency on the rest of the repo). Before it, C4 done (`server/src/Export`: `Exporter`; `server/src/Import`: `Importer`, `LegacyFailure`;
+**Current position:** E5 done (`agent/src/Guard`: `MemoryGuard` and `Diagnostics`; memory-sized auto targets using the new optional `settings.worker_budget_mb`, pressure/swap back-off, critical worker kills with `memory` results, recovery, self-pause after 3 kills in 10 min, previous-boot OOM events, non-blocking diagnostics; §4.3 changed for the derived budget). Before it, E4 done (`agent/src/Workers`: `Pool`, `Work`, `Outbox`, `WorkerProcess`, `WorkerSpec`; `agent/src/Tasks` and `curl_multi`, so no HTTP call or bundle stops the loop; `cancel_jobs`, `drain`, `undrain`; §4.3's lease reply gained `attempt`; only the game being played is blamed for a crash; E3's `vendor` link replaced by hard links, see §7.2; checked with 5 real Nemesis games on the Mac). Before it, E3 done (`agent/src/Workspace`: `Workspaces` (`ensure`, `ready`, `gc`, `purge`, `checkDisk`) and `WorkspaceException`; `HttpClient::download` and `ServerApi::download` with `Range` resume; `Requirements` moved from `server/` to `common/`; the heartbeat's `projects_ready` is filled, `purge_workspace` works, a short disk is an event; no contract changed). Before it, E2 done (`agent/src/Mysql`: `MysqlManager` (start, stop, restart, health every 10 s with a restart after 3 misses), `MysqlLocator`, `MysqlPaths`, `MysqlBinary`, `MysqliProbe`; `botfarm-agent mysql start|status|stop|restart`; `run` starts MySQL if none answers and handles `restart_mysql`; enroll sends `mysql_version`; `System` gained `kill`, `isDir`, `isExecutable`, `ensureDir`, `deleteFile`; no contract changed). Before it, E1 done (`agent/src`: `Agent` loop with heartbeat every 5 s, backoff 1…30 s, the goodbye on SIGTERM/SIGINT; `Metrics\MetricsCollector` + `Parse` for Linux `/proc` and macOS `sysctl`/`vm_stat`/`ps`, `HostSampler` for WSL's Windows memory; `Cli\AgentCli` with `enroll|run|status`; `agent/bin/botfarm-agent`; no contract changed). Before it, D3 done (in the Nemesis repo: `botfarm.json`; `composer.json` path repo `../bga-botfarm/packages/bot-kit`; `RandomPlayTest` through `FarmCases`, `MemoryHygiene`, `FarmResults` + `FailureReport`; `BotRuns::entry`; §4.2 gained `entry.branches`, which `Exporter::lines` writes out). Before it, D2 done (`packages/bot-kit`: `FailureReport::fromThrowable` builds §4.6 from an exception and the game's context; `MemoryHygiene`: `afterMove`, `startGame`, `peakMb`). Before it, D1 done (`packages/bot-kit`: `FarmCases`, `FarmResults`, `JobFile`, `Cli`, `bin/botfarm-kit list`; its own `composer.json`, no dependency on the rest of the repo). Before it, C4 done (`server/src/Export`: `Exporter`; `server/src/Import`: `Importer`, `LegacyFailure`;
 `farm export|import`; the ticker exports every tick; §4.1 gained `results.import`). Before it, C3 done (`server/src/Runs`: `RunService`, `GameLister`/`ProcessGameLister`, `RunOptions`; `farm run|stop|pause|resume`). Before it, C2 done (`server/src/Bundles`: `Snapshotter`, `Bundler`, `CodeBundles`, `Pruner`;
 `Api/BundleApi` serves the two download URLs). Before it, C1 done (`server/src/Projects`: `Manifest`, `SplitExpression`, `ProjectRegistry`;
 `farm project add|list|show|refresh`; §4.1 gained its validation and defaults). Before it, B5 done (`server/src/Service`: `Ticker`, `Serve` (one `php -S` per
 address), `ServerCli` (`bin/botfarm-server start|stop|status|install-launchd|uninstall-launchd|
 serve|tick`), `Caffeinate`, `Launchd`; `Notify` interface; `/` placeholder; D-BF-11 extended to
-sleep, §4.4 and §4.7 updated). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11). Q-BF-11 answered 2026-12-06. Next: the **Milestone 1** check with
-Pavel (§12), then commit E5.
+sleep, §4.4 and §4.7 updated). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11). Q-BF-11 answered 2026-12-06. The **Milestone 1** check with Pavel (§12) was done before E5. Next: commit E6.
 
 ---
 
@@ -68,7 +67,7 @@ git-pushed to a clone there, then ParaTest is launched with `setsid`, and `sync`
 | Problem | Seen | Consequence for Botfarm |
 |---|---|---|
 | **Copied per project.** Harness and bot files exist in 3 repos (Nemesis, Robinson, Bomb Busters) and a 4th is coming. `Db.php`, `DbState.php`, `Jsonc.php`, `bga_tables.sql`, `bootstrap.php`, `paratest-timed.php` are identical; `BotRemote.php` differs by 84 lines, `BotRuns.php` by 70, `start-db.sh` by 27–49. Each fix has to be ported by hand (the 2026-12-05 fix still isn't in Robinson). | 2026-12 | One repo. Game repos depend on it (§6.1, §10). |
-| **The laptop froze for hours, night after night.** ParaTest builds one data set per game: 5000 seeds × 5 = 25,000 test objects, all held by PHPUnit. PHP's GC frees little each run, so it raises its threshold (30,001 → 100,001) and per-move cyclic garbage piles up. Workers grew to ~450 MB each; 16 of them overflowed WSL's 7.9 GB, and Linux swapped onto the vhdx (the "System" process at 450 MB/s on Windows). The WSL kernel journal (`journalctl -b -1 -k`) showed page allocation failures with swap full. Fixed in Nemesis with `RandomPlayTest::GC_EVERY = 25` and `--max-batch-size=20`: PHP flat at 2.87 GB after 55 min, where it had been 5.6 GB at 30 min. | 2026-12-05 | **No giant data provider ever again**: the agent gives each worker process a small batch of games and then a fresh process (§4.4). The **agent watches memory itself** and backs off before the kernel has to (§7.5). |
+| **The laptop froze for hours, night after night.** ParaTest builds one data set per game: 5000 seeds × 5 = 25,000 test objects, all held by PHPUnit. PHP's GC frees little each run, so it raises its threshold (30,001 → 100,001) and per-move cyclic garbage piles up. Workers grew to ~450 MB each; 16 of them overflowed WSL's 7.9 GB, and Linux swapped onto the vhdx (the "System" process at 450 MB/s on Windows). The WSL kernel journal (`journalctl -b -1 -k`) showed page allocation failures with swap full. Fixed in Nemesis with `RandomPlayTest::GC_EVERY = 25` and `--max-batch-size=20`: PHP flat at 2.87 GB after 55 min, where it had been 5.6 GB at 30 min. | 2026-12-05 | **No giant data provider ever again**: the agent gives each worker process a small batch of games and then a fresh process (§4.4). The **agent watches memory itself** and backs off before the kernel has to (§7.2). |
 | **Nobody saw it.** The run was "playing" for hours and only 100 games came back. Checking meant SSH plus `ps`, and SSH hung when the laptop was thrashing. | 2026-12-05 | Heartbeats with memory, swap and the RSS of PHP and MySQL, every 5 s, to a dashboard. "Lost" shows within a minute (§4.3, §8). |
 | **Seeds picked from a stale log.** `new:N` reads the Mac's `runs.jsonl`. When a sync failed, the next run replayed seeds the laptop had already played. | 2026-12-05 | The server is the only record of what was played. Seeds are picked there (§6.3). |
 | **SSH on Windows is fragile.** cmd.exe cuts the command line at 8191 characters. Quotes get mangled, so scripts go over as base64. `-t` loses output. `pkill -f` over SSH kills its own session. scp hangs. A `wsl.exe` has to be started through WMI just to keep the distro awake. | 2026-11/12 | Clients make outbound HTTP calls only. The agent is a systemd service inside WSL. SSH is kept for emergencies only, over Tailscale (§9). |
@@ -292,7 +291,7 @@ kit must never pull the server into a game's vendor.
                "--filter", "RandomPlayTest", "--do-not-cache-result", "--no-progress"],
     "batch_size": 10,
     "job_timeout_s": 1800,                 // one game; a branched game is the longest
-    "worker_budget_mb": 300,               // expected peak RSS of one worker, for sizing (§7.5)
+    "worker_budget_mb": 300,               // expected peak RSS of one worker, for sizing (§7.2)
     "schema_prefix": "bga_harness_nemesis_bot",
     "env": { "HARNESS_TRACE": "0", "XDEBUG_MODE": "off" },
     "env_allowed": ["BOT_CANT_LOSE", "BOT_BRANCH", "HARNESS_SNAPSHOTS", "HARNESS_KEEP_DB"]
@@ -362,13 +361,19 @@ idempotency key.
 | Endpoint | Body | Reply |
 |---|---|---|
 | `POST /api/agent/enroll` (no bearer; `enroll_token` in body) | `{enroll_token, name, location, hostname, os, arch, wsl: bool, cpus, threads, mem_total_mb, php_version, php_extensions[], mysql_version, agent_version}` | `{client_id, token}` (token shown once, stored hashed) |
-| `POST /api/agent/heartbeat` every 5 s, and once more on stop (the goodbye, below) | `{agent_version, state: "idle\|working\|draining\|updating\|preparing\|stopping", goodbye?: {reason: "shutdown\|restart"}, metrics: {cpu_pct, load1, mem_total_mb, mem_avail_mb, swap_total_mb, swap_used_mb, disk_free_mb, php_rss_mb, mysql_rss_mb, workers, host?: {mem_avail_mb, mem_total_mb}}, held: [job ids queued or running], running: [{job, pid, rss_mb, started_at}], projects_ready: [{project, code}], events: [{time, level: "info\|warn\|error", kind, text}], spooled: n}` | `{server_time, settings: {max_workers, projects[], paused, mem_floor_pct, offline_buffer_min, batch_size_override?}, commands: [{id, kind, args}], agent_target: {version, sha256} \| null}` |
+| `POST /api/agent/heartbeat` every 5 s, and once more on stop (the goodbye, below) | `{agent_version, state: "idle\|working\|draining\|updating\|preparing\|stopping", goodbye?: {reason: "shutdown\|restart"}, metrics: {cpu_pct, load1, mem_total_mb, mem_avail_mb, swap_total_mb, swap_used_mb, disk_free_mb, php_rss_mb, mysql_rss_mb, workers, host?: {mem_avail_mb, mem_total_mb}}, held: [job ids queued or running], running: [{job, pid, rss_mb, started_at}], projects_ready: [{project, code}], events: [{time, level: "info\|warn\|error", kind, text}], spooled: n}` | `{server_time, settings: {max_workers, projects[], paused, mem_floor_pct, offline_buffer_min, batch_size_override?, worker_budget_mb?}, commands: [{id, kind, args}], agent_target: {version, sha256} \| null}` |
 | `POST /api/agent/lease` | `{want, projects_ready}` | `{jobs: [{job, run, project, code, name, data, seed, env, batch_size, job_timeout_s, attempt}], bundles: {"<project>/<code>": {src: {url, sha256, bytes}, vendor: {url, sha256, bytes}}}}` |
 | `POST /api/agent/results` | `{results: [{job, attempt, status: "pass\|fail\|error\|cancelled", entry?, failure?, error?: {kind: "crash\|timeout\|memory\|setup", text}, peak_mb?, rss_mb?, duration_ms?, finished_at}]}` (batched, up to 200) | `{accepted: [job…], duplicate: [job…], rejected: [{job, reason}]}` |
 | `POST /api/agent/ack` | `{command_ids: [...], outcome: {id: "done\|failed: …"}}` | `{}` |
 | `GET /api/agent/bundle/{project}/{code}/src.tar.gz`, `GET /api/agent/bundle/vendor/{key}.tar.gz` (the lease reply's `url`s, relative to the server) | | the file; `ETag` = sha256 |
 | `GET /api/agent/release/{version}.tar.gz` | | the agent release |
 | `GET /install.sh`, `/install-windows.ps1` (no bearer; enroll token in the query) | | installers (§9.2) |
+
+**Worker budget (E5).** `settings.worker_budget_mb` is derived by the server on every heartbeat:
+the largest `bot.worker_budget_mb` among the client's allowed projects, or 300 when none is
+registered/allowed. It is not part of the stored client settings. Older agents ignore it; an older
+server omits it and the agent uses 300. This lets the agent do §7.2 E5's automatic sizing at start
+without downloading each project's manifest first.
 
 **Client status**, computed from `last_seen` while the server is up:
 - `online`: under 15 s;
@@ -405,7 +410,7 @@ The whole sequence stays under 10 s, well inside systemd's 90 s stop timeout.
 
 **Command kinds:** `cancel_jobs {jobs}`, `drain` (finish held jobs, lease nothing), `undrain`,
 `update_agent {version, sha256, mode: "drain|now"}`, `restart_agent`, `flush_spool`,
-`purge_workspace {project?}`, `restart_mysql`, `collect_diagnostics` (§7.5: journal excerpt,
+`purge_workspace {project?}`, `restart_mysql`, `collect_diagnostics` (§7.2: journal excerpt,
 `free -m`, top processes; the result comes back as an event).
 
 ### 4.4 Job lifecycle
@@ -952,7 +957,7 @@ every tick:   reap finished workers; read new lines of each worker's results fil
 every 5 s:    heartbeat (send outbox events, held, metrics; receive settings/commands/target)
 when outbox:  POST /results (batched); on failure → spool to disk
 when capacity: lease (§7.6 sizing) → prepare bundles → start workers
-guard:        memory check every 2 s (§7.5)
+guard:        memory check every 2 s (§7.2)
 ```
 Files live under `~/.botfarm/agent/`: `agent.json` (server URL, client id, token, chmod 600),
 `releases/<version>/`, `current` (symlink), `previous`, `workspaces/`, `mysql/`, `spool/`,
@@ -1055,7 +1060,7 @@ a vendor bundle on a slow line is a gap in the heartbeats. Not covered by tests:
 
 **E4 · Workers.** `Pool`:
 - `target = settings.max_workers ?? 2 × threads` (the measured optimum, §1), lowered by the guard
-  (§7.5);
+  (§7.2);
 - jobs held per (run, code) are cut into batches of `batch_size`. For each batch it writes
   `spool/batches/<id>.jobs.jsonl`, sets §4.2's environment, and `proc_open`s the manifest's
   `worker` argv with cwd = the code's workspace. stdout and stderr go to
@@ -1093,21 +1098,38 @@ workspace is being made. `flush_spool` stays unsupported until E6.
   only);
 - `avail% < mem_floor_pct` (12) or swap used grew by over 256 MB in 5 min → **stop leasing** and
   lower the target by 1 every 30 s while it persists (a `memory_pressure` event);
-- `avail% < mem_floor_pct / 2` (6) → **kill the newest worker** at once. Its unfinished jobs get
+- `avail% < mem_floor_pct / 2` (6) → **SIGKILL the newest worker** at once, then wait 10 s before
+  another memory kill. Its unfinished jobs get
   `error {kind: memory}`: re-queued, no attempt counted (§4.4). Event `memory_kill`, level error;
 - recovery: avail% above floor + 8 for 2 min raises the target by 1, up to the configured target;
 - **sizing at start**:
   `auto_target = min(2 × threads, floor((mem_total − mysql_buffer − 1 GB) / worker_budget_mb))`
   using the largest `worker_budget_mb` of the projects allowed. The laptop: 7.9 GB, minus 1 GB, minus
   1 GB, over 300 MB, is 19, so 16 (2 × 8) applies;
-- **previous boot**: on start, on Linux with `journalctl` available, read
+- **previous boot**: once per Linux boot, remember `/proc/sys/kernel/random/boot_id` in the agent
+  home, then read
   `journalctl -b -1 -k --no-pager | grep -iE 'out of memory|page allocation failure|oom-kill'`. Any
-  hit becomes an error event `previous_boot_oom` with up to 20 lines. That is what found §1's cause,
-  and now it shows on the dashboard by itself;
+  the last 20 matching lines become an error event `previous_boot_oom`. Missing, denied, empty or
+  non-persistent journals produce an info event. That is what found §1's cause, and now it shows on
+  the dashboard by itself;
 - `collect_diagnostics` sends `free -m`, `vmstat 1 3`, the top 10 processes by RSS, and the
   journal excerpt.
 
 Tests: the guard's state machine against scripted metric sequences.
+
+*As built (E5):* `Guard\MemoryGuard` samples every 2 s and `Guard\Diagnostics` checks the previous
+boot once per OS boot. The heartbeat reply gained optional `settings.worker_budget_mb` (§4.3), the
+largest budget among the allowed projects, computed by the server rather than stored; without it
+the agent uses 300 MB. Pressure stops leasing but lets held work finish, and target reductions start
+after 30 s. Critical memory kills the newest worker not already being stopped, and all its unfinished
+jobs get `memory` errors. Three actual kills in 10 min self-pause the agent until it is restarted
+(§13.5); it reports `memory_paused`, returns queued and running jobs as memory errors, and keeps
+killing workers if memory remains critical. An unreadable zero total never counts as 0% memory.
+Recovery adds one worker per 2 min above the floor + 8, capped at the configured target; a changed
+configured target takes effect immediately. The 2 s guard reads only memory and swap. `collect_diagnostics` is acked when its background
+commands start and sends one info `diagnostics` event when they finish, so `vmstat 1 3` never blocks
+the loop. Linux sends `free -m`, `vmstat`, the top 10 by RSS and the previous-boot OOM excerpt; macOS
+uses `vm_stat` and `top` and has no previous-boot journal check.
 
 **E6 · Offline and spool.**
 - **Prefetch**: held jobs ≥ running plus `ceil(rate_per_min × offline_buffer_min)`, where rate is

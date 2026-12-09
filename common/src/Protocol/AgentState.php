@@ -12,6 +12,7 @@ enum AgentState: string
     case Draining = 'draining';
     case Updating = 'updating';
     case Preparing = 'preparing';
+    case MemoryPaused = 'memory_paused';
     /** The goodbye: the agent's last heartbeat before it exits (§4.3); it carries `goodbye`. */
     case Stopping = 'stopping';
 }

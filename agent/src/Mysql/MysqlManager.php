@@ -67,6 +67,11 @@ final class MysqlManager
         return MysqlPaths::choose($this->home, $this->system);
     }
 
+    public function bufferPoolMb(): int
+    {
+        return $this->bufferPoolMb;
+    }
+
     /** The version `mysqld --version` reports, null when there is no MySQL here (enroll's `mysql_version`). */
     public function version(): ?string
     {

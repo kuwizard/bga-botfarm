@@ -42,6 +42,8 @@ final readonly class ClientStatus
         public bool $draining,
         /** Its last heartbeat's state was `updating` */
         public bool $updating,
+        /** The agent stopped work after repeated memory kills. */
+        public bool $memoryPaused,
         /** When it became lost; null unless lost or offline by time */
         public ?\DateTimeImmutable $lostSince,
     ) {
@@ -59,6 +61,7 @@ final readonly class ClientStatus
             ($client->settings['paused'] ?? false) === true,
             $agentState === AgentState::Draining,
             $agentState === AgentState::Updating,
+            $agentState === AgentState::MemoryPaused,
             $lostSince === null ? null : (new \DateTimeImmutable("@{$lostSince}"))->setTimezone(new \DateTimeZone('UTC')),
         );
 

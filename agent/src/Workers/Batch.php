@@ -15,6 +15,8 @@ final class Batch
     public bool $killed = false;
     /** When SIGKILL follows the SIGTERM */
     public int $killAt = 0;
+    /** True when the memory guard killed it: every unfinished job gets a memory error */
+    public bool $memoryKilled = false;
     /** The job whose time ran out */
     public ?int $timedOut = null;
     /** @var array<int, true> jobs a `cancel_jobs` named */

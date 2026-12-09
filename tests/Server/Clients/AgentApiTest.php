@@ -190,7 +190,7 @@ final class AgentApiTest extends StoreTestCase
 
         self::assertSame([
             'server_time' => '2026-12-05T12:02:10Z',
-            'settings' => Enrollment::DEFAULT_SETTINGS,
+            'settings' => Enrollment::DEFAULT_SETTINGS + ['worker_budget_mb' => 300],
             'commands' => [],
             'agent_target' => null,
         ], $reply);
@@ -212,6 +212,27 @@ final class AgentApiTest extends StoreTestCase
         // Held jobs are extended to now + 5 min; the one not held keeps its lease
         $leases = array_map(static fn($j): ?string => $j->leaseUntil === null ? null : Time::format($j->leaseUntil), (new Jobs($this->store))->byIds($jobs));
         self::assertSame(['2026-12-05T12:07:10Z', '2026-12-05T12:07:10Z', '2026-12-05T12:05:00Z'], $leases);
+    }
+
+    public function testHeartbeatDerivesTheLargestBudgetOfTheAllowedProjects(): void
+    {
+        [$id, $token] = $this->enroll();
+        $this->project('nemesis', 300);
+        $this->project('robinson', 450);
+        $this->project('bomb-busters', 900);
+        $this->clients->setSettings($id, ['projects' => ['nemesis', 'robinson']] + Enrollment::DEFAULT_SETTINGS);
+
+        $reply = $this->heartbeat($token);
+
+        self::assertSame(450, $reply['settings']['worker_budget_mb']);
+        self::assertSame(['projects' => ['nemesis', 'robinson']] + Enrollment::DEFAULT_SETTINGS, $this->getClient($id)->settings, 'the derived value is not stored');
+    }
+
+    public function testHeartbeatUsesTheDefaultBudgetBeforeAnyProjectIsRegistered(): void
+    {
+        [, $token] = $this->enroll();
+
+        self::assertSame(300, $this->heartbeat($token)['settings']['worker_budget_mb']);
     }
 
     public function testTheMinuteKeepsTheLatestHeartbeatAndTheGames(): void

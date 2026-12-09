@@ -10,6 +10,8 @@ use Botfarm\Agent\Config\AgentHome;
 use Botfarm\Agent\Config\HostInfo;
 use Botfarm\Agent\Config\StatusFile;
 use Botfarm\Agent\Events;
+use Botfarm\Agent\Guard\Diagnostics;
+use Botfarm\Agent\Guard\MemoryGuard;
 use Botfarm\Agent\Http\ApiException;
 use Botfarm\Agent\Http\CurlHttp;
 use Botfarm\Agent\Http\HttpClient;
@@ -191,10 +193,13 @@ final class AgentCli
         $mysql = $this->mysqlManager($home, $log, $events);
         $workspaces = new Workspaces($home->workspaces(), $this->system, $api, $log);
         $outbox = new Outbox();
+        $host = HostInfo::gather($this->system, $mysql->version());
+        $guard = new MemoryGuard($host, $this->clock, $log, $mysql->bufferPoolMb());
+        $diagnostics = new Diagnostics($this->system, $this->clock, $log, $events, $home->bootIdFile());
         $this->pool = new Pool($home->batches(), $home->workerLogs(), $config->name, $outbox, $this->system, $this->clock, $log, $collector->rssMb(...));
-        $work = new Work($this->pool, $outbox, $workspaces, $api, HostInfo::gather($this->system, $mysql->version()), $this->clock, $log);
+        $work = new Work($this->pool, $outbox, $workspaces, $api, $host, $this->clock, $log, $guard);
 
-        return (new Agent($api, $collector, $events, $statusFile, $this->runtime, $this->clock, $log, $mysql, $workspaces, $work))->run();
+        return (new Agent($api, $collector, $events, $statusFile, $this->runtime, $this->clock, $log, $mysql, $workspaces, $work, $guard, $diagnostics))->run();
     }
 
     private function mysqlManager(AgentHome $home, Log $log, Events $events): MysqlManager

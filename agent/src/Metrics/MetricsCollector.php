@@ -67,6 +67,17 @@ final class MetricsCollector
         );
     }
 
+    /** Memory-only sample for the 2 s safety guard; avoids CPU, disk, load and per-worker probes. */
+    public function memorySample(): Metrics
+    {
+        $this->unreadable = [];
+        [$total, $avail, $swapTotal, $swapUsed] = $this->system->family() === 'linux'
+            ? $this->linuxMemory()
+            : $this->darwinMemory();
+
+        return new Metrics(null, null, $total, $avail, $swapTotal, $swapUsed, 0, 0, null, 0);
+    }
+
     /** @return array{int, int, int, int} */
     private function linuxMemory(): array
     {

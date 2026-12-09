@@ -55,7 +55,7 @@ abstract class SchedulerTestCase extends StoreTestCase
         return array_replace_recursive([
             'name' => $name,
             'requires' => ['php' => '>=8.4', 'extensions' => ['mysqli', 'mbstring'], 'mysql' => '8.4'],
-            'bot' => ['batch_size' => 10, 'job_timeout_s' => 1800],
+            'bot' => ['batch_size' => 10, 'job_timeout_s' => 1800, 'worker_budget_mb' => 300],
             'results' => ['tally' => ['round', 'end']],
         ], $change);
     }

@@ -13,11 +13,14 @@ use Botfarm\Common\Protocol\HeartbeatRequest;
 use Botfarm\Common\Protocol\HeartbeatResponse;
 use Botfarm\Common\Protocol\ProtocolException;
 use Botfarm\Common\Time;
+use Botfarm\Server\Projects\Manifest;
+use Botfarm\Server\Scheduler\ProjectRules;
 use Botfarm\Server\Store\Clients;
 use Botfarm\Server\Store\Events;
 use Botfarm\Server\Store\Jobs;
 use Botfarm\Server\Store\Meta;
 use Botfarm\Server\Store\Metrics;
+use Botfarm\Server\Store\Projects;
 use Botfarm\Server\Store\Record\Client;
 use Botfarm\Server\Store\Releases;
 use Botfarm\Server\Store\Store;
@@ -106,11 +109,40 @@ final class Heartbeats
     private function settings(Client $client): ClientSettings
     {
         try {
-            return ClientSettings::fromArray($client->settings, "clients.settings of {$client->name}");
+            $stored = ClientSettings::fromArray($client->settings, "clients.settings of {$client->name}");
         } catch (ProtocolException $e) {
             // The server's own data, not the agent's fault: a 500, not a 400
             throw new StoreException($e->getMessage(), 0, $e);
         }
+
+        return new ClientSettings(
+            $stored->maxWorkers,
+            $stored->projects,
+            $stored->paused,
+            $stored->memFloorPct,
+            $stored->offlineBufferMin,
+            $stored->batchSizeOverride,
+            $this->workerBudget($stored->projects),
+        );
+    }
+
+    /** @param list<string> $allowed */
+    private function workerBudget(array $allowed): int
+    {
+        $largest = 0;
+        foreach ((new Projects($this->store))->all() as $project) {
+            if (in_array('*', $allowed, true) || in_array($project->name, $allowed, true)) {
+                try {
+                    $largest = max($largest, ProjectRules::of($project)->workerBudgetMb);
+                } catch (StoreException) {
+                    // One malformed manifest must not make every agent heartbeat fail.
+                    continue;
+                }
+            }
+        }
+
+        // No registered/allowed project yet: the manifest's own default keeps auto-sizing usable.
+        return $largest > 0 ? $largest : Manifest::DEFAULT_WORKER_BUDGET_MB;
     }
 
     /** null when no target is set, or its release isn't registered (yet). */

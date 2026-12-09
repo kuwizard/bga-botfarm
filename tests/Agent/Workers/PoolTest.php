@@ -241,6 +241,39 @@ final class PoolTest extends WorkerTestCase
         self::assertSame([1], $this->pool->held());
     }
 
+    public function testMemoryKillBlamesEveryUnfinishedJobWithoutACrash(): void
+    {
+        $this->hold([self::job(1, 'hang'), self::job(2)]);
+        $this->tick(1);
+
+        $killed = $this->pool->killNewestForMemory();
+        self::assertSame([1, 2], $killed['jobs'] ?? null);
+        self::assertNull($this->pool->killNewestForMemory(), 'the same dying worker is not counted twice');
+        $this->until(fn(): bool => $this->outbox->count() === 2, 1);
+
+        self::assertSame([1 => 'memory', 2 => 'memory'], $this->results());
+        self::assertSame(1, $this->resultOf(1)->attempt);
+        self::assertStringContainsString('available memory', (string) $this->resultOf(2)->error?->text);
+        self::assertNotContains('worker_crash', $this->logged);
+    }
+
+    public function testMemoryGuardKillsTheNewestWorker(): void
+    {
+        $this->hold([self::job(1, 'hang', batchSize: 1), self::job(2, 'hang', batchSize: 1)]);
+        $this->tick(2);
+        $pids = $this->pool->pids();
+        self::assertCount(2, $pids);
+
+        $killed = $this->pool->killNewestForMemory();
+        self::assertSame([$pids[1], [2]], [$killed['pid'] ?? null, $killed['jobs'] ?? null]);
+        $this->until(fn(): bool => $this->outbox->count() === 1, 2);
+        self::assertSame([2 => 'memory'], $this->results());
+        self::assertSame([1], $this->pool->held());
+
+        $this->pool->cancel([1]);
+        $this->until(fn(): bool => $this->pool->held() === [], 1);
+    }
+
     public function testShutdownStopsTheWorkersAndKeepsWhatWasNotPlayed(): void
     {
         $this->hold([self::job(1), self::job(2, 'hang'), self::job(3, 'stubborn', batchSize: 1, run: 'nemesis/20261206-110000')]);

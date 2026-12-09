@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Botfarm\Agent;
 
 use Botfarm\Agent\Config\StatusFile;
+use Botfarm\Agent\Guard\Diagnostics;
+use Botfarm\Agent\Guard\MemoryGuard;
 use Botfarm\Agent\Http\ApiException;
 use Botfarm\Agent\Http\ServerApi;
 use Botfarm\Agent\Metrics\MetricsCollector;
@@ -23,6 +25,7 @@ use Botfarm\Common\Protocol\Goodbye;
 use Botfarm\Common\Protocol\GoodbyeReason;
 use Botfarm\Common\Protocol\HeartbeatRequest;
 use Botfarm\Common\Protocol\HeartbeatResponse;
+use Botfarm\Common\Protocol\Metrics;
 use Botfarm\Common\Time;
 use Botfarm\Common\Version;
 
@@ -37,6 +40,8 @@ use Botfarm\Common\Version;
  * - Workspaces (E3): old ones are cleared at the start, `projects_ready` lists the ready ones, the free
  *   disk is watched (below 2 GB nothing is leased), and `purge_workspace` empties them.
  * - Jobs (E4): `cancel_jobs`, `drain` and `undrain` are the pool's.
+ * - Memory (E5): the guard samples every 2 s, stops leasing under pressure and kills the newest
+ *   worker below the critical floor; `collect_diagnostics` runs in the background.
  * - The other commands are acked `failed: …`: this agent doesn't know them yet (§4.8). An id
  *   that comes again is acked with the same outcome.
  * - On SIGTERM/SIGINT it stops the workers, sends the finished results and then the goodbye
@@ -69,6 +74,9 @@ final class Agent
     private bool $diskOk = true;
     private ?ClientSettings $clientSettings = null;
     private readonly Tasks $tasks;
+    private int $nextGuardAt = 0;
+    private ?Metrics $metricSample = null;
+    private ?int $metricSampleAt = null;
 
     public function __construct(
         private readonly ServerApi $api,
@@ -81,6 +89,8 @@ final class Agent
         private readonly ?MysqlManager $mysql = null,
         private readonly ?Workspaces $workspaces = null,
         private readonly ?Work $work = null,
+        private readonly ?MemoryGuard $guard = null,
+        private readonly ?Diagnostics $diagnostics = null,
     ) {
         $this->tasks = new Tasks();
         $this->backoff = new Backoff();
@@ -94,6 +104,7 @@ final class Agent
             $this->stopRequested = true;
         });
         $this->log->info('agent_start', 'Agent ' . Version::CURRENT . ' started', ['pid' => $this->runtime->pid()]);
+        $this->diagnostics?->previousBoot();
         $this->startMysql();
         $this->work?->start();
         while (!$this->stopRequested) {
@@ -110,6 +121,8 @@ final class Agent
     /** One pass of the loop; public for the tests. */
     public function tick(): void
     {
+        $this->diagnostics?->tick();
+        $this->sampleGuard();
         $this->mysql?->tick();
         $this->tasks->resume();
         if ($this->clock->now()->getTimestamp() >= $this->nextBeatAt) {
@@ -124,6 +137,42 @@ final class Agent
                 fn(): bool => $this->stopRequested,
             );
         }
+    }
+
+    /** E5: sample every 2 s, and turn a critical reading into one actual worker kill. */
+    private function sampleGuard(): void
+    {
+        if ($this->guard === null) {
+            return;
+        }
+        $now = $this->clock->now()->getTimestamp();
+        if ($now < $this->nextGuardAt) {
+            return;
+        }
+        $this->nextGuardAt = $now + MemoryGuard::EVERY_S;
+        $this->guard->sample($this->metricsCollector->memorySample(), $this->clientSettings);
+        if ($this->guard->killRequested()) {
+            $killed = $this->work?->killNewestForMemory();
+            if ($killed !== null) {
+                $this->guard->memoryKilled($killed['pid'], $killed['jobs']);
+            }
+        }
+        if ($this->guard->paused()) {
+            $this->work?->pauseForMemory();
+        }
+    }
+
+    /** One sample per loop timestamp: the heartbeat and the guard don't probe the computer twice. */
+    private function metricsNow(): Metrics
+    {
+        $now = $this->clock->now()->getTimestamp();
+        if ($this->metricSample === null || $this->metricSampleAt !== $now) {
+            $this->metricSample = $this->metricsCollector->collect();
+            $this->metricSampleAt = $now;
+            $this->metrics = $this->metricSample->toArray();
+        }
+
+        return $this->metricSample;
     }
 
     private function heartbeat(): void
@@ -226,6 +275,15 @@ final class Agent
                 return 'done';
             }
             $outcome = 'failed: cancel_jobs needs a list of jobs';
+        } elseif ($command->knownKind() === CommandKind::CollectDiagnostics && $this->diagnostics !== null) {
+            try {
+                $this->diagnostics->collect();
+                $this->log->info('command_done', "Command {$command->id}: diagnostics collection started");
+
+                return 'done';
+            } catch (\RuntimeException $e) {
+                $outcome = "failed: {$e->getMessage()}";
+            }
         } elseif (in_array($command->knownKind(), [CommandKind::Drain, CommandKind::Undrain], true) && $this->work !== null) {
             $this->work->drain($command->knownKind() === CommandKind::Drain);
 
@@ -255,8 +313,7 @@ final class Agent
     /** @param list<\Botfarm\Common\Protocol\Event> $events */
     private function request(AgentState $state, ?Goodbye $goodbye, array $events): HeartbeatRequest
     {
-        $metrics = $this->metricsCollector->collect();
-        $this->metrics = $metrics->toArray();
+        $metrics = $this->metricsNow();
         $this->diskOk = $this->workspaces?->checkDisk($metrics->diskFreeMb) ?? true;
         foreach ($this->metricsCollector->unreadable() as $name) {
             // Said once per start: the metric is reported as 0 meanwhile
@@ -281,7 +338,7 @@ final class Agent
 
     public function leasingAllowed(): bool
     {
-        return $this->diskOk;
+        return $this->diskOk && ($this->guard?->allowsLeasing() ?? true);
     }
 
     private function writeStatus(AgentState $state): void

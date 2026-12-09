@@ -36,6 +36,11 @@ final readonly class AgentHome
         return "{$this->dir}/status.json";
     }
 
+    public function bootIdFile(): string
+    {
+        return "{$this->dir}/boot-id";
+    }
+
     public function logFile(): string
     {
         return "{$this->dir}/logs/agent.log";

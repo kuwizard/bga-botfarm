@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Botfarm\Tests\Agent\Workers;
 
 use Botfarm\Agent\Config\HostInfo;
+use Botfarm\Agent\Guard\MemoryGuard;
 use Botfarm\Agent\Http\HttpReply;
 use Botfarm\Agent\Http\ServerApi;
 use Botfarm\Agent\Http\TransportError;
@@ -19,6 +20,7 @@ use Botfarm\Common\Protocol\ErrorKind;
 use Botfarm\Common\Protocol\JobError;
 use Botfarm\Common\Protocol\JobResult;
 use Botfarm\Common\Protocol\LeasedJob;
+use Botfarm\Common\Protocol\Metrics;
 use Botfarm\Common\Protocol\ResultStatus;
 use Botfarm\Tests\Agent\FakeHttp;
 use Botfarm\Tests\Agent\FakeRuntime;
@@ -142,6 +144,27 @@ final class WorkTest extends WorkerTestCase
         $this->step();
 
         self::assertSame([], $this->http->calls);
+    }
+
+    public function testTheGuardStopsLeasingAndLowersTheTarget(): void
+    {
+        $host = new HostInfo('h', 'linux', 'x86_64', false, 1, 2, 10000, PHP_VERSION, [], '8.4.4');
+        $guard = new MemoryGuard($host, $this->clock, $this->log);
+        $this->work = new Work($this->pool, $this->outbox, $this->workspaces, new ServerApi($this->http, 'http://s:8787', 'tok', '0.1.0'), $host, $this->clock, $this->log, $guard);
+        $settings = self::settings(max: null);
+        $low = new Metrics(0.0, 1.0, 10000, 1100, 0, 0, 10000, 0, null, 0);
+        $guard->sample($low, $settings);
+
+        $this->step($settings);
+        self::assertSame([], $this->http->calls, 'pressure stops leasing immediately');
+
+        $this->clock->advance(30);
+        $guard->sample($low, $settings);
+        $this->http->default = FakeHttp::json(200, ['jobs' => [], 'bundles' => new \stdClass()]);
+        $guard->sample(new Metrics(0.0, 1.0, 10000, 5000, 0, 0, 10000, 0, null, 0), $settings); // lease again; no recovery yet
+        $this->step($settings);
+
+        self::assertSame(30, $this->sentTo('/lease')[0]['want'], '4 automatic workers, less one after 30 s of pressure');
     }
 
     public function testWantFollowsTheIdleWorkersAndTheBatchSize(): void

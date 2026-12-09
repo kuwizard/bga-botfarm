@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Botfarm\Tests\Server\Store;
 
 use Botfarm\Common\FrozenClock;
+use Botfarm\Server\Projects\Manifest;
 use Botfarm\Server\Store\Clients;
 use Botfarm\Server\Store\Codes;
 use Botfarm\Server\Store\Migrator;
@@ -26,9 +27,14 @@ abstract class StoreTestCase extends TestCase
         (new Migrator($this->store, $this->clock))->migrate();
     }
 
-    protected function project(string $name = 'nemesis'): int
+    protected function project(string $name = 'nemesis', int $workerBudgetMb = Manifest::DEFAULT_WORKER_BUDGET_MB): int
     {
-        return (new Projects($this->store))->add($name, ucfirst($name), "/Users/p/BGA/{$name}", ['name' => $name], $this->clock->now());
+        $manifest = Manifest::parse([
+            'name' => $name,
+            'bot' => ['list' => ['php', 'list'], 'worker' => ['php', 'worker'], 'schema_prefix' => 'bga_test', 'worker_budget_mb' => $workerBudgetMb],
+        ]);
+
+        return (new Projects($this->store))->add($name, ucfirst($name), "/Users/p/BGA/{$name}", $manifest, $this->clock->now());
     }
 
     protected function code(int $projectId, string $code = '0123456789'): int

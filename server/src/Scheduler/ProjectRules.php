@@ -23,6 +23,7 @@ final readonly class ProjectRules
     public function __construct(
         public int $batchSize,
         public int $jobTimeoutS,
+        public int $workerBudgetMb,
         public Requirements $requires,
         public array $compareKeys,
     ) {
@@ -62,6 +63,7 @@ final readonly class ProjectRules
         return new self(
             $positive('batch_size'),
             $positive('job_timeout_s'),
+            $positive('worker_budget_mb'),
             new Requirements($php, $extensions, $mysql),
             $tally === null || $tally === [] ? self::DEFAULT_COMPARE : $tally,
         );

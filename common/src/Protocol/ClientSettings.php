@@ -6,7 +6,8 @@ namespace Botfarm\Common\Protocol;
 
 /**
  * A client's settings, sent on every heartbeat reply (§4.3). Lenient. `max_workers` null means
- * automatic (2 × threads, §7.4); `projects` `["*"]` means every registered project.
+ * automatic (memory-sized, capped at 2 × threads, §7.2 E5); `projects` `["*"]` means every
+ * registered project. `worker_budget_mb` is the server's derived sizing input, not a stored setting.
  */
 final readonly class ClientSettings implements Dto
 {
@@ -18,13 +19,15 @@ final readonly class ClientSettings implements Dto
         public int $memFloorPct,
         public int $offlineBufferMin,
         public ?int $batchSizeOverride = null,
+        /** E5: largest worker budget of the allowed projects, derived by the server (not stored). */
+        public ?int $workerBudgetMb = null,
     ) {
     }
 
     public static function fromArray(mixed $data, ?string $path = null): static
     {
         $r = Reader::of($data, $path ?? 'settings', [
-            'max_workers', 'projects', 'paused', 'mem_floor_pct', 'offline_buffer_min', 'batch_size_override',
+            'max_workers', 'projects', 'paused', 'mem_floor_pct', 'offline_buffer_min', 'batch_size_override', 'worker_budget_mb',
         ], strict: false);
 
         return new static(
@@ -34,6 +37,7 @@ final readonly class ClientSettings implements Dto
             $r->int('mem_floor_pct', min: 0),
             $r->int('offline_buffer_min', min: 0),
             $r->intOrNull('batch_size_override', optional: true, min: 1),
+            $r->intOrNull('worker_budget_mb', optional: true, min: 1),
         );
     }
 
@@ -48,6 +52,9 @@ final readonly class ClientSettings implements Dto
         ];
         if ($this->batchSizeOverride !== null) {
             $array['batch_size_override'] = $this->batchSizeOverride;
+        }
+        if ($this->workerBudgetMb !== null) {
+            $array['worker_budget_mb'] = $this->workerBudgetMb;
         }
 
         return $array;

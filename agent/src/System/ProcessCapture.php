@@ -14,10 +14,12 @@ final class ProcessCapture implements Capture
     private string $buffer = '';
     private ?int $exit = null;
     private bool $done = false;
+    private readonly int $startedAt;
 
     /** @param list<string> $command */
     public function __construct(array $command)
     {
+        $this->startedAt = hrtime(true);
         $pipes = [];
         $process = @proc_open($command, [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
         if ($process === false) {
@@ -54,5 +56,20 @@ final class ProcessCapture implements Capture
     public function output(): ?string
     {
         return $this->done && $this->exit === 0 ? $this->buffer : null;
+    }
+
+    /** Stop a diagnostic command that stalls under system pressure. */
+    public function terminate(): void
+    {
+        if ($this->done || $this->process === null) {
+            return;
+        }
+        @proc_terminate($this->process, SIGKILL);
+        $this->finished();
+    }
+
+    public function elapsedS(): float
+    {
+        return (hrtime(true) - $this->startedAt) / 1_000_000_000;
     }
 }
