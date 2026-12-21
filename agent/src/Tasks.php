@@ -39,6 +39,11 @@ final class Tasks
         }
     }
 
+    public function running(string $name): bool
+    {
+        return isset($this->fibers[$name]);
+    }
+
     public function any(): bool
     {
         return $this->fibers !== [];

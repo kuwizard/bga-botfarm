@@ -93,6 +93,11 @@ final class Reader
         return $value;
     }
 
+    public function boolOrNull(string $key, bool $optional = false): ?bool
+    {
+        return $this->nullable($key, $optional) === null ? null : $this->bool($key);
+    }
+
     /** A UTC time as {@see Time} writes it, kept as text. */
     public function time(string $key): string
     {

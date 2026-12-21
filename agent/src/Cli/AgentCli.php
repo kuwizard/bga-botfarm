@@ -26,6 +26,8 @@ use Botfarm\Agent\Runtime\Runtime;
 use Botfarm\Agent\Runtime\SystemRuntime;
 use Botfarm\Agent\System\LocalSystem;
 use Botfarm\Agent\System\System;
+use Botfarm\Agent\Update\SelfTest;
+use Botfarm\Agent\Update\Updater;
 use Botfarm\Agent\Workers\Outbox;
 use Botfarm\Agent\Workers\Pool;
 use Botfarm\Agent\Workers\Work;
@@ -41,13 +43,15 @@ use Botfarm\Common\Protocol\ProtocolException;
 
 /**
  * `bin/botfarm-agent` (D-BF-9): `enroll`, `run`, `status`. `mysql` drives the MySQL manager (E2),
- * `self-test` comes with the releases (E7).
+ * `self-test` checks a new release before the agent switches to it (E7).
  */
 final class AgentCli
 {
     public const int OK = 0;
     public const int FAILED = 1;
     public const int USAGE = 2;
+    /** `run` can't start here, whatever the release (EX_CONFIG): the launcher doesn't count it as a crash */
+    public const int CANNOT_RUN = 78;
 
     /** The workers of `run`: the metrics ask it for their pids */
     private ?Pool $pool = null;
@@ -64,6 +68,8 @@ final class AgentCli
           mysql start|status|stop|restart [--json]
                      the agent's MySQL on 127.0.0.1:3307, by hand (`run` starts and watches it by itself);
                      `status` exits 1 when nothing answers
+          self-test  whether this release works here: its classes load, agent.json parses, the server
+                     answers. The agent runs it on a new release before switching to it
 
         Environment: BOTFARM_AGENT_HOME (default ~/.botfarm/agent).
 
@@ -106,6 +112,7 @@ final class AgentCli
                 'run' => $this->agent(self::options($args, [], [])),
                 'status' => $this->status(self::options($args, [], ['json'])),
                 'mysql' => $this->mysql($args),
+                'self-test' => $this->selfTest(self::options($args, [], [])),
                 null => $this->usage($this->err, self::USAGE),
                 'help', '--help', '-h' => $this->usage($this->out, self::OK),
                 default => throw new UsageError("Unknown command: {$command}"),
@@ -168,12 +175,16 @@ final class AgentCli
         $home = $this->home();
         $config = AgentConfig::load($home);
         if ($config === null) {
-            throw new \RuntimeException('Not enrolled: run `botfarm-agent enroll --server URL --token T --name N` first');
+            fwrite($this->err, "botfarm-agent: Not enrolled: run `botfarm-agent enroll --server URL --token T --name N` first\n");
+
+            return self::CANNOT_RUN;
         }
         $statusFile = new StatusFile($home->statusFile());
         $other = $this->runningPid($statusFile);
         if ($other !== null && $other !== $this->runtime->pid()) {
-            throw new \RuntimeException("An agent already runs (pid {$other})");
+            fwrite($this->err, "botfarm-agent: An agent already runs (pid {$other})\n");
+
+            return self::CANNOT_RUN;
         }
         $log = new Log($home->logFile(), $this->clock);
         $log->onRecord(function (array $r): void {
@@ -198,8 +209,19 @@ final class AgentCli
         $diagnostics = new Diagnostics($this->system, $this->clock, $log, $events, $home->bootIdFile());
         $this->pool = new Pool($home->batches(), $home->workerLogs(), $config->name, $outbox, $this->system, $this->clock, $log, $collector->rssMb(...));
         $work = new Work($this->pool, $outbox, $workspaces, $api, $host, $this->clock, $log, $guard);
+        $updater = new Updater($home, $this->system, $api, $this->clock, $log, Version::CURRENT);
 
-        return (new Agent($api, $collector, $events, $statusFile, $this->runtime, $this->clock, $log, $mysql, $workspaces, $work, $guard, $diagnostics))->run();
+        return (new Agent($api, $collector, $events, $statusFile, $this->runtime, $this->clock, $log, $mysql, $workspaces, $work, $guard, $diagnostics, $updater))->run();
+    }
+
+    /** @param array<string, string|true> $options */
+    private function selfTest(array $options): int
+    {
+        $classes = (new SelfTest(dirname(__DIR__, 3), $this->http, Version::CURRENT))->run(AgentConfig::load($this->home()));
+        // The Updater looks for this line
+        fwrite($this->out, "{$classes} classes load, the server answers\nself-test ok: agent " . Version::CURRENT . "\n");
+
+        return self::OK;
     }
 
     private function mysqlManager(AgentHome $home, Log $log, Events $events): MysqlManager

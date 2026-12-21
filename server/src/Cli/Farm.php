@@ -9,6 +9,7 @@ use Botfarm\Common\Json;
 use Botfarm\Common\SystemClock;
 use Botfarm\Common\Time;
 use Botfarm\Server\Clients\Enrollment;
+use Botfarm\Server\Bundles\BundleException;
 use Botfarm\Server\Bundles\BundleStore;
 use Botfarm\Server\Bundles\Bundler;
 use Botfarm\Server\Bundles\CodeBundles;
@@ -20,6 +21,8 @@ use Botfarm\Server\Import\ImportError;
 use Botfarm\Server\Import\Importer;
 use Botfarm\Server\Projects\ProjectError;
 use Botfarm\Server\Projects\ProjectRegistry;
+use Botfarm\Server\Releases\Publisher;
+use Botfarm\Server\Releases\ReleaseStore;
 use Botfarm\Server\Runs\GameLister;
 use Botfarm\Server\Runs\ProcessGameLister;
 use Botfarm\Server\Runs\RunError;
@@ -83,6 +86,11 @@ final class Farm
               `new:` and the failure clusters see the past. Safe to repeat. Needs results.import in the
               project's botfarm.json.
 
+          agent publish [--note "…"] [--no-target] [--json]
+              Pack this checkout's agent as it is now, as a release, and make it the version every client
+              should run: they update within seconds. Publishing the same code again only sets the target.
+              --no-target  register it, but leave the clients on the version they run
+
         TXT;
 
     /**
@@ -98,6 +106,7 @@ final class Farm
         private $err,
         private readonly ?GameLister $lister = null,
         private readonly ?BundleStore $bundleStore = null,
+        private readonly ?Publisher $publisher = null,
     ) {
     }
 
@@ -128,6 +137,7 @@ final class Farm
                 'stop', 'pause', 'resume' => $this->change($command, $args),
                 'export' => $this->export(self::options($args, [], ['json'])),
                 'import' => $this->import($args),
+                'agent' => $this->agent($args),
                 null, 'help', '--help', '-h' => $this->usage($command === null ? $this->err : $this->out, $command === null ? self::USAGE : self::OK),
                 default => throw new UsageError("Unknown command: {$command}"),
             };
@@ -135,7 +145,7 @@ final class Farm
             fwrite($this->err, "farm: {$e->getMessage()}\n\n" . self::USAGE_TEXT);
 
             return self::USAGE;
-        } catch (ProjectError | RunError | ImportError $e) {
+        } catch (ProjectError | RunError | ImportError | BundleException $e) {
             fwrite($this->err, "farm: {$e->getMessage()}\n");
 
             return self::FAILED;
@@ -251,6 +261,30 @@ final class Farm
         foreach ($report->skipped as $line) {
             fwrite($this->out, "    {$line}\n");
         }
+
+        return self::OK;
+    }
+
+    /** @param list<string> $args after `agent` */
+    private function agent(array $args): int
+    {
+        $sub = array_shift($args);
+        if ($sub !== 'publish') {
+            throw new UsageError($sub === null ? 'agent needs publish' : "Unknown agent command: {$sub}");
+        }
+        $options = self::options($args, ['note'], ['no-target', 'json']);
+        $publisher = $this->publisher ?? new Publisher(dirname(__DIR__, 3), new ReleaseStore(App::releasesDir($this->env)), $this->store, $this->clock);
+        $target = !isset($options['no-target']);
+        [$release, $built] = $publisher->publish(self::string($options, 'note'), $target);
+        if (isset($options['json'])) {
+            fwrite($this->out, Json::encode([
+                'version' => $release->version, 'sha256' => $release->sha256, 'bytes' => $release->bytes, 'built' => $built, 'target' => $target,
+            ], 'agent publish') . "\n");
+
+            return self::OK;
+        }
+        fwrite($this->out, ($built ? 'Published' : 'Already published:') . " agent {$release->version} (" . (int) ceil($release->bytes / 1024) . " KB)\n"
+            . ($target ? "It is the target: clients update by themselves\n" : "The target is unchanged\n"));
 
         return self::OK;
     }

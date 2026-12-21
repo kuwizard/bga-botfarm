@@ -12,12 +12,14 @@ use Botfarm\Agent\Http\ServerApi;
 use Botfarm\Agent\Metrics\MetricsCollector;
 use Botfarm\Agent\Mysql\MysqlManager;
 use Botfarm\Agent\Runtime\Runtime;
+use Botfarm\Agent\Update\Updater;
 use Botfarm\Agent\Workers\Work;
 use Botfarm\Agent\Workspace\Workspaces;
 use Botfarm\Common\Clock;
 use Botfarm\Common\Log;
 use Botfarm\Common\Protocol\AckRequest;
 use Botfarm\Common\Protocol\AgentState;
+use Botfarm\Common\Protocol\AgentTarget;
 use Botfarm\Common\Protocol\ClientSettings;
 use Botfarm\Common\Protocol\Command;
 use Botfarm\Common\Protocol\CommandKind;
@@ -26,6 +28,7 @@ use Botfarm\Common\Protocol\GoodbyeReason;
 use Botfarm\Common\Protocol\HeartbeatRequest;
 use Botfarm\Common\Protocol\HeartbeatResponse;
 use Botfarm\Common\Protocol\Metrics;
+use Botfarm\Common\Protocol\Patterns;
 use Botfarm\Common\Time;
 use Botfarm\Common\Version;
 
@@ -42,6 +45,10 @@ use Botfarm\Common\Version;
  * - Jobs (E4): `cancel_jobs`, `drain` and `undrain` are the pool's.
  * - Memory (E5): the guard samples every 2 s, stops leasing under pressure and kills the newest
  *   worker below the critical floor; `collect_diagnostics` runs in the background.
+ * - Updates (E7): the {@see Updater} fetches and tests a release while the games go on. Then no new
+ *   batch starts, and when the running ones are done (`mode: now`: at once) the agent switches to
+ *   it, says goodbye with `reason: restart` and exits 75, for the launcher to start the new one.
+ *   `restart_agent` does the same without a new release.
  * - The other commands are acked `failed: …`: this agent doesn't know them yet (§4.8). An id
  *   that comes again is acked with the same outcome.
  * - On SIGTERM/SIGINT it stops the workers, sends the finished results and then the goodbye
@@ -49,6 +56,8 @@ use Botfarm\Common\Version;
  */
 final class Agent
 {
+    /** `run`'s exit code when it wants to be started again (EX_TEMPFAIL) */
+    public const int EXIT_RESTART = 75;
     public const float TICK_S = 0.25;
     public const int HEARTBEAT_EVERY_S = 5;
     public const float GOODBYE_TIMEOUT_S = 3.0;
@@ -56,6 +65,11 @@ final class Agent
     public const float BUSY_TICK_S = 0.01;
 
     private bool $stopRequested = false;
+    /** Stopping by itself, to be started again. A stop signal wins over it */
+    private bool $restarting = false;
+    private bool $signalled = false;
+    /** `restart_agent` waits for its ack: unacked, the server would send it again after the restart */
+    private bool $restartAsked = false;
     private int $nextBeatAt = 0;
     private readonly Backoff $backoff;
     private readonly string $startedAt;
@@ -91,6 +105,7 @@ final class Agent
         private readonly ?Work $work = null,
         private readonly ?MemoryGuard $guard = null,
         private readonly ?Diagnostics $diagnostics = null,
+        private readonly ?Updater $updater = null,
     ) {
         $this->tasks = new Tasks();
         $this->backoff = new Backoff();
@@ -102,9 +117,11 @@ final class Agent
     {
         $this->runtime->onStop(function (): void {
             $this->stopRequested = true;
+            $this->signalled = true;
         });
         $this->log->info('agent_start', 'Agent ' . Version::CURRENT . ' started', ['pid' => $this->runtime->pid()]);
         $this->diagnostics?->previousBoot();
+        $this->updater?->start();
         $this->startMysql();
         $this->work?->start();
         while (!$this->stopRequested) {
@@ -113,9 +130,10 @@ final class Agent
                 $this->runtime->sleep($this->tasks->any() ? self::BUSY_TICK_S : self::TICK_S);
             }
         }
-        $this->goodbye();
+        $restart = $this->restarting && !$this->signalled;
+        $this->goodbye($restart ? GoodbyeReason::Restart : GoodbyeReason::Shutdown);
 
-        return 0;
+        return $restart ? self::EXIT_RESTART : 0;
     }
 
     /** One pass of the loop; public for the tests. */
@@ -128,6 +146,7 @@ final class Agent
         if ($this->clock->now()->getTimestamp() >= $this->nextBeatAt) {
             $this->tasks->start('heartbeat', fn() => $this->heartbeat());
         }
+        $this->update();
         if (!$this->stopRequested) {
             $this->work?->tick(
                 $this->clientSettings,
@@ -136,6 +155,27 @@ final class Agent
                 $this->tasks,
                 fn(): bool => $this->stopRequested,
             );
+        }
+    }
+
+    /** §7.7: fetch what is wanted, then hand over once the workers are done. */
+    private function update(): void
+    {
+        if ($this->updater === null || $this->stopRequested) {
+            return;
+        }
+        $this->updater->tick($this->tasks);
+        $ready = $this->updater->ready();
+        $this->work?->standBy($ready);
+        // An ack on its way is let through, or the server would send the command again
+        if (!$ready || $this->tasks->running('heartbeat')) {
+            return;
+        }
+        // A lease cut off would leave its jobs held without their code until the leases expire
+        $quiet = ($this->work?->quiet() ?? true) && !$this->tasks->running('lease') && !$this->tasks->running('results');
+        if (($quiet || $this->updater->now()) && $this->updater->activate()) {
+            $this->restarting = true;
+            $this->stopRequested = true;
         }
     }
 
@@ -180,7 +220,7 @@ final class Agent
         $now = $this->clock->now();
         $this->lastBeatAt = Time::format($now);
         $events = $this->events->pending();
-        $state = $this->work?->state() ?? AgentState::Idle;
+        $state = ($this->updater?->ready() ?? false) ? AgentState::Updating : ($this->work?->state() ?? AgentState::Idle);
         $request = $this->request($state, null, $events);
         try {
             $reply = $this->api->heartbeat($request);
@@ -202,6 +242,7 @@ final class Agent
         $this->settings = $reply->settings->toArray();
         $this->clientSettings = $reply->settings;
         $this->writeStatus($state);
+        $this->updater?->follow($reply->agentTarget, $reply->settings->autoUpdate);
         $this->handleCommands($reply);
     }
 
@@ -242,6 +283,12 @@ final class Agent
         } catch (ApiException $e) {
             // Not acked: the server sends the command again after 60 s (§4.8), and it is answered the same
             $this->log->warn('ack_failed', "Ack failed: {$e->errorCode}");
+
+            return;
+        }
+        if ($this->restartAsked) {
+            $this->restarting = true;
+            $this->stopRequested = true;
         }
     }
 
@@ -289,6 +336,27 @@ final class Agent
             } catch (\RuntimeException $e) {
                 $outcome = "failed: {$e->getMessage()}";
             }
+        } elseif ($command->knownKind() === CommandKind::UpdateAgent && $this->updater !== null) {
+            $version = $command->args['version'] ?? null;
+            $sha256 = $command->args['sha256'] ?? null;
+            $mode = $command->args['mode'] ?? 'drain';
+            if (!is_string($version) || !is_string($sha256) || preg_match(Patterns::SHA256, $sha256) !== 1 || !in_array($mode, ['drain', 'now'], true)) {
+                $outcome = 'failed: update_agent needs a version, its sha256, and mode drain or now';
+            } else {
+                // Done means under way: a failure later is an `update_failed` event
+                $why = $this->updater->request(new AgentTarget($version, $sha256), $mode === 'now');
+                if ($why === null) {
+                    return 'done';
+                }
+                $outcome = "failed: {$why}";
+            }
+        } elseif ($command->knownKind() === CommandKind::RestartAgent && $this->updater !== null) {
+            if ($this->updater->supervised()) {
+                $this->restartAsked = true;
+
+                return 'done';
+            }
+            $outcome = 'failed: this agent was not started by the launcher, so nothing would start it again';
         } elseif (in_array($command->knownKind(), [CommandKind::Drain, CommandKind::Undrain], true) && $this->work !== null) {
             $this->work->drain($command->knownKind() === CommandKind::Drain);
 
@@ -302,13 +370,15 @@ final class Agent
     }
 
     /** §4.3's goodbye: the last heartbeat, 3 s at most, whether or not it gets through. */
-    private function goodbye(): void
+    private function goodbye(GoodbyeReason $reason): void
     {
-        $this->work?->shutdown($this->runtime, self::GOODBYE_TIMEOUT_S);
-        $request = $this->request(AgentState::Stopping, new Goodbye(GoodbyeReason::Shutdown), $this->events->pending());
+        $this->work?->shutdown($this->runtime, self::GOODBYE_TIMEOUT_S, $reason === GoodbyeReason::Restart && ($this->updater?->now() ?? false));
+        $request = $this->request(AgentState::Stopping, new Goodbye($reason), $this->events->pending());
         try {
             $this->api->heartbeat($request, self::GOODBYE_TIMEOUT_S);
-            $this->work?->shutdownAccepted();
+            if ($reason === GoodbyeReason::Shutdown) {
+                $this->work?->shutdownAccepted();
+            }
             $this->log->info('agent_stop', 'Agent stopped (goodbye sent)');
         } catch (ApiException $e) {
             $this->log->warn('goodbye_failed', "The goodbye was not delivered: {$e->errorCode}");

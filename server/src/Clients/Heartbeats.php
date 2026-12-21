@@ -123,6 +123,7 @@ final class Heartbeats
             $stored->offlineBufferMin,
             $stored->batchSizeOverride,
             $this->workerBudget($stored->projects),
+            $stored->autoUpdate,
         );
     }
 

@@ -47,10 +47,11 @@ final class BundleApi
         });
     }
 
-    private static function send(Request $request, string $path, string $sha256): Response
+    /** A tarball with its sha256 as the `ETag`; the release download uses it too. */
+    public static function send(Request $request, string $path, string $sha256): Response
     {
         if (!is_file($path)) {
-            throw HttpError::notFound('The bundle was pruned or is missing on the server');
+            throw HttpError::notFound('The file was pruned or is missing on the server');
         }
         $etag = "\"{$sha256}\"";
         if ($request->header('If-None-Match') === $etag) {

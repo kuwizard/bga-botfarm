@@ -39,6 +39,7 @@ final class Work
     /** Results to send one at a time, after the server refused a whole request */
     private int $oneByOne = 0;
     private bool $draining = false;
+    private bool $standBy = false;
     private ?float $currentRatePerMinute = null;
     private readonly Backoff $leaseBackoff;
     private readonly Backoff $postBackoff;
@@ -87,11 +88,11 @@ final class Work
         $target = $this->guard?->target($settings) ?? ($settings->maxWorkers ?? 2 * $this->host->threads);
         $now = $this->clock->now()->getTimestamp();
         $this->currentRatePerMinute = $this->pool->ratePerMinute($now, $target * 2.0);
-        $this->pool->tick($target, $mysqlUp && ($this->guard?->mayStart() ?? true), $stopping);
+        $this->pool->tick($target, $mysqlUp && !$this->standBy && ($this->guard?->mayStart() ?? true), $stopping);
         if ($this->outbox->count() > 0 && $now >= $this->nextPostAt) {
             $tasks->start('results', fn() => $this->post());
         }
-        if ($settings === null || $settings->paused || $target === 0 || $this->draining || !$mayLease || !$mysqlUp
+        if ($settings === null || $settings->paused || $target === 0 || $this->draining || $this->standBy || !$mayLease || !$mysqlUp
             || ($this->guard !== null && !$this->guard->allowsLeasing()) || $now < $this->nextLeaseAt) {
             return;
         }
@@ -119,6 +120,21 @@ final class Work
     public function drain(bool $drain): void
     {
         $this->draining = $drain;
+    }
+
+    /**
+     * An update waits for the running batches (§7.7): no new leases and no new batches. Unlike
+     * `drain`, the held jobs that haven't started stay held, for the new version.
+     */
+    public function standBy(bool $standBy): void
+    {
+        $this->standBy = $standBy;
+    }
+
+    /** No worker runs */
+    public function quiet(): bool
+    {
+        return $this->pool->pids() === [];
     }
 
     /** Removes the workspaces no held job needs: how many, or null while one is being made. */
@@ -204,9 +220,9 @@ final class Work
     }
 
     /** §4.3's goodbye, steps 2 and 3: stop the workers, then one try at sending what is finished. */
-    public function shutdown(Runtime $runtime, float $timeoutS): void
+    public function shutdown(Runtime $runtime, float $timeoutS, bool $giveBack = false): void
     {
-        $this->pool->shutdown($runtime);
+        $this->pool->shutdown($runtime, $giveBack);
         if ($this->outbox->count() > 0) {
             $this->post($timeoutS);
         }

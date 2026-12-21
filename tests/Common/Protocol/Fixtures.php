@@ -77,6 +77,7 @@ final class Fixtures
                 'offline_buffer_min' => 60,
                 'batch_size_override' => 5,
                 'worker_budget_mb' => 300,
+                'auto_update' => false,
             ],
             'commands' => [
                 ['id' => 7, 'kind' => 'cancel_jobs', 'args' => ['jobs' => [81234]]],

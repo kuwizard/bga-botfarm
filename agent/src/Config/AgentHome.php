@@ -67,6 +67,39 @@ final readonly class AgentHome
         return "{$this->dir}/logs/workers";
     }
 
+    public function releases(): string
+    {
+        return "{$this->dir}/releases";
+    }
+
+    public function release(string $version): string
+    {
+        return "{$this->releases()}/{$version}";
+    }
+
+    /** Symlink to the release the launcher runs */
+    public function current(): string
+    {
+        return "{$this->dir}/current";
+    }
+
+    /** Symlink to the release before it, for the launcher's rollback */
+    public function previous(): string
+    {
+        return "{$this->dir}/previous";
+    }
+
+    /** Written by the launcher when it goes back; `agent/bin/launcher` has the same name in it */
+    public function rollbackFile(): string
+    {
+        return "{$this->dir}/rollback";
+    }
+
+    public function rolledBackFile(): string
+    {
+        return "{$this->dir}/rolled-back";
+    }
+
     public function mysqlPidFile(): string
     {
         return "{$this->dir}/mysql/mysqld.pid";

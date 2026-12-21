@@ -228,6 +228,15 @@ final class AgentApiTest extends StoreTestCase
         self::assertSame(['projects' => ['nemesis', 'robinson']] + Enrollment::DEFAULT_SETTINGS, $this->getClient($id)->settings, 'the derived value is not stored');
     }
 
+    public function testAutoUpdateIsSaidOnlyWhenItIsOff(): void
+    {
+        [$id, $token] = $this->enroll();
+        self::assertArrayNotHasKey('auto_update', $this->heartbeat($token)['settings']);
+
+        $this->clients->setSettings($id, ['auto_update' => false] + Enrollment::DEFAULT_SETTINGS);
+        self::assertFalse($this->heartbeat($token)['settings']['auto_update']);
+    }
+
     public function testHeartbeatUsesTheDefaultBudgetBeforeAnyProjectIsRegistered(): void
     {
         [, $token] = $this->enroll();

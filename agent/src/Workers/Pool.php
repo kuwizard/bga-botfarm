@@ -264,8 +264,11 @@ final class Pool
     /**
      * §4.3's goodbye, step 2: SIGTERM, SIGKILL after 3 s, and no result for the games cut off. Games
      * finished meanwhile are read; the rest stay held.
+     *
+     * @param bool $giveBack for an update with `mode: now` (§7.7): the games cut off get
+     *        `error {kind: memory}` instead, which re-queues them without counting an attempt
      */
-    public function shutdown(Runtime $runtime): void
+    public function shutdown(Runtime $runtime, bool $giveBack = false): void
     {
         foreach ($this->running as $batch) {
             $batch->process->signal(SIGTERM);
@@ -277,7 +280,11 @@ final class Pool
             $batch->process->signal(SIGKILL);
             $this->read($batch);
             foreach ($batch->jobs as $id => $job) {
-                $this->queued[$id] = $job;
+                if ($giveBack) {
+                    $this->error($job, ErrorKind::Memory, 'The agent stopped this worker to update itself');
+                } else {
+                    $this->queued[$id] = $job;
+                }
             }
             $this->removeFiles($batch);
         }

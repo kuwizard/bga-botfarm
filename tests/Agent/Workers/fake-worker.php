@@ -3,7 +3,7 @@
 // A worker for the pool's tests: plays BOTFARM_JOBS the way each game's data says, and writes
 // BOTFARM_RESULTS as the kit does.
 //
-// data: ["pass"], ["fail"], ["crash"], ["hang"], ["stubborn"] (hangs and ignores SIGTERM),
+// data: ["pass"], ["slow"] (a second, then passes), ["fail"], ["crash"], ["hang"], ["stubborn"] (hangs and ignores SIGTERM),
 // ["junk"] (bad lines before its result), ["spam"] (6 MB of output, then hangs)
 
 declare(strict_types=1);
@@ -29,6 +29,9 @@ foreach ($lines === false ? [] : $lines as $line) {
     }
     if (in_array($how, ['hang', 'stubborn', 'spam'], true)) {
         sleep(60);
+    }
+    if ($how === 'slow') {
+        sleep(1);
     }
     $status = $how === 'fail' ? 'fail' : 'pass';
     $env = [];

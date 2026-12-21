@@ -9,7 +9,9 @@ use Botfarm\Common\Log;
 use Botfarm\Common\SystemClock;
 use Botfarm\Server\Api\AgentApi;
 use Botfarm\Server\Api\BundleApi;
+use Botfarm\Server\Api\ReleaseApi;
 use Botfarm\Server\Bundles\BundleStore;
+use Botfarm\Server\Releases\ReleaseStore;
 use Botfarm\Server\Store\Clients;
 use Botfarm\Server\Store\Migrator;
 use Botfarm\Server\Store\Store;
@@ -36,13 +38,17 @@ final class App
      *
      * @param ?\Closure(): string $requestId a fixed id in tests
      * @param ?BundleStore $bundles where the tarballs are; without it the download endpoints aren't there
+     * @param ?ReleaseStore $releases the same for the agent releases
      */
-    public static function create(Store $store, Log $log, Clock $clock, string $assetsDir = self::ASSETS, ?\Closure $requestId = null, ?BundleStore $bundles = null): self
+    public static function create(Store $store, Log $log, Clock $clock, string $assetsDir = self::ASSETS, ?\Closure $requestId = null, ?BundleStore $bundles = null, ?ReleaseStore $releases = null): self
     {
         $router = new Router();
         AgentApi::register($router, $store, $clock);
         if ($bundles !== null) {
             BundleApi::register($router, $store, $bundles);
+        }
+        if ($releases !== null) {
+            ReleaseApi::register($router, $store, $releases);
         }
         Pages::register($router, $store, $clock);
 
@@ -60,7 +66,7 @@ final class App
         $store = self::openStore($env, $clock);
         $home = self::home($env);
 
-        return self::create($store, new Log("{$home}/logs/server.log", $clock), $clock, bundles: new BundleStore(self::bundlesDir($env)));
+        return self::create($store, new Log("{$home}/logs/server.log", $clock), $clock, bundles: new BundleStore(self::bundlesDir($env)), releases: new ReleaseStore(self::releasesDir($env)));
     }
 
     /**
@@ -81,6 +87,12 @@ final class App
     public static function bundlesDir(array $env): string
     {
         return self::home($env) . '/bundles';
+    }
+
+    /** @param array<string, mixed> $env */
+    public static function releasesDir(array $env): string
+    {
+        return self::home($env) . '/release';
     }
 
     /** @param array<string, mixed> $env */

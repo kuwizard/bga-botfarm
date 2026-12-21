@@ -172,7 +172,7 @@ final class AgentCliTest extends TestCase
 
     public function testRunNeedsEnrollment(): void
     {
-        self::assertSame(1, $this->cli(['run']));
+        self::assertSame(AgentCli::CANNOT_RUN, $this->cli(['run']));
         self::assertStringContainsString('Not enrolled', $this->err());
     }
 
@@ -198,7 +198,7 @@ final class AgentCliTest extends TestCase
         (new StatusFile($this->home()->statusFile()))->write($this->statusData(pid: 999, state: 'idle'));
         $this->system->alive = [999];
 
-        self::assertSame(1, $this->cli(['run']));
+        self::assertSame(AgentCli::CANNOT_RUN, $this->cli(['run']));
         self::assertStringContainsString('An agent already runs (pid 999)', $this->err());
     }
 
@@ -301,6 +301,17 @@ final class AgentCliTest extends TestCase
         $json = Json::decodeObject(array_slice(explode("\n", trim($this->out())), -1)[0]);
         self::assertFalse($json['running']);
         self::assertNull($json['state']);
+    }
+
+    public function testSelfTest(): void
+    {
+        self::assertSame(1, $this->cli(['self-test']));
+        self::assertStringContainsString('Not enrolled', $this->err());
+
+        $this->enrollAs();
+        $this->http->replies = [FakeHttp::json(200, [])];
+        self::assertSame(0, $this->cli(['self-test']));
+        self::assertStringContainsString("the server answers\nself-test ok: agent 0.1.0\n", $this->out());
     }
 
     public function testUsage(): void

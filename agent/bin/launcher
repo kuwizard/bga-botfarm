@@ -1,0 +1,40 @@
+#!/bin/sh
+# Starts the agent's current release (PLAN.md §7.7). systemd and launchd run this, installed as
+# ~/.botfarm/agent/bin/launcher, and start it again whenever it ends: one start per run of this script.
+# Three non-zero exits in a row, each within 60 s of the start, put `current` back to `previous`.
+# Exit 75 (restart after an update) and 78 (not enrolled, or an agent already runs) are not failures.
+home=${BOTFARM_AGENT_HOME:-$HOME/.botfarm/agent}
+cd "$home" || exit 78
+export BOTFARM_LAUNCHER=1
+pid=
+stop=
+# launchd signals only this script, so the agent is told from here; systemd tells both, which is harmless
+trap 'stop=1; [ -n "$pid" ] && kill -TERM "$pid" 2>/dev/null' TERM INT
+began=$(date +%s)
+current/bin/botfarm-agent run &
+pid=$!
+[ -n "$stop" ] && kill -TERM "$pid" 2>/dev/null
+wait "$pid"
+code=$?
+# A signal ends `wait` early: wait again until the agent has said its goodbye
+while [ -n "$stop" ] && kill -0 "$pid" 2>/dev/null; do
+    wait "$pid"
+    code=$?
+done
+[ -n "$stop" ] && exit "$code"
+if [ "$code" -eq 0 ] || [ "$code" -eq 75 ] || [ "$code" -eq 78 ] || [ $(($(date +%s) - began)) -ge 60 ]; then
+    rm -f launcher.failures
+    exit "$code"
+fi
+echo "$code" >>launcher.failures
+if [ "$(wc -l <launcher.failures)" -ge 3 ]; then
+    rm -f launcher.failures
+    bad=$(readlink current)
+    good=$(readlink previous)
+    if [ -n "$good" ] && [ "$good" != "$bad" ]; then
+        # -T (GNU) or -h (BSD, macOS): replace the link itself, not something inside the directory it names
+        ln -s "$good" current.new && { mv -fT current.new current 2>/dev/null || mv -fh current.new current; } &&
+            echo "${bad##*/}" >rollback # the agent sends it as an event, and doesn't update to it again
+    fi
+fi
+exit "$code"

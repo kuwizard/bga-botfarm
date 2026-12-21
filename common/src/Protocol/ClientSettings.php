@@ -21,13 +21,15 @@ final readonly class ClientSettings implements Dto
         public ?int $batchSizeOverride = null,
         /** E5: largest worker budget of the allowed projects, derived by the server (not stored). */
         public ?int $workerBudgetMb = null,
+        /** E7: whether the agent follows `agent_target` by itself; left out on the wire when true. */
+        public bool $autoUpdate = true,
     ) {
     }
 
     public static function fromArray(mixed $data, ?string $path = null): static
     {
         $r = Reader::of($data, $path ?? 'settings', [
-            'max_workers', 'projects', 'paused', 'mem_floor_pct', 'offline_buffer_min', 'batch_size_override', 'worker_budget_mb',
+            'max_workers', 'projects', 'paused', 'mem_floor_pct', 'offline_buffer_min', 'batch_size_override', 'worker_budget_mb', 'auto_update',
         ], strict: false);
 
         return new static(
@@ -38,6 +40,7 @@ final readonly class ClientSettings implements Dto
             $r->int('offline_buffer_min', min: 0),
             $r->intOrNull('batch_size_override', optional: true, min: 1),
             $r->intOrNull('worker_budget_mb', optional: true, min: 1),
+            $r->boolOrNull('auto_update', optional: true) ?? true,
         );
     }
 
@@ -55,6 +58,9 @@ final readonly class ClientSettings implements Dto
         }
         if ($this->workerBudgetMb !== null) {
             $array['worker_budget_mb'] = $this->workerBudgetMb;
+        }
+        if (!$this->autoUpdate) {
+            $array['auto_update'] = false;
         }
 
         return $array;
