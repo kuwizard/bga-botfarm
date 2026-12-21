@@ -69,11 +69,15 @@ final class Heartbeats
             $reason = $heartbeat->goodbye?->reason;
 
             $stored = $heartbeat->toArray();
+            unset($stored['info']); // kept in clients.info, not in the latest heartbeat
             if ($reason === GoodbyeReason::Restart) {
                 // Read by ClientStatus; the next heartbeat replaces the whole body, and with it this
                 $stored['restarting_until'] = Time::format($now->modify('+' . self::RESTART_GRACE_S . ' seconds'));
             }
             $this->clients->recordHeartbeat($client->id, $now, $stored, $heartbeat->agentVersion);
+            if ($heartbeat->info !== null) {
+                $this->clients->setInfo($client->id, $heartbeat->info->toArray(), $heartbeat->agentVersion);
+            }
 
             $m = $heartbeat->metrics;
             $this->metrics->record($client->id, $now, $m->cpuPct, $m->memAvailMb, $m->swapUsedMb, $m->phpRssMb, $m->mysqlRssMb, $m->workers);

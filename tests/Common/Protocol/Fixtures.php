@@ -31,6 +31,12 @@ final class Fixtures
     }
 
     /** @return array<string, mixed> */
+    public static function info(): array
+    {
+        return array_diff_key(self::enroll(), array_flip(['enroll_token', 'name', 'location', 'agent_version']));
+    }
+
+    /** @return array<string, mixed> */
     public static function metrics(): array
     {
         return [

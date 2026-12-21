@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Botfarm\Agent\Metrics;
 
 use Botfarm\Agent\System\Capture;
+use Botfarm\Agent\System\ProcessCapture;
 use Botfarm\Agent\System\System;
 use Botfarm\Common\Clock;
 use Botfarm\Common\Protocol\HostMetrics;
@@ -35,6 +36,9 @@ final class HostSampler
     public function current(): ?HostMetrics
     {
         $now = $this->clock->now()->getTimestamp();
+        if ($this->running instanceof ProcessCapture && $this->startedAt !== null && $now - $this->startedAt >= self::EVERY_S) {
+            $this->running->terminate(); // hung: the numbers would stay the old ones for ever
+        }
         if ($this->running !== null && $this->running->finished()) {
             $output = $this->running->output();
             $this->last = $output === null ? null : Parse::windowsHost($output);

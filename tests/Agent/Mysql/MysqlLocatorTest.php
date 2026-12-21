@@ -132,4 +132,15 @@ final class MysqlLocatorTest extends TestCase
     {
         self::assertFalse((new MysqliProbe('127.0.0.1', 1, 1))->ping());
     }
+
+    public function testALibraryPathThatIsSetAlreadyIsKept(): void
+    {
+        $this->system->executables = ['/home/p/mysql-8.4/bin/mysqld'];
+        $this->system->dirs = ['/home/p/.rc-test-mysql/lib'];
+        $this->system->env['LD_LIBRARY_PATH'] = '/opt/a:/opt/b';
+
+        self::assertSame('LD_LIBRARY_PATH=/home/p/.rc-test-mysql/lib:/opt/a:/opt/b', $this->find()->wrap(['mysqld'])[1]);
+        $this->system->dirs = [];
+        self::assertSame(['mysqld'], $this->find()->wrap(['mysqld']), 'inherited as it is');
+    }
 }

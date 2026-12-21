@@ -84,12 +84,21 @@ final class MysqlManager
         return MysqlBinary::parseVersion($this->system->run($binary->wrap([$binary->mysqld, '--version'])) ?? '');
     }
 
-    /** The pid file's process, when it lives: the server this agent started. */
+    /**
+     * The pid file's process, when it lives: the server this agent started. The file outlives a WSL
+     * restart or a crash, and its pid is then soon another program's, which must never be signalled:
+     * so the process must have been started with our `--pid-file`. When ps can't tell, it is ours.
+     */
     public function ownPid(): ?int
     {
         $pid = Parse::integer($this->system->readFile($this->paths()->pidFile()) ?? '');
 
-        return $pid !== null && $this->system->alive($pid) ? $pid : null;
+        if ($pid === null || !$this->system->alive($pid)) {
+            return null;
+        }
+        $command = $this->system->run(['ps', '-o', 'args=', '-p', (string) $pid]);
+
+        return $command === null || str_contains($command, "--pid-file={$this->paths()->pidFile()}") ? $pid : null;
     }
 
     /** True when the server answering on 3307 is not the agent's. */

@@ -323,7 +323,7 @@ final class AgentTest extends TestCase
         $this->runtime->onSleep = function (): void {
             $this->system->alive = [];
         };
-        $this->system->handler = fn(string $line): array => str_starts_with($line, 'pgrep') ? [null] : [''];
+        $this->system->handler = fn(string $line): array => preg_match('/^(pgrep|ps) /', $line) === 1 ? [null] : [''];
         $this->http->replies = [FakeHttp::json(200, FakeHttp::heartbeatReply([['id' => 9, 'kind' => 'restart_mysql', 'args' => []]])), FakeHttp::json(200, [])];
 
         $agent->tick();

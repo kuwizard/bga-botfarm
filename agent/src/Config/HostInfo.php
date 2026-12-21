@@ -6,8 +6,9 @@ namespace Botfarm\Agent\Config;
 
 use Botfarm\Agent\Metrics\Parse;
 use Botfarm\Agent\System\System;
+use Botfarm\Common\Protocol\ClientInfo;
 
-/** What `enroll` tells the server about this computer (PLAN.md §4.3, §7.2). */
+/** What `enroll`, and the first heartbeat of each start, tell the server about this computer (PLAN.md §4.3, §7.2). */
 final readonly class HostInfo
 {
     /**
@@ -55,6 +56,14 @@ final readonly class HostInfo
             PHP_VERSION,
             $extensions,
             $mysqlVersion,
+        );
+    }
+
+    public function toClientInfo(): ClientInfo
+    {
+        return new ClientInfo(
+            $this->hostname, $this->os, $this->arch, $this->wsl, $this->cpus, $this->threads,
+            $this->memTotalMb, $this->phpVersion, $this->phpExtensions, $this->mysqlVersion,
         );
     }
 

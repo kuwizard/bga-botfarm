@@ -450,4 +450,22 @@ final class MysqlManagerTest extends TestCase
         self::assertNull($status['version']);
         self::assertNull($this->mysql->version());
     }
+
+    public function testAnotherProgramWithTheOldPidIsNeverSignalled(): void
+    {
+        // After a WSL restart the pid file is still there, and its pid is soon somebody else's
+        $this->system->files[self::ROOT . '/mysqld.pid'] = "777\n";
+        $this->system->alive = [777];
+        $this->system->commands['ps -o args= -p 777'] = "/usr/lib/systemd/systemd --user\n";
+        $this->probe->live = static fn(): bool => true; // a game's own start-db.sh answers
+
+        $this->mysql->ensureUp();
+
+        self::assertTrue($this->mysql->isExternal());
+        self::assertFalse($this->mysql->stop());
+        self::assertSame([], $this->system->killed);
+
+        $this->system->commands['ps -o args= -p 777'] = self::MYSQLD . ' ' . implode(' ', $this->mysql->flags($this->mysql->paths())) . "\n";
+        self::assertSame(777, $this->mysql->ownPid());
+    }
 }

@@ -33,6 +33,7 @@ final class RoundTripTest extends TestCase
         yield 'enroll, no location or MySQL' => [EnrollRequest::class, array_replace(Fixtures::enroll(), ['location' => null, 'mysql_version' => null])];
         yield 'enroll reply' => [EnrollResponse::class, ['client_id' => 3, 'token' => 'secret']];
         yield 'heartbeat' => [HeartbeatRequest::class, Fixtures::heartbeat()];
+        yield 'first heartbeat of a start' => [HeartbeatRequest::class, Fixtures::heartbeat() + ['info' => Fixtures::info()]];
         yield 'goodbye on shutdown' => [HeartbeatRequest::class, array_replace(Fixtures::heartbeat(), ['state' => 'stopping', 'goodbye' => ['reason' => 'shutdown']])];
         yield 'goodbye to restart' => [HeartbeatRequest::class, array_replace(Fixtures::heartbeat(), ['state' => 'stopping', 'goodbye' => ['reason' => 'restart']])];
         yield 'metrics without host, first sample' => [Metrics::class, array_diff_key(array_replace(Fixtures::metrics(), ['cpu_pct' => null, 'mysql_rss_mb' => null]), ['host' => 0])];

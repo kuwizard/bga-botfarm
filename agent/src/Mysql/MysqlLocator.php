@@ -51,6 +51,10 @@ final class MysqlLocator
             ["{$paths->installed}/lib", "{$home}/.rc-test-mysql/lib"],
             fn(string $dir) => $this->system->isDir($dir),
         ));
+        $inherited = $this->system->env('LD_LIBRARY_PATH') ?? '';
+        if ($libs !== [] && $inherited !== '') {
+            $libs[] = $inherited; // after ours, as the scripts did
+        }
 
         return new MysqlBinary($mysqld, $this->system->isExecutable($client) ? $client : 'mysql', $libs);
     }

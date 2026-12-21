@@ -192,6 +192,20 @@ final class AgentCliTest extends TestCase
         self::assertSame('stopping', ($this->saved())['state']);
     }
 
+    public function testEachStartReportsTheComputerUntilAHeartbeatGetsThrough(): void
+    {
+        $this->enrollAs();
+        $this->runtime->stopAfter = 24;
+        array_unshift($this->http->replies, new TransportError('refused'));
+
+        self::assertSame(0, $this->cli(['run']));
+
+        $beats = array_map(static fn(array $c): array => $c['body'], $this->http->calls);
+        self::assertSame([PHP_VERSION, PHP_VERSION], array_column(array_column($beats, 'info'), 'php_version'), 'the refused one, and the one after it');
+        self::assertArrayHasKey('info', $beats[0]);
+        self::assertArrayHasKey('info', $beats[1]);
+    }
+
     public function testRunRefusesASecondAgent(): void
     {
         $this->enrollAs();
@@ -445,7 +459,7 @@ final class AgentCliTest extends TestCase
     {
         $this->withMysqld();
         $this->system->dirs = ['/dev/shm', '/dev/shm/botfarm-mysql'];
-        $this->system->handler = fn(string $line): array => str_starts_with($line, 'pgrep') ? [null] : [''];
+        $this->system->handler = fn(string $line): array => preg_match('/^(pgrep|ps) /', $line) === 1 ? [null] : [''];
         $this->system->files["{$this->dir}/mysql/mysqld.pid"] = "777\n";
         $this->system->alive = [777];
         $this->probe->default = true;

@@ -147,4 +147,22 @@ final class SystemTest extends TestCase
         self::assertFalse($system->kill(0, SIGTERM));
         self::assertFalse($system->kill(PHP_INT_MAX >> 40, SIGTERM));
     }
+
+    public function testNumbersHaveADecimalPointWhateverTheLocale(): void
+    {
+        // macOS's ps and sysctl print `0,1` in a Russian or German one; names stay UTF-8 (LC_CTYPE), for tar
+        $before = ['LC_ALL' => getenv('LC_ALL'), 'LC_NUMERIC' => getenv('LC_NUMERIC')];
+        $show = ['sh', '-c', 'echo "[$LC_ALL] [$LC_NUMERIC] [$LC_CTYPE]"'];
+        try {
+            putenv('LC_ALL=ru_RU.UTF-8');
+            self::assertSame("[] [C] [ru_RU.UTF-8]\n", (new LocalSystem())->run($show));
+            putenv('LC_ALL');
+            putenv('LC_NUMERIC=de_DE.UTF-8');
+            self::assertStringStartsWith('[] [C] ', (new LocalSystem())->run($show));
+        } finally {
+            foreach ($before as $name => $value) {
+                putenv($value === false ? $name : "{$name}={$value}");
+            }
+        }
+    }
 }

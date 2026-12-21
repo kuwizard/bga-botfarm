@@ -211,7 +211,7 @@ final class AgentCli
         $work = new Work($this->pool, $outbox, $workspaces, $api, $host, $this->clock, $log, $guard);
         $updater = new Updater($home, $this->system, $api, $this->clock, $log, Version::CURRENT);
 
-        return (new Agent($api, $collector, $events, $statusFile, $this->runtime, $this->clock, $log, $mysql, $workspaces, $work, $guard, $diagnostics, $updater))->run();
+        return (new Agent($api, $collector, $events, $statusFile, $this->runtime, $this->clock, $log, $mysql, $workspaces, $work, $guard, $diagnostics, $updater, $host))->run();
     }
 
     /** @param array<string, string|true> $options */

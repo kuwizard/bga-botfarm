@@ -1,0 +1,64 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Botfarm\Common\Protocol;
+
+/**
+ * A heartbeat's `info` (§4.3): the computer as {@see EnrollRequest} describes it, reported again at
+ * each agent start, because the scheduler matches `requires` against it (§4.5) and PHP or MySQL may
+ * have been installed or upgraded since. Strict.
+ */
+final readonly class ClientInfo implements Dto
+{
+    /** @param list<string> $phpExtensions */
+    public function __construct(
+        public string $hostname,
+        public string $os,
+        public string $arch,
+        public bool $wsl,
+        public int $cpus,
+        public int $threads,
+        public int $memTotalMb,
+        public string $phpVersion,
+        public array $phpExtensions,
+        public ?string $mysqlVersion,
+    ) {
+    }
+
+    public static function fromArray(mixed $data, ?string $path = null): static
+    {
+        $r = Reader::of($data, $path ?? 'info', [
+            'hostname', 'os', 'arch', 'wsl', 'cpus', 'threads', 'mem_total_mb', 'php_version', 'php_extensions', 'mysql_version',
+        ], strict: true);
+
+        return new static(
+            $r->string('hostname'),
+            $r->string('os'),
+            $r->string('arch'),
+            $r->bool('wsl'),
+            $r->int('cpus', min: 1),
+            $r->int('threads', min: 1),
+            $r->int('mem_total_mb', min: 0),
+            $r->string('php_version'),
+            $r->stringList('php_extensions'),
+            $r->stringOrNull('mysql_version'),
+        );
+    }
+
+    public function toArray(): array
+    {
+        return [
+            'hostname' => $this->hostname,
+            'os' => $this->os,
+            'arch' => $this->arch,
+            'wsl' => $this->wsl,
+            'cpus' => $this->cpus,
+            'threads' => $this->threads,
+            'mem_total_mb' => $this->memTotalMb,
+            'php_version' => $this->phpVersion,
+            'php_extensions' => $this->phpExtensions,
+            'mysql_version' => $this->mysqlVersion,
+        ];
+    }
+}

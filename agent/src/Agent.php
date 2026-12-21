@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Botfarm\Agent;
 
+use Botfarm\Agent\Config\HostInfo;
 use Botfarm\Agent\Config\StatusFile;
 use Botfarm\Agent\Guard\Diagnostics;
 use Botfarm\Agent\Guard\MemoryGuard;
@@ -106,6 +107,8 @@ final class Agent
         private readonly ?MemoryGuard $guard = null,
         private readonly ?Diagnostics $diagnostics = null,
         private readonly ?Updater $updater = null,
+        /** Sent until a heartbeat is accepted: PHP or MySQL may have changed since the last start (§4.5) */
+        private ?HostInfo $unsentInfo = null,
     ) {
         $this->tasks = new Tasks();
         $this->backoff = new Backoff();
@@ -232,6 +235,7 @@ final class Agent
             return;
         }
         $this->events->sent(count($events));
+        $this->unsentInfo = null;
         $this->backoff->reset();
         if ($this->lastError !== null) {
             $this->log->info('server_back', 'The server answers again');
@@ -410,6 +414,7 @@ final class Agent
             $this->work?->spooled() ?? 0,
             $goodbye,
             $this->work?->ratePerMinute() ?? null,
+            $this->unsentInfo?->toClientInfo(),
         );
     }
 

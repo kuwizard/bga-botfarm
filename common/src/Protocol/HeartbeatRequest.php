@@ -27,13 +27,15 @@ final readonly class HeartbeatRequest implements Dto
         public int $spooled,
         public ?Goodbye $goodbye = null,
         public ?float $ratePerMin = null,
+        /** From each agent start until one heartbeat is accepted */
+        public ?ClientInfo $info = null,
     ) {
     }
 
     public static function fromArray(mixed $data, ?string $path = null): static
     {
         $r = Reader::of($data, $path ?? 'heartbeat', [
-            'agent_version', 'state', 'goodbye', 'metrics', 'held', 'running', 'projects_ready', 'events', 'spooled', 'rate_per_min',
+            'agent_version', 'state', 'goodbye', 'metrics', 'held', 'running', 'projects_ready', 'events', 'spooled', 'rate_per_min', 'info',
         ], strict: true);
         $state = $r->enum('state', AgentState::class);
         $goodbye = $r->dtoOrNull('goodbye', Goodbye::class, optional: true);
@@ -59,6 +61,7 @@ final readonly class HeartbeatRequest implements Dto
             $r->int('spooled', min: 0),
             $goodbye,
             $rate,
+            $r->dtoOrNull('info', ClientInfo::class, optional: true),
         );
     }
 
@@ -76,6 +79,9 @@ final readonly class HeartbeatRequest implements Dto
         ];
         if ($this->ratePerMin !== null) {
             $array['rate_per_min'] = $this->ratePerMin;
+        }
+        if ($this->info !== null) {
+            $array['info'] = $this->info->toArray();
         }
         if ($this->goodbye !== null) {
             $array['goodbye'] = $this->goodbye->toArray();

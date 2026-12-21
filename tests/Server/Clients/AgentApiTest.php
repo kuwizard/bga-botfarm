@@ -415,4 +415,18 @@ final class AgentApiTest extends StoreTestCase
         $status = ClientStatus::of($this->getClient($id), $this->clock->now(), Time::parse('2026-12-05T10:00:00Z'));
         self::assertSame([ClientState::Lost, false], [$status->state, $status->restarting]);
     }
+
+    public function testAStartReportsTheComputerAgain(): void
+    {
+        [$id, $token] = $this->enroll(['mysql_version' => null]);
+        self::assertNull($this->getClient($id)->info['mysql_version']);
+
+        // MySQL was installed after enroll
+        $this->heartbeat($token, ['info' => Fixtures::info()]);
+        self::assertSame(Fixtures::info(), $this->getClient($id)->info);
+        self::assertArrayNotHasKey('info', $this->getClient($id)->lastHeartbeat ?? []);
+
+        $this->heartbeat($token);
+        self::assertSame(Fixtures::info(), $this->getClient($id)->info, 'later heartbeats leave it alone');
+    }
 }

@@ -8,7 +8,7 @@ use Botfarm\Agent\System\Capture;
 use Botfarm\Agent\System\System;
 
 /** A computer made of text: files and command outputs the test sets. */
-final class FakeSystem implements System
+class FakeSystem implements System
 {
     public string $family = 'linux';
     public string $arch = 'x86_64';

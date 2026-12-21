@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Botfarm\Tests\Agent\Metrics;
 
 use Botfarm\Agent\Metrics\HostSampler;
+use Botfarm\Agent\System\Capture;
+use Botfarm\Agent\System\ProcessCapture;
 use Botfarm\Common\FrozenClock;
 use Botfarm\Tests\Agent\FakeSystem;
 use PHPUnit\Framework\TestCase;
@@ -47,5 +49,31 @@ final class HostSamplerTest extends TestCase
         $system->captures[0]->done = true;
 
         self::assertNull($sampler->current());
+    }
+
+    public function testASampleThatHangsIsKilledAndTheNextOneStarts(): void
+    {
+        $system = new class extends FakeSystem {
+            /** @var list<ProcessCapture> */
+            public array $started = [];
+
+            public function start(array $command): Capture
+            {
+                return $this->started[] = new ProcessCapture($this->started === [] ? ['sleep', '30'] : ['echo', FakeSystem::fixture('linux/powershell.json')]);
+            }
+        };
+        $clock = new FrozenClock();
+        $sampler = new HostSampler($system, $clock);
+        $sampler->current();
+        $clock->advance(HostSampler::EVERY_S - 1);
+        $sampler->current();
+        self::assertCount(1, $system->started);
+
+        $clock->advance(1);
+        for ($i = 0; $i < 200 && $sampler->current() === null; $i++) {
+            usleep(10_000);
+        }
+        self::assertSame(5120, $sampler->current()?->memAvailMb);
+        self::assertCount(2, $system->started);
     }
 }

@@ -21,7 +21,7 @@ final class ProcessCapture implements Capture
     {
         $this->startedAt = hrtime(true);
         $pipes = [];
-        $process = @proc_open($command, [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
+        $process = @proc_open($command, [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes, null, self::environment());
         if ($process === false) {
             $this->done = true;
 
@@ -30,6 +30,26 @@ final class ProcessCapture implements Capture
         $this->process = $process;
         $this->stdout = $pipes[1];
         stream_set_blocking($this->stdout, false);
+    }
+
+    /**
+     * The agent's own, with numbers printed as `0.1`: macOS's ps and sysctl write `0,1` in a Russian or
+     * German locale. LC_ALL would win over LC_NUMERIC, so its value moves to LC_CTYPE, which keeps
+     * file names UTF-8 for tar.
+     *
+     * @return array<string, string>
+     */
+    private static function environment(): array
+    {
+        $env = getenv();
+        $all = $env['LC_ALL'] ?? '';
+        if ($all !== '') {
+            $env['LC_CTYPE'] = $all;
+        }
+        unset($env['LC_ALL']);
+        $env['LC_NUMERIC'] = 'C';
+
+        return $env;
     }
 
     public function finished(): bool

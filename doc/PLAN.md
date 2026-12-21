@@ -363,7 +363,7 @@ idempotency key.
 | Endpoint | Body | Reply |
 |---|---|---|
 | `POST /api/agent/enroll` (no bearer; `enroll_token` in body) | `{enroll_token, name, location, hostname, os, arch, wsl: bool, cpus, threads, mem_total_mb, php_version, php_extensions[], mysql_version, agent_version}` | `{client_id, token}` (token shown once, stored hashed) |
-| `POST /api/agent/heartbeat` every 5 s, and once more on stop (the goodbye, below) | `{agent_version, state: "idle\|working\|draining\|updating\|preparing\|memory_paused\|stopping", goodbye?: {reason: "shutdown\|restart"}, metrics: {cpu_pct, load1, mem_total_mb, mem_avail_mb, swap_total_mb, swap_used_mb, disk_free_mb, php_rss_mb, mysql_rss_mb, workers, host?: {mem_avail_mb, mem_total_mb}}, held: [job ids queued or running], running: [{job, pid, rss_mb, started_at}], projects_ready: [{project, code}], events: [{time, level: "info\|warn\|error", kind, text}], spooled: n, rate_per_min?: number}` | `{server_time, settings: {max_workers, projects[], paused, mem_floor_pct, offline_buffer_min, batch_size_override?, worker_budget_mb?, auto_update?: bool}, commands: [{id, kind, args}], agent_target: {version, sha256} \| null}` |
+| `POST /api/agent/heartbeat` every 5 s, and once more on stop (the goodbye, below) | `{agent_version, state: "idle\|working\|draining\|updating\|preparing\|memory_paused\|stopping", goodbye?: {reason: "shutdown\|restart"}, metrics: {cpu_pct, load1, mem_total_mb, mem_avail_mb, swap_total_mb, swap_used_mb, disk_free_mb, php_rss_mb, mysql_rss_mb, workers, host?: {mem_avail_mb, mem_total_mb}}, held: [job ids queued or running], running: [{job, pid, rss_mb, started_at}], projects_ready: [{project, code}], events: [{time, level: "info\|warn\|error", kind, text}], spooled: n, rate_per_min?: number, info?: {…}}` | `{server_time, settings: {max_workers, projects[], paused, mem_floor_pct, offline_buffer_min, batch_size_override?, worker_budget_mb?, auto_update?: bool}, commands: [{id, kind, args}], agent_target: {version, sha256} \| null}` |
 | `POST /api/agent/lease` | `{want, projects_ready}` | `{jobs: [{job, run, project, code, name, data, seed, env, batch_size, job_timeout_s, attempt}], bundles: {"<project>/<code>": {src: {url, sha256, bytes}, vendor: {url, sha256, bytes}}}}` |
 | `POST /api/agent/results` | `{results: [{job, attempt, status: "pass\|fail\|error\|cancelled", entry?, failure?, error?: {kind: "crash\|timeout\|memory\|setup", text}, peak_mb?, rss_mb?, duration_ms?, finished_at}]}` (batched, up to 200) | `{accepted: [job…], duplicate: [job…], rejected: [{job, reason}]}` |
 | `POST /api/agent/ack` | `{command_ids: [...], outcome: {id: "done\|failed: …"}}` | `{}` |
@@ -374,6 +374,11 @@ idempotency key.
 `rate_per_min` is the agent's rolling games-per-minute estimate over up to 10 minutes, persisted
 across restarts and including pass, fail, error, and cancelled results. Older agents may omit it;
 the server then estimates `workers × 2` games/minute.
+
+`info` is the computer as enroll describes it: `{hostname, os, arch, wsl, cpus, threads, mem_total_mb,
+php_version, php_extensions[], mysql_version}`. The agent sends it from each start until one heartbeat
+is accepted, and it replaces the client's stored info, so §4.5's `requires` check sees a PHP or MySQL
+installed after enroll. The server must be the newer side: one without `info` refuses the unknown key.
 
 **Worker budget (E5).** `settings.worker_budget_mb` is derived by the server on every heartbeat:
 the largest `bot.worker_budget_mb` among the client's allowed projects, or 300 when none is
@@ -1017,7 +1022,7 @@ they have) into `Mysql`:
   comment about the 197 s flush stalls);
 - **init** with `--initialize-insecure`, then set the root password `root`, which the harnesses
   expect;
-- **flags**: the same flags as start-db.sh (binlog off, `innodb_flush_log_at_trx_commit=0`,
+- **flags**: the same flags as start-db.sh (binlog off, `innodb_flush_log_at_trx_commit=2`,
   doublewrite off, port 3307, socket under `~/.botfarm/agent/mysql/`), plus
   `--innodb-buffer-pool-size` from settings (default 1 GB);
 - a stale `mysql.sock.lock` is cleared when no mysqld runs on that datadir;
@@ -1028,6 +1033,12 @@ If a MySQL on 3307 is already up and wasn't started by the agent (the old start-
 another user's), use it and say so in an event; don't kill it. Tests: the flag builder and
 datadir choice; the start itself is checked by hand on the Mac (`botfarm-agent mysql start|status|stop`
 subcommands for that).
+
+*Corrected after E7 (E1, E2):* the first heartbeats of a start carry `info` (§4.3; §4.5 asked for it and
+nothing sent it). Commands run with `LC_NUMERIC=C`, since macOS's `ps` and `sysctl` print `0,1` in some
+locales. A PowerShell sample still running after a minute is killed. The pid file's process counts as the
+agent's MySQL only when it was started with the agent's `--pid-file`: after a WSL restart the pid may be
+any program's, and `stop` would have killed it.
 
 *As built (E2):* the datadir on macOS is `~/.botfarm/agent/mysql/data`; `BOTFARM_MYSQL_DATA` moves it
 anywhere. The binary search is the plan's list plus what the games' scripts used before the farm
