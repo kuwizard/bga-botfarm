@@ -54,7 +54,7 @@ final class FarmTest extends TestCase
         $code = $codes->add($project, '0123456789', str_repeat('a', 40), str_repeat('b', 40), $clock->now());
         $src = $this->tarball([
             'botfarm.json' => Json::encode(['name' => 'nemesis', 'requires' => ['php' => '>=8.4', 'extensions' => []], 'bot' => [
-                'worker' => ['php', 'worker.php'], 'schema_prefix' => 'bga_test', 'env' => [],
+                'worker' => ['php', 'worker.php'], 'schema_prefix' => 'bga_test', 'env' => ['FARM_TEST_PACE' => "{$this->dir}/pace-b"],
             ]]),
             'worker.php' => <<<'PHP'
 <?php
@@ -63,7 +63,14 @@ $out = fopen(getenv('BOTFARM_RESULTS'), 'ab');
 foreach ($jobs as $job) {
     $seed = $job['data'][0];
     fwrite($out, json_encode(['job' => $job['job'], 'status' => 'pass', 'entry' => ['seed' => $seed, 'result' => 'pass', 'round' => 1, 'end' => 'win'], 'failure' => null, 'peak_mb' => 1.0, 'duration_ms' => 1], JSON_THROW_ON_ERROR) . "\n");
-    usleep(getenv('BOTFARM_CLIENT') === 'agent-b' ? 150_000 : 5_000);
+    // agent-b plays slowly; the test's pace file makes it wait, then hurry
+    while (getenv('BOTFARM_CLIENT') === 'agent-b' && ($pace = @file_get_contents(getenv('FARM_TEST_PACE'))) !== 'fast') {
+        usleep(150_000);
+        if ($pace !== 'wait') {
+            break;
+        }
+    }
+    usleep(5_000);
 }
 
 fclose($out);
@@ -272,6 +279,8 @@ PHP,
             $agentBSpoolPersistedDuringOutage = $agentBSpoolPersistedDuringOutage || $this->spoolBytes($bSpool) > 0;
             usleep(50_000);
         }
+        // agent-b must still hold games when agent-a is killed, however long agent-a takes to drain
+        file_put_contents("{$this->dir}/pace-b", 'wait');
         $this->startServer();
         self::assertTrue($agentASpoolPersistedDuringOutage, 'agent-a kept results in its durable spool during the outage');
         self::assertTrue($agentBSpoolPersistedDuringOutage, 'agent-b kept results in its durable spool during the outage');
@@ -290,6 +299,7 @@ PHP,
         self::assertGreaterThan(0, $this->leasedCount('agent-b'), 'agent-b still has work when agent-a is killed');
         $this->killAgentProcess($agentA);
         self::assertLessThan(200, (new Jobs($this->store))->countsByState($this->runId)['done'] ?? 200, 'agent-a leaves jobs for agent-b');
+        file_put_contents("{$this->dir}/pace-b", 'fast');
 
         $this->waitFor(function () use ($bSpool): bool {
             $counts = (new Jobs($this->store))->countsByState($this->runId);

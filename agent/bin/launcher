@@ -32,6 +32,8 @@ if [ "$(wc -l <launcher.failures)" -ge 3 ]; then
     bad=$(readlink current)
     good=$(readlink previous)
     if [ -n "$good" ] && [ "$good" != "$bad" ]; then
+        # One left by an interrupted switch would be followed: the new link would land inside its directory
+        rm -f current.new
         # -T (GNU) or -h (BSD, macOS): replace the link itself, not something inside the directory it names
         ln -s "$good" current.new && { mv -fT current.new current 2>/dev/null || mv -fh current.new current; } &&
             echo "${bad##*/}" >rollback # the agent sends it as an event, and doesn't update to it again

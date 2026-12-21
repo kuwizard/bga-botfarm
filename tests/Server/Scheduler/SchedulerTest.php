@@ -228,6 +228,19 @@ final class SchedulerTest extends SchedulerTestCase
         self::assertSame(range(11, 100), $this->leaseIds($this->getClient($faster->id), 10));
     }
 
+    public function testAFleetThatReportsNoThroughputGetsNothingYet(): void
+    {
+        // A guard that lowered its target to 0 reports 0; the next heartbeat says better
+        $this->makeRun('nemesis', 100, ['offlineHours' => 8.0]);
+        $clients = new Clients($this->store);
+        $client = $this->agent('small', ['max_workers' => 1]);
+        $clients->recordHeartbeat($client->id, $this->clock->now(), ['rate_per_min' => 0], 'test');
+        self::assertSame([], $this->leaseIds($this->getClient($client->id), 10));
+
+        $clients->recordHeartbeat($client->id, $this->clock->now(), ['rate_per_min' => 2.0], 'test');
+        self::assertCount(100, $this->leaseIds($this->getClient($client->id), 10));
+    }
+
     public function testZeroOrdinaryWantStillChecksOfflineHoursDemand(): void
     {
         $this->makeRun('nemesis', 100, ['offlineHours' => 8.0]);

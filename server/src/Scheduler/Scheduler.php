@@ -154,8 +154,8 @@ final class Scheduler
     /** @param list<Client> $members */
     private function offlineShare(Candidate $candidate, Client $client, array $members): float
     {
-        $fleetRate = 0;
-        $clientRate = 0;
+        $fleetRate = 0.0;
+        $clientRate = 0.0;
         $project = $this->projects->byName($candidate->project);
         if ($project === null) return 0.0;
         $rules = ProjectRules::of($project);
@@ -173,7 +173,7 @@ final class Scheduler
                 $clientRate = $rate;
             }
         }
-        if ($fleetRate === 0 || $clientRate === 0) {
+        if ($clientRate <= 0.0) { // then the fleet's, which includes it, may be 0 too
             return 0.0;
         }
         return $clientRate / $fleetRate;

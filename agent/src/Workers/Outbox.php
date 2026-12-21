@@ -6,6 +6,7 @@ namespace Botfarm\Agent\Workers;
 
 use Botfarm\Common\Json;
 use Botfarm\Common\Protocol\JobResult;
+use Botfarm\Common\Protocol\ProtocolException;
 use Botfarm\Common\Protocol\ResultsRequest;
 
 /**
@@ -24,21 +25,30 @@ final class Outbox
     public function __construct(private readonly ?string $spoolFile = null)
     {
         if ($spoolFile !== null && is_file($spoolFile)) {
-            $lines = file($spoolFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
-            $restored = [];
+            $this->restore($spoolFile);
+        }
+    }
+
+    /**
+     * A power cut can tear the last line. Only what can't be read is lost: the whole file is kept
+     * aside for a look, and the good lines are written back.
+     */
+    private function restore(string $file): void
+    {
+        $lines = @file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+        $this->corrupt = $lines === false;
+        foreach ($lines === false ? [] : $lines as $line) {
             try {
-                if ($lines === false) {
-                    throw new \RuntimeException('cannot read the file');
-                }
-                foreach ($lines as $line) {
-                    $restored[] = JobResult::fromArray(Json::decodeObject($line), 'spool result');
-                }
-                $this->results = $restored;
-            } catch (\Throwable) {
+                $this->results[] = JobResult::fromArray(Json::decodeObject($line), 'spool result');
+            } catch (\JsonException | ProtocolException) {
                 $this->corrupt = true;
-                $this->unavailable = !@rename($spoolFile, $spoolFile . '.corrupt.' . gmdate('YmdHis') . '.' . bin2hex(random_bytes(3)));
             }
         }
+        if (!$this->corrupt) {
+            return;
+        }
+        $this->unavailable = !@rename($file, $file . '.corrupt.' . gmdate('YmdHis') . '.' . bin2hex(random_bytes(3)));
+        $this->persist();
     }
 
     public function add(JobResult $result): void

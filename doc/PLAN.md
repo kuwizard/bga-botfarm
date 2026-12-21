@@ -363,7 +363,7 @@ idempotency key.
 | Endpoint | Body | Reply |
 |---|---|---|
 | `POST /api/agent/enroll` (no bearer; `enroll_token` in body) | `{enroll_token, name, location, hostname, os, arch, wsl: bool, cpus, threads, mem_total_mb, php_version, php_extensions[], mysql_version, agent_version}` | `{client_id, token}` (token shown once, stored hashed) |
-| `POST /api/agent/heartbeat` every 5 s, and once more on stop (the goodbye, below) | `{agent_version, state: "idle\|working\|draining\|updating\|preparing\|stopping", goodbye?: {reason: "shutdown\|restart"}, metrics: {cpu_pct, load1, mem_total_mb, mem_avail_mb, swap_total_mb, swap_used_mb, disk_free_mb, php_rss_mb, mysql_rss_mb, workers, host?: {mem_avail_mb, mem_total_mb}}, held: [job ids queued or running], running: [{job, pid, rss_mb, started_at}], projects_ready: [{project, code}], events: [{time, level: "info\|warn\|error", kind, text}], spooled: n, rate_per_min?: number}` | `{server_time, settings: {max_workers, projects[], paused, mem_floor_pct, offline_buffer_min, batch_size_override?, worker_budget_mb?, auto_update?: bool}, commands: [{id, kind, args}], agent_target: {version, sha256} \| null}` |
+| `POST /api/agent/heartbeat` every 5 s, and once more on stop (the goodbye, below) | `{agent_version, state: "idle\|working\|draining\|updating\|preparing\|memory_paused\|stopping", goodbye?: {reason: "shutdown\|restart"}, metrics: {cpu_pct, load1, mem_total_mb, mem_avail_mb, swap_total_mb, swap_used_mb, disk_free_mb, php_rss_mb, mysql_rss_mb, workers, host?: {mem_avail_mb, mem_total_mb}}, held: [job ids queued or running], running: [{job, pid, rss_mb, started_at}], projects_ready: [{project, code}], events: [{time, level: "info\|warn\|error", kind, text}], spooled: n, rate_per_min?: number}` | `{server_time, settings: {max_workers, projects[], paused, mem_floor_pct, offline_buffer_min, batch_size_override?, worker_budget_mb?, auto_update?: bool}, commands: [{id, kind, args}], agent_target: {version, sha256} \| null}` |
 | `POST /api/agent/lease` | `{want, projects_ready}` | `{jobs: [{job, run, project, code, name, data, seed, env, batch_size, job_timeout_s, attempt}], bundles: {"<project>/<code>": {src: {url, sha256, bytes}, vendor: {url, sha256, bytes}}}}` |
 | `POST /api/agent/results` | `{results: [{job, attempt, status: "pass\|fail\|error\|cancelled", entry?, failure?, error?: {kind: "crash\|timeout\|memory\|setup", text}, peak_mb?, rss_mb?, duration_ms?, finished_at}]}` (batched, up to 200) | `{accepted: [job…], duplicate: [job…], rejected: [{job, reason}]}` |
 | `POST /api/agent/ack` | `{command_ids: [...], outcome: {id: "done\|failed: …"}}` | `{}` |
@@ -418,7 +418,7 @@ The whole sequence stays under 10 s, well inside systemd's 90 s stop timeout.
 - A crash, a kill -9, or a power cut sends no goodbye. That is the normal `lagging → lost →
   offline` path, with leases expiring 5 min after the last heartbeat.
 
-`paused`, `draining` and `updating` are shown alongside.
+`paused`, `memory_paused`, `draining` and `updating` are shown alongside.
 
 **Command kinds:** `cancel_jobs {jobs}`, `drain` (finish held jobs, lease nothing), `undrain`,
 `update_agent {version, sha256, mode: "drain|now"}`, `restart_agent`, `flush_spool`,
@@ -1168,6 +1168,13 @@ uses `vm_stat` and `top` and has no previous-boot journal check.
   Agent A receives SIGKILL without a goodbye after its leases drain while agent B still holds jobs.
   Agent B finishes the remaining jobs and submits a duplicate through its outbox. Assert
   exactly 200 result rows, a recorded duplicate, no pending or leased jobs, and under 60 s.
+
+*As built (E6, corrected after E7):* a damaged `results.jsonl` (a line torn by a power cut) is put aside
+as `results.jsonl.corrupt.*` and its readable lines are still sent. After a crash the pid in
+`status.json` may be another program's, so `run` and `status` also ask `ps` whether it is a
+`botfarm-agent`; otherwise the agent could refuse to start after a reboot. An offline run gives a client
+that reports a rate of 0 nothing until a heartbeat reports more. `FarmTest` paces agent B through a file,
+so B still holds games when A is killed, however slow the computer is.
 
 **E7 · Agent releases and self-update.** See §7.7.
 

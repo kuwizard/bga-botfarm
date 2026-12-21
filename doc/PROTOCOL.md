@@ -22,7 +22,7 @@ contract changes both (PLAN.md §0 rule 6).
                "--filter", "RandomPlayTest", "--do-not-cache-result", "--no-progress"],
     "batch_size": 10,
     "job_timeout_s": 1800,                 // one game; a branched game is the longest
-    "worker_budget_mb": 300,               // expected peak RSS of one worker, for sizing (§7.5)
+    "worker_budget_mb": 300,               // expected peak RSS of one worker, for sizing (§7.2)
     "schema_prefix": "bga_harness_nemesis_bot",
     "env": { "HARNESS_TRACE": "0", "XDEBUG_MODE": "off" },
     "env_allowed": ["BOT_CANT_LOSE", "BOT_BRANCH", "HARNESS_SNAPSHOTS", "HARNESS_KEEP_DB"]
@@ -93,7 +93,6 @@ idempotency key.
 |---|---|---|
 | `POST /api/agent/enroll` (no bearer; `enroll_token` in body) | `{enroll_token, name, location, hostname, os, arch, wsl: bool, cpus, threads, mem_total_mb, php_version, php_extensions[], mysql_version, agent_version}` | `{client_id, token}` (token shown once, stored hashed) |
 | `POST /api/agent/heartbeat` every 5 s, and once more on stop (the goodbye, below) | `{agent_version, state: "idle\|working\|draining\|updating\|preparing\|memory_paused\|stopping", goodbye?: {reason: "shutdown\|restart"}, metrics: {cpu_pct, load1, mem_total_mb, mem_avail_mb, swap_total_mb, swap_used_mb, disk_free_mb, php_rss_mb, mysql_rss_mb, workers, host?: {mem_avail_mb, mem_total_mb}}, held: [job ids queued or running], running: [{job, pid, rss_mb, started_at}], projects_ready: [{project, code}], events: [{time, level: "info\|warn\|error", kind, text}], spooled: n, rate_per_min?: number}` | `{server_time, settings: {max_workers, projects[], paused, mem_floor_pct, offline_buffer_min, batch_size_override?, worker_budget_mb?, auto_update?: bool}, commands: [{id, kind, args}], agent_target: {version, sha256} \| null}` |
-
 | `POST /api/agent/lease` | `{want, projects_ready}` | `{jobs: [{job, run, project, code, name, data, seed, env, batch_size, job_timeout_s, attempt}], bundles: {"<project>/<code>": {src: {url, sha256, bytes}, vendor: {url, sha256, bytes}}}}` |
 | `POST /api/agent/results` | `{results: [{job, attempt, status: "pass\|fail\|error\|cancelled", entry?, failure?, error?: {kind: "crash\|timeout\|memory\|setup", text}, peak_mb?, rss_mb?, duration_ms?, finished_at}]}` (batched, up to 200) | `{accepted: [job…], duplicate: [job…], rejected: [{job, reason}]}` |
 | `POST /api/agent/ack` | `{command_ids: [...], outcome: {id: "done\|failed: …"}}` | `{}` |
@@ -152,7 +151,7 @@ The whole sequence stays under 10 s, well inside systemd's 90 s stop timeout.
 
 **Command kinds:** `cancel_jobs {jobs}`, `drain` (finish held jobs, lease nothing), `undrain`,
 `update_agent {version, sha256, mode: "drain|now"}`, `restart_agent`, `flush_spool`,
-`purge_workspace {project?}`, `restart_mysql`, `collect_diagnostics` (§7.5: journal excerpt,
+`purge_workspace {project?}`, `restart_mysql`, `collect_diagnostics` (§7.2: journal excerpt,
 `free -m`, top processes; the result comes back as an event).
 
 ### 4.4 Job lifecycle
@@ -195,14 +194,14 @@ On `lease {want}` from client C:
    step 2 at that moment, so one big lease (a prefetch) is split fairly too (Pavel, 2026-12-05).
    Within a run, the lowest job ids go first (seed order), so a stopped run has played a
    contiguous prefix.
-4. `want` is the agent's free capacity plus its prefetch target (§7.6); ordinary demand is not
-   capped by worker count. `max_workers` null (auto) is `2 × threads` from enroll (§7.4).
-   Offline-hours demand (§7.6) is separately budgeted for those runs and capped by the measured
-   throughput share of clients eligible for that project
-   and run (legacy fallback: `workers × 2`). Its cap is
-   `ceil((pending + leased) × client_rate / eligible_fleet_rate)`, less jobs this client already
-   leases. The pending-plus-leased basis keeps shares stable as the pending queue shrinks; ceiling
-   handles indivisible jobs. This replaces B4's pending-only cap wording (Pavel, 2026-12-09).
+4. `want` is the agent's free capacity plus prefetch target (§7.6); ordinary demand is not capped
+   by worker count. (`BATCHES_PER_WORKER` was removed, so larger client prefetches apply to all
+   runs.) `max_workers` null (auto) is `2 × threads` from enroll (§7.4). Offline-hours demand is
+   separately budgeted for those runs and capped by each eligible client's measured throughput
+   share (legacy fallback: workers × 2 games/minute). Its cap is
+   `ceil((pending + leased) × client_rate / eligible_fleet_rate)`, less this client's existing
+   leases. Pending plus leased keeps shares stable as pending work shrinks; ceiling handles
+   indivisible jobs. This clarifies B4's earlier pending-only cap wording (Pavel, 2026-12-09).
 
 ### 4.6 A structured failure
 
@@ -351,4 +350,3 @@ lost and expire every lease. While any run is `running`, the
 server holds `caffeinate -is` (it prevents idle sleep and, on AC power, system sleep). This doesn't
 stop a closed lid on battery. For a night run with the Mac shut, `offline_hours` gives each client
 enough jobs up front (§7.6).
-

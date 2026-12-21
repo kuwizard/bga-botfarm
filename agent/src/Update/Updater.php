@@ -270,12 +270,16 @@ final class Updater
     {
         $this->nextTryAt = $this->clock->now()->getTimestamp() + self::RETRY_S;
         $failure = "Agent {$this->running} cannot update to {$version}: {$why}";
+        // A command that came while another version was being fetched is still to be tried
+        $commanded = $this->command?->version === $version;
         // Said once, not on every retry: the server may be away all night
-        if ($this->command !== null || $failure !== $this->lastFailure) {
+        if ($commanded || $failure !== $this->lastFailure) {
             $this->log->error('update_failed', $failure);
         }
         $this->lastFailure = $failure;
-        $this->command = null;
+        if ($commanded) {
+            $this->command = null;
+        }
         $this->remove($this->newDir());
     }
 

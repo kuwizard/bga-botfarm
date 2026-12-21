@@ -310,4 +310,50 @@ final class WorkTest extends WorkerTestCase
 
         self::assertFileDoesNotExist("{$this->dir}/batches/x.jobs.jsonl");
     }
+
+    public function testAMemoryPauseShowsAndHoldsOnlyWhatIsNotSentYet(): void
+    {
+        $host = new HostInfo('h', 'linux', 'x86_64', false, 1, 2, 8000, PHP_VERSION, [], '8.4.4');
+        $guard = new MemoryGuard($host, $this->clock, $this->log);
+        $api = new ServerApi($this->http, 'http://s:8787', 'tok', '0.1.0');
+        $work = new Work($this->pool, $this->outbox, $this->workspaces, $api, $host, $this->clock, $this->log, $guard);
+        $this->hold([self::job(1)]);
+        for ($i = 0; $i < MemoryGuard::MAX_KILLS_IN_WINDOW; $i++) {
+            $guard->memoryKilled(100 + $i, []);
+        }
+        $work->pauseForMemory();
+
+        self::assertSame(AgentState::MemoryPaused, $work->state());
+        self::assertSame([1], $work->held());
+        self::assertSame([1 => 'memory'], $this->results());
+        $this->outbox->drop(1);
+        self::assertSame([], $work->held());
+        $work->tick(self::settings(), true, true, $this->tasks, static fn(): bool => false);
+        self::assertSame([], $this->http->calls, 'a paused agent leases nothing');
+    }
+
+    public function testARestartResumesHeldJobsWhoseCodeIsStillHere(): void
+    {
+        $this->pool->add([self::job(1), self::job(2, code: 'bbbbbbbbbb')]);
+        $dir = $this->workspaces->path('nemesis', self::CODE);
+        mkdir("{$dir}/vendor", 0700, true);
+        file_put_contents("{$dir}/botfarm.json", Json::encode(self::manifest()));
+        file_put_contents("{$dir}/.ready", self::KEY);
+
+        $this->pool = $this->makePool();
+        $host = new HostInfo('h', 'linux', 'x86_64', false, 1, 2, 8000, PHP_VERSION, [], '8.4.4');
+        $work = new Work($this->pool, $this->outbox, $this->workspaces, new ServerApi($this->http, 'http://s:8787', 'tok', '0.1.0'), $host, $this->clock, $this->log);
+        $work->start();
+
+        self::assertSame([1], $work->held(), 'the lease of the other one runs out, and it is played elsewhere');
+        self::assertSame(['workspace_missing_on_resume'], $this->logged);
+        $this->until(fn(): bool => $this->results() === [1 => 'pass']);
+    }
+
+    public function testADamagedSpoolIsSaid(): void
+    {
+        file_put_contents("{$this->dir}/held.json", 'x');
+        $this->work->start();
+        self::assertSame(['spool_corrupt'], $this->logged);
+    }
 }

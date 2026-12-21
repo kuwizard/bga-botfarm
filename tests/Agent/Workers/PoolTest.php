@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Botfarm\Tests\Agent\Workers;
 
+use Botfarm\Common\Json;
 use Botfarm\Agent\Workers\Pool;
 use Botfarm\Common\Protocol\JobResult;
 use Botfarm\Common\Protocol\ProjectCode;
@@ -337,5 +338,58 @@ final class PoolTest extends WorkerTestCase
         self::assertSame([1, 2], $restarted->held());
         $restarted->add([self::job(1, attempt: 2)]);
         self::assertSame(2, $restarted->heldJobs()[0]->attempt);
+    }
+
+    public function testAMemoryPauseGivesBackEverythingHeld(): void
+    {
+        $this->hold([self::job(1, 'hang', batchSize: 1), self::job(2, batchSize: 1)]);
+        $this->untilLogged('playing game 1', target: 1);
+
+        $this->pool->pauseForMemory();
+        $this->pool->pauseForMemory(); // called on every sample while it lasts
+        $this->until(fn(): bool => $this->pool->pids() === [], target: 0);
+
+        self::assertSame([1 => 'memory', 2 => 'memory'], $this->results());
+        self::assertSame(2, $this->outbox->count());
+        self::assertSame('[]', file_get_contents("{$this->dir}/held.json"), 'nothing to resume: the server has them back');
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function damagedFiles(): iterable
+    {
+        yield 'held.json torn' => ['held.json', '[{"job":1,'];
+        yield 'held.json not a list' => ['held.json', '{"job":1}'];
+        yield 'rate.json torn' => ['rate.json', '[17'];
+        yield 'rate.json of something else' => ['rate.json', '["x"]'];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('damagedFiles')]
+    public function testADamagedFileIsPutAsideAndWrittenAnew(string $name, string $text): void
+    {
+        file_put_contents("{$this->dir}/{$name}", $text);
+        $this->pool->reset();
+
+        self::assertTrue($this->pool->recoverableDataWasCorrupt());
+        self::assertSame([], $this->pool->held());
+        $aside = $this->files("{$name}.corrupt.*");
+        self::assertCount(1, $aside);
+        self::assertSame($text, file_get_contents($aside[0]));
+
+        $this->hold([self::job(2)]);
+        $this->until(fn(): bool => $this->pool->held() === [] && $this->pool->pids() === []);
+        $restarted = $this->makePool();
+        $restarted->reset();
+        self::assertFalse($restarted->recoverableDataWasCorrupt());
+    }
+
+    public function testTheRateIsMeasuredOverTenMinutesAndSurvivesARestart(): void
+    {
+        $now = $this->clock->now()->getTimestamp();
+        self::assertSame(8.0, $this->pool->ratePerMinute($now, 8.0), 'nothing measured yet');
+        file_put_contents("{$this->dir}/rate.json", Json::encode([$now - 700, $now - 300, $now - 200, $now - 100]));
+        $this->pool->reset();
+
+        self::assertSame(3 / 5, $this->pool->ratePerMinute($now, 8.0));
+        self::assertSame(8.0, $this->pool->ratePerMinute($now + 600, 8.0));
     }
 }

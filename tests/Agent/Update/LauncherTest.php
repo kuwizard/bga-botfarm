@@ -133,4 +133,17 @@ final class LauncherTest extends TestCase
         self::assertIsResource($process);
         self::assertSame(78, proc_close($process));
     }
+
+    public function testALinkLeftByAnInterruptedSwitchDoesNotStopTheRollback(): void
+    {
+        $this->release(self::GOOD, 'exit 0');
+        $this->release(self::BAD, 'exit 1');
+        $this->link('current', self::BAD);
+        $this->link('previous', self::GOOD);
+        $this->link('current.new', self::BAD);
+
+        self::assertSame([1, 1, 1], [$this->launch(), $this->launch(), $this->launch()]);
+        self::assertSame('releases/' . self::GOOD, readlink("{$this->home}/current"));
+        self::assertSame(['bin'], array_values(array_diff((array) scandir("{$this->home}/releases/" . self::BAD), ['.', '..'])));
+    }
 }

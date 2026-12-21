@@ -60,4 +60,27 @@ final class OutboxTest extends TestCase
         @unlink($file);
         @rmdir(dirname($file));
     }
+
+    public function testATornLastLineLosesOnlyItself(): void
+    {
+        $dir = sys_get_temp_dir() . '/botfarm-results-' . bin2hex(random_bytes(5));
+        $file = "{$dir}/results.jsonl";
+        $outbox = new Outbox($file);
+        $outbox->add(self::error(10));
+        $outbox->add(self::error(11));
+        file_put_contents($file, '{"job":12,"att', FILE_APPEND); // the power went during a write
+
+        $restarted = new Outbox($file);
+        self::assertTrue($restarted->recoverableDataWasCorrupt());
+        self::assertSame([10, 11], $restarted->jobIds());
+        $restarted->add(self::error(13));
+        $again = new Outbox($file);
+        self::assertFalse($again->recoverableDataWasCorrupt());
+        self::assertSame([10, 11, 13], $again->jobIds());
+        $kept = (array) glob("{$file}.corrupt.*");
+        self::assertCount(1, $kept);
+        self::assertStringEndsWith('{"job":12,"att', (string) file_get_contents((string) $kept[0]));
+
+        exec('rm -rf ' . escapeshellarg($dir));
+    }
 }

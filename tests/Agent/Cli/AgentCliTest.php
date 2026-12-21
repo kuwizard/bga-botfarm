@@ -217,6 +217,21 @@ final class AgentCliTest extends TestCase
         self::assertSame(0, $this->cli(['run']));
     }
 
+    public function testRunIsNotStoppedByAnotherProgramWithACrashedAgentsPid(): void
+    {
+        // After a power cut status.json says `working`, and the pid may be anyone's on the next boot
+        $this->enrollAs();
+        $this->runtime->stopAfter = 1;
+        (new StatusFile($this->home()->statusFile()))->write($this->statusData(999, 'working'));
+        $this->system->alive = [999];
+        $this->system->commands['ps -o args= -p 999'] = "/usr/sbin/cron -f\n";
+        self::assertSame(0, $this->cli(['run']));
+
+        (new StatusFile($this->home()->statusFile()))->write($this->statusData(999, 'working'));
+        $this->system->commands['ps -o args= -p 999'] = "php current/bin/botfarm-agent run\n";
+        self::assertSame(AgentCli::CANNOT_RUN, $this->cli(['run']));
+    }
+
     public function testRunOnWslSamplesTheHost(): void
     {
         $this->enrollAs();

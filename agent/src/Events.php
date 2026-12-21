@@ -31,9 +31,10 @@ final class Events
         });
     }
 
+    /** The text may be a command's output cut anywhere: one bad byte would make every heartbeat unencodable. */
     public function add(Event $event): void
     {
-        $this->pending[] = $event;
+        $this->pending[] = new Event($event->time, $event->level, $event->kind, mb_scrub($event->text, 'UTF-8'));
         if (count($this->pending) > self::MAX) {
             $this->pending = array_slice($this->pending, -self::MAX);
         }

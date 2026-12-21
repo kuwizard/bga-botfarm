@@ -51,4 +51,12 @@ final class EventsTest extends TestCase
         self::assertCount(Events::MAX, $events->pending());
         self::assertSame('k6', $events->pending()[0]->kind);
     }
+
+    public function testABadByteCannotStopTheHeartbeat(): void
+    {
+        $events = new Events();
+        $events->add(new Event('2026-12-06T10:00:00Z', EventLevel::Info, 'diagnostics', substr('php é', 0, 5)));
+
+        self::assertSame('php ?', $events->pending()[0]->text);
+    }
 }

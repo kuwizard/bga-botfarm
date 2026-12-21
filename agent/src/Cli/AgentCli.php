@@ -346,7 +346,14 @@ final class AgentCli
             return null;
         }
 
-        return $this->system->alive($pid) ? $pid : null;
+        if (!$this->system->alive($pid)) {
+            return null;
+        }
+        // After a crash or a power cut the pid may be another program's by now, and the agent would
+        // never start again. When ps can't tell, it is taken for an agent
+        $command = $this->system->run(['ps', '-o', 'args=', '-p', (string) $pid]);
+
+        return $command === null || str_contains($command, 'botfarm-agent') ? $pid : null;
     }
 
     private function mysqlPid(AgentHome $home): ?int

@@ -442,4 +442,18 @@ final class UpdaterTest extends WorkerTestCase
         self::assertStringContainsString('needs a version', $outcome[3]);
         self::assertStringContainsString('needs a version', $outcome[4]);
     }
+
+    public function testACommandSurvivesTheFailureOfTheTargetBeingFetched(): void
+    {
+        $this->updater->follow($this->serve('dddddddddd', '<?php exit(1);'), true);
+        $this->updater->tick($this->tasks);
+        self::assertTrue($this->tasks->running(Updater::TASK));
+        self::assertNull($this->updater->request($this->serve(self::NEW), true));
+        $this->settle(); // the target fails its self-test
+        self::assertSame(['update_failed'], $this->logged);
+
+        $this->settle();
+        self::assertTrue($this->updater->ready());
+        self::assertTrue($this->updater->now());
+    }
 }
