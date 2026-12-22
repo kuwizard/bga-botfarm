@@ -40,6 +40,19 @@ final class EventsMetricsTest extends StoreTestCase
         self::assertSame([$both, $done, $lost], array_map(fn($e) => $e->id, $events->recent(10)));
     }
 
+    public function testBetweenAndMaxId(): void
+    {
+        $events = new Events($this->store);
+        self::assertSame(0, $events->maxId());
+        foreach (['a', 'b', 'c', 'a', 'b'] as $kind) {
+            $events->add(null, null, EventLevel::Info, $kind, 'x', $this->clock->now());
+        }
+
+        self::assertSame(5, $events->maxId());
+        self::assertSame([2, 4], array_map(fn($e) => $e->id, $events->between(1, 4, ['a', 'b'])));
+        self::assertSame([], $events->between(5, 5, ['a', 'b']));
+    }
+
     public function testLastOfKinds(): void
     {
         $client = $this->client();

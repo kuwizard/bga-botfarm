@@ -11,7 +11,8 @@ use Botfarm\Common\SystemClock;
 use Botfarm\Common\Time;
 use Botfarm\Server\Cli\UsageError;
 use Botfarm\Server\Http\App;
-use Botfarm\Server\Notify\NullNotify;
+use Botfarm\Server\Notify\Alerts;
+use Botfarm\Server\Notify\MacNotification;
 use Botfarm\Server\Store\Meta;
 use Botfarm\Server\Store\Store;
 
@@ -128,7 +129,7 @@ final class ServerCli
     {
         $log = $this->log();
         $caffeinate = new Caffeinate($this->os, $log, "{$this->home}/logs/caffeinate.out");
-        (new Ticker($this->store, $this->clock, $log, $caffeinate, new NullNotify()))->run($this->os);
+        (new Ticker($this->store, $this->clock, $log, $caffeinate, new Alerts($this->store, new MacNotification($this->os), $log)))->run($this->os);
 
         return self::OK;
     }

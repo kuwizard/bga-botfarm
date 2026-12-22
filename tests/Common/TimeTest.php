@@ -44,6 +44,11 @@ final class TimeTest extends TestCase
         Time::parse($time);
     }
 
+    public function testDuration(): void
+    {
+        self::assertSame(['0 s', '59 s', '1 min', '59 min', '1 h 0 min', '26 h 5 min'], array_map(Time::duration(...), [0, 59, 60, 3599, 3600, 93900]));
+    }
+
     public function testFrozenClockStandsStillUntilMoved(): void
     {
         $clock = new FrozenClock('2026-12-05T12:00:00Z');

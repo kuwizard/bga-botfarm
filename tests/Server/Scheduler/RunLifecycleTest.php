@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Botfarm\Tests\Server\Scheduler;
 
+use Botfarm\Common\Time;
 use Botfarm\Server\Store\Commands;
+use Botfarm\Server\Store\Events;
 use Botfarm\Server\Store\JobState;
 use Botfarm\Server\Store\RunStatus;
 
@@ -100,6 +102,41 @@ final class RunLifecycleTest extends SchedulerTestCase
 
         self::assertTrue($this->lifecycle->stop($run, $this->clock->now()));
         self::assertSame(RunStatus::Stopped, $this->runStatus($run));
+    }
+
+    /** @return list<array{?string, string, string}> run, text, at; oldest first */
+    private function finishedEvents(): array
+    {
+        $events = new Events($this->store);
+
+        return array_map(static fn($e): array => [$e->runId, $e->text, Time::format($e->at)], $events->between(0, $events->maxId(), ['run_finished']));
+    }
+
+    public function testADoneRunWritesItsSummaryOnce(): void
+    {
+        $run = $this->makeRun('nemesis', 4);
+        $laptop = $this->agent('attic-laptop');
+        $abroad = $this->agent('abroad');
+        $this->store->execute('UPDATE jobs SET attempt = 2 WHERE id = 4');
+        $this->leaseIds($laptop, 4);
+        $this->clock->advance(3725);
+
+        $this->send($laptop, $this->wire(1), $this->wire(2, 'fail'), $this->wire(4, 'error'));
+        self::assertSame([], $this->finishedEvents(), 'one game is still being played');
+        $this->send($abroad, $this->wire(3));
+        $this->lifecycle->refresh($run, $this->clock->now());
+
+        self::assertSame([[$run, "{$run}: 2 passed, 1 failed, 1 error in 1 h 2 min", '2026-12-05T13:02:05Z']], $this->finishedEvents());
+    }
+
+    public function testAStoppedRunWritesNoSummaryAndAnEmptyOneAShortOne(): void
+    {
+        $this->lifecycle->stop($this->makeRun('nemesis', 5), $this->clock->now());
+        self::assertSame([], $this->finishedEvents());
+
+        $empty = $this->makeRun('nemesis', 0);
+        $this->lifecycle->refresh($empty, $this->clock->now());
+        self::assertSame([[$empty, "{$empty}: 0 passed, 0 failed", '2026-12-05T12:00:00Z']], $this->finishedEvents());
     }
 
     public function testUnknownRuns(): void

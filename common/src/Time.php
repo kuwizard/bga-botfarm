@@ -29,6 +29,17 @@ final class Time
         return $parsed;
     }
 
+    /** `45 s`, `3 min`, `2 h 5 min` */
+    public static function duration(int $seconds): string
+    {
+        if ($seconds < 60) {
+            return "{$seconds} s";
+        }
+        $minutes = intdiv($seconds, 60);
+
+        return $minutes < 60 ? "{$minutes} min" : intdiv($minutes, 60) . ' h ' . $minutes % 60 . ' min';
+    }
+
     public static function isValid(string $time): bool
     {
         try {

@@ -18,15 +18,15 @@ next one starts.** Each instance reads §0–§4, its own block's section and th
 names. It asks the open questions its commit depends on (§11) before writing code. When it finishes,
 it updates the "Current position" line below.
 
-**Previously:** F3 done (the run page at `/runs/<id>`: §8, *As built (F3)*; §4.1 now says that a path missing from an entry reads as null in `results.splits`). Before it, F2 done (the overview page at `/`: §8, *As built (F2)*; Pavel's check with the Mac agent playing is still to do). Before it, E7 done (`farm agent publish`, the release download, the agent's self-update with `self-test`, `update_agent`/`restart_agent`, and the launcher with its rollback: §7.7, *As built*; §4.3 gained the client setting `auto_update`; `tests/Integration/SelfUpdateTest.php`; not tried yet under systemd or WSL, H2). F1 done (`Api\UiApi`: `GET /api/ui/state` and every action; `Ui\State`, `Ui\Sync`, `Clients\ClientService`, `Releases\TargetVersion`, `Store\Clusters`; `RunService::on`, `restartOnCurrent`, `setPriority`, `setClients`; migration 002; the new error code `refused` and §4.7's migration note changed §4). Before it, E6 done (durable spools, restart recovery, measured throughput, offline-hours scheduling, `flush_spool`; `tests/Integration/FarmTest.php` with two real agents and a 10 s server outage; the offline cap and `rate_per_min` changed §4). Before it, E5 done (`agent/src/Guard`: `MemoryGuard` and `Diagnostics`; memory-sized auto targets using the new optional `settings.worker_budget_mb`, pressure/swap back-off, critical worker kills with `memory` results, recovery, self-pause after 3 kills in 10 min, previous-boot OOM events, non-blocking diagnostics; §4.3 changed for the derived budget). Before it, E4 done (`agent/src/Workers`: `Pool`, `Work`, `Outbox`, `WorkerProcess`, `WorkerSpec`; `agent/src/Tasks` and `curl_multi`, so no HTTP call or bundle stops the loop; `cancel_jobs`, `drain`, `undrain`; §4.3's lease reply gained `attempt`; only the game being played is blamed for a crash; E3's `vendor` link replaced by hard links, see §7.2; checked with 5 real Nemesis games on the Mac). Before it, E3 done (`agent/src/Workspace`: `Workspaces` (`ensure`, `ready`, `gc`, `purge`, `checkDisk`) and `WorkspaceException`; `HttpClient::download` and `ServerApi::download` with `Range` resume; `Requirements` moved from `server/` to `common/`; the heartbeat's `projects_ready` is filled, `purge_workspace` works, a short disk is an event; no contract changed). Before it, E2 done (`agent/src/Mysql`: `MysqlManager` (start, stop, restart, health every 10 s with a restart after 3 misses), `MysqlLocator`, `MysqlPaths`, `MysqlBinary`, `MysqliProbe`; `botfarm-agent mysql start|status|stop|restart`; `run` starts MySQL if none answers and handles `restart_mysql`; enroll sends `mysql_version`; `System` gained `kill`, `isDir`, `isExecutable`, `ensureDir`, `deleteFile`; no contract changed). Before it, E1 done (`agent/src`: `Agent` loop with heartbeat every 5 s, backoff 1…30 s, the goodbye on SIGTERM/SIGINT; `Metrics\MetricsCollector` + `Parse` for Linux `/proc` and macOS `sysctl`/`vm_stat`/`ps`, `HostSampler` for WSL's Windows memory; `Cli\AgentCli` with `enroll|run|status`; `agent/bin/botfarm-agent`; no contract changed). Before it, D3 done (in the Nemesis repo: `botfarm.json`; `composer.json` path repo `../bga-botfarm/packages/bot-kit`; `RandomPlayTest` through `FarmCases`, `MemoryHygiene`, `FarmResults` + `FailureReport`; `BotRuns::entry`; §4.2 gained `entry.branches`, which `Exporter::lines` writes out). Before it, D2 done (`packages/bot-kit`: `FailureReport::fromThrowable` builds §4.6 from an exception and the game's context; `MemoryHygiene`: `afterMove`, `startGame`, `peakMb`). Before it, D1 done (`packages/bot-kit`: `FarmCases`, `FarmResults`, `JobFile`, `Cli`, `bin/botfarm-kit list`; its own `composer.json`, no dependency on the rest of the repo). Before it, C4 done (`server/src/Export`: `Exporter`; `server/src/Import`: `Importer`, `LegacyFailure`;
+**Previously:** F4 done (the client page at `/clients/<id>`: §8, *As built (F4)*). Before it, F3 done (the run page at `/runs/<id>`: §8, *As built (F3)*; §4.1 now says that a path missing from an entry reads as null in `results.splits`). Before it, F2 done (the overview page at `/`: §8, *As built (F2)*; Pavel's check with the Mac agent playing is still to do). Before it, E7 done (`farm agent publish`, the release download, the agent's self-update with `self-test`, `update_agent`/`restart_agent`, and the launcher with its rollback: §7.7, *As built*; §4.3 gained the client setting `auto_update`; `tests/Integration/SelfUpdateTest.php`; not tried yet under systemd or WSL, H2). F1 done (`Api\UiApi`: `GET /api/ui/state` and every action; `Ui\State`, `Ui\Sync`, `Clients\ClientService`, `Releases\TargetVersion`, `Store\Clusters`; `RunService::on`, `restartOnCurrent`, `setPriority`, `setClients`; migration 002; the new error code `refused` and §4.7's migration note changed §4). Before it, E6 done (durable spools, restart recovery, measured throughput, offline-hours scheduling, `flush_spool`; `tests/Integration/FarmTest.php` with two real agents and a 10 s server outage; the offline cap and `rate_per_min` changed §4). Before it, E5 done (`agent/src/Guard`: `MemoryGuard` and `Diagnostics`; memory-sized auto targets using the new optional `settings.worker_budget_mb`, pressure/swap back-off, critical worker kills with `memory` results, recovery, self-pause after 3 kills in 10 min, previous-boot OOM events, non-blocking diagnostics; §4.3 changed for the derived budget). Before it, E4 done (`agent/src/Workers`: `Pool`, `Work`, `Outbox`, `WorkerProcess`, `WorkerSpec`; `agent/src/Tasks` and `curl_multi`, so no HTTP call or bundle stops the loop; `cancel_jobs`, `drain`, `undrain`; §4.3's lease reply gained `attempt`; only the game being played is blamed for a crash; E3's `vendor` link replaced by hard links, see §7.2; checked with 5 real Nemesis games on the Mac). Before it, E3 done (`agent/src/Workspace`: `Workspaces` (`ensure`, `ready`, `gc`, `purge`, `checkDisk`) and `WorkspaceException`; `HttpClient::download` and `ServerApi::download` with `Range` resume; `Requirements` moved from `server/` to `common/`; the heartbeat's `projects_ready` is filled, `purge_workspace` works, a short disk is an event; no contract changed). Before it, E2 done (`agent/src/Mysql`: `MysqlManager` (start, stop, restart, health every 10 s with a restart after 3 misses), `MysqlLocator`, `MysqlPaths`, `MysqlBinary`, `MysqliProbe`; `botfarm-agent mysql start|status|stop|restart`; `run` starts MySQL if none answers and handles `restart_mysql`; enroll sends `mysql_version`; `System` gained `kill`, `isDir`, `isExecutable`, `ensureDir`, `deleteFile`; no contract changed). Before it, E1 done (`agent/src`: `Agent` loop with heartbeat every 5 s, backoff 1…30 s, the goodbye on SIGTERM/SIGINT; `Metrics\MetricsCollector` + `Parse` for Linux `/proc` and macOS `sysctl`/`vm_stat`/`ps`, `HostSampler` for WSL's Windows memory; `Cli\AgentCli` with `enroll|run|status`; `agent/bin/botfarm-agent`; no contract changed). Before it, D3 done (in the Nemesis repo: `botfarm.json`; `composer.json` path repo `../bga-botfarm/packages/bot-kit`; `RandomPlayTest` through `FarmCases`, `MemoryHygiene`, `FarmResults` + `FailureReport`; `BotRuns::entry`; §4.2 gained `entry.branches`, which `Exporter::lines` writes out). Before it, D2 done (`packages/bot-kit`: `FailureReport::fromThrowable` builds §4.6 from an exception and the game's context; `MemoryHygiene`: `afterMove`, `startGame`, `peakMb`). Before it, D1 done (`packages/bot-kit`: `FarmCases`, `FarmResults`, `JobFile`, `Cli`, `bin/botfarm-kit list`; its own `composer.json`, no dependency on the rest of the repo). Before it, C4 done (`server/src/Export`: `Exporter`; `server/src/Import`: `Importer`, `LegacyFailure`;
 `farm export|import`; the ticker exports every tick; §4.1 gained `results.import`). Before it, C3 done (`server/src/Runs`: `RunService`, `GameLister`/`ProcessGameLister`, `RunOptions`; `farm run|stop|pause|resume`). Before it, C2 done (`server/src/Bundles`: `Snapshotter`, `Bundler`, `CodeBundles`, `Pruner`;
 `Api/BundleApi` serves the two download URLs). Before it, C1 done (`server/src/Projects`: `Manifest`, `SplitExpression`, `ProjectRegistry`;
 `farm project add|list|show|refresh`; §4.1 gained its validation and defaults). Before it, B5 done (`server/src/Service`: `Ticker`, `Serve` (one `php -S` per
 address), `ServerCli` (`bin/botfarm-server start|stop|status|install-launchd|uninstall-launchd|
 serve|tick`), `Caffeinate`, `Launchd`; `Notify` interface; `/` placeholder; D-BF-11 extended to
-sleep, §4.4 and §4.7 updated). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11). Q-BF-11 answered 2026-12-06. The **Milestone 1** check with Pavel (§12) was done before E5. Next: commit F5 (G1 and H1 can start too).
+sleep, §4.4 and §4.7 updated). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11). Q-BF-11 answered 2026-12-06. The **Milestone 1** check with Pavel (§12) was done before E5. Next: commit G1 (H1 can start too).
 
-**Current position:** F4 is built: the client page at `/clients/<id>` (§8, *As built (F4)*); Pavel's check of changing max workers with a real agent is still to do. §4.3's `info` and enroll gained the optional `user`.
+**Current position:** F5 is built: macOS alerts and `farm alerts` (§8, *As built (F5)*; §4.7 gained two `server_meta` keys); Pavel's check with `kill -9` of an agent is still to do, and so is F4's (changing max workers with a real agent).
 
 ---
 
@@ -571,6 +571,8 @@ listeners).
 **Migration 002** (F1) adds triggers on `runs`, `jobs` (its `state`), `clients`, `events`, `projects` and
 `clusters` that raise `ui.changes` in `server_meta` on every write (§8, the state's ETag), and the indexes
 `results_received(received_at)` and `events_client(client_id, id)`. `ui.last_sync` is the last Sync's report.
+F5 adds `alerts.state` (`{event, cluster, lost, sent}`: the last ids handled, the clients reported lost, when each alert was
+last sent) and `alerts.off` (a JSON list of the kinds turned off).
 
 ### 4.8 Wire details (fixed in A2, `common/src/Protocol`)
 
@@ -759,7 +761,7 @@ ticker logic against a `FrozenClock`. Process management is checked by hand: Pav
 - The ticker writes `client_lost` when a client becomes lost and `client_back` when it returns. It
   writes no event when lost turns into offline after 30 min. It reads the last of the two from
   `events`, so a restarted ticker doesn't repeat one. Pruning runs hourly, not every 5 s.
-- `Notify` is an interface with a `NullNotify` (F5 builds the real one). The ticker calls
+- `Notify` is an interface (F5 built the real one, `Alerts`). The ticker calls
   `afterTick()` once its events are written.
 - `/` is a placeholder page until F2; `status` probes it.
 - Overrides for tests and a second server: `BOTFARM_SERVER_PORT`, `BOTFARM_SERVER_BIND`.
@@ -1423,7 +1425,23 @@ phone). Load the `frontend-design` skill before F2.
 - an agent rollback.
 
 They are rate-limited (one per kind per client per 10 min) and can be turned off per kind in
-`server_meta`. Other channels come in Q-BF-6.
+`server_meta`. macOS only (Q-BF-6).
+
+*As built (F5)* (`Notify/Alerts`, `AlertKind`, `AlertSettings`, `Channel`, `MacNotification`):
+- **Kinds:** `client_lost`, `client_back`, `memory_kill`, `memory_paused` (§13's point 5), `previous_boot_oom`, `rollback`,
+  `run_finished`, `new_cluster`. `farm alerts [--json]` lists them, `farm alerts on|off <kind>` switches one (Pavel,
+  2026-12-22), and `farm alerts test` sends a sample.
+- **`run_finished` is a new event**, written by `RunLifecycle::refresh` with the run's summary when it becomes `done`,
+  in whichever process that happens. A stopped run writes none.
+- **Lost** alerts 2 min after the last contact, not when `client_lost` is written (60 s). **Back** alerts only for a
+  client that was reported lost.
+- **The limit:** agent events within 10 min of the last one are dropped (and logged). Lost, back and clusters wait and
+  are sent later if still true, so the last word is right. Runs are limited per run, so two that end together both alert.
+- **New clusters** are read from the `clusters` table by id, all the new ones in one alert, so G1 only has to insert
+  them. A `regressed` cluster needs an `AlertKind` of its own, which G1 adds.
+- What was handled is in `server_meta` (§4.7), saved before sending: a crash may lose an alert but never repeats one.
+  On its first tick the past is skipped.
+- `osascript` gets the texts as arguments, never inside the script, so a failure's message can't break it or run anything.
 
 ---
 
@@ -1587,8 +1605,8 @@ edit is listed for Pavel; Claude doesn't edit skills unasked.
 - ~~**Q-BF-5**~~ CLOSED 2026-12-05 (Pavel): no dashboard password. UI requests are allowed from
   localhost and the tailnet (`100.64.0.0/10`) only; Tailscale identity is enough, since only Pavel's
   devices are on it.
-- **Q-BF-6** (F5): alerts beyond macOS notifications (Telegram bot, ntfy.sh to the phone)? Proposed:
-  macOS only in F5; ntfy later if wanted.
+- ~~**Q-BF-6**~~ CLOSED 2026-12-22 (Pavel): macOS notifications only. Another channel (ntfy.sh, Telegram) would be a
+  second `Notify\Channel`.
 - **Q-BF-7** (H3): WSL's memory cap on the 16 GB laptop. Today 7.9 GB (the default half). With the
   guard, 10–11 GB would allow more workers. Windows itself needs ~3–4 GB.
 - **Q-BF-8** (J1): keep `composer bot` (local ParaTest on the Mac, no farm) as it is for quick

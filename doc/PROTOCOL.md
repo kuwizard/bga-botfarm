@@ -300,6 +300,8 @@ listeners).
 **Migration 002** (F1) adds triggers on `runs`, `jobs` (its `state`), `clients`, `events`, `projects` and
 `clusters` that raise `ui.changes` in `server_meta` on every write (§8, the state's ETag), and the indexes
 `results_received(received_at)` and `events_client(client_id, id)`. `ui.last_sync` is the last Sync's report.
+F5 adds `alerts.state` (`{event, cluster, lost, sent}`: the last ids handled, the clients reported lost, when each alert was
+last sent) and `alerts.off` (a JSON list of the kinds turned off).
 
 ### 4.8 Wire details (fixed in A2, `common/src/Protocol`)
 

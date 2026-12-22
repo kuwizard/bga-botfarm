@@ -77,6 +77,26 @@ final class Events
         return $row === null ? null : Event::fromRow($row);
     }
 
+    /** The newest event's id, 0 when there is none. */
+    public function maxId(): int
+    {
+        $id = $this->store->value('SELECT MAX(id) FROM events');
+
+        return is_int($id) ? $id : 0;
+    }
+
+    /**
+     * @param non-empty-list<string> $kinds
+     * @return list<Event> the events of these kinds with `$after` < id <= `$upTo`, oldest first
+     */
+    public function between(int $after, int $upTo, array $kinds): array
+    {
+        return array_map(Event::fromRow(...), $this->store->all(
+            'SELECT * FROM events WHERE id > ? AND id <= ? AND kind IN (' . Store::placeholders(count($kinds)) . ') ORDER BY id',
+            [$after, $upTo, ...$kinds],
+        ));
+    }
+
     /** @return int how many were deleted */
     public function pruneBefore(\DateTimeImmutable $before): int
     {

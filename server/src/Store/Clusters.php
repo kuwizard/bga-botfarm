@@ -6,7 +6,7 @@ namespace Botfarm\Server\Store;
 
 use Botfarm\Common\Time;
 
-/** `clusters`: only what the overview reads (F1). G1 fills the table and adds the rest. */
+/** `clusters`: only what the overview (F1) and the alerts (F5) read. G1 fills the table and adds the rest. */
 final class Clusters
 {
     public function __construct(private readonly Store $store)
@@ -59,6 +59,27 @@ final class Clusters
              FROM clusters c JOIN failures f ON f.cluster_id = c.id JOIN projects p ON p.id = c.project_id
              WHERE f.at >= ? GROUP BY c.id ORDER BY new DESC, c.id LIMIT ?',
             [Time::format($since), $limit],
+        ));
+    }
+
+    /** The newest cluster's id, 0 when there is none. */
+    public function maxId(): int
+    {
+        $id = $this->store->value('SELECT MAX(id) FROM clusters');
+
+        return is_int($id) ? $id : 0;
+    }
+
+    /** @return list<array{id: int, project: string, title: string}> clusters made after `$id`, oldest first */
+    public function createdAfter(int $id): array
+    {
+        return array_map(static function (array $row): array {
+            $row = new Row($row, 'clusters');
+
+            return ['id' => $row->int('id'), 'project' => $row->string('project'), 'title' => $row->string('title')];
+        }, $this->store->all(
+            'SELECT c.id, p.name AS project, c.title FROM clusters c JOIN projects p ON p.id = c.project_id WHERE c.id > ? ORDER BY c.id',
+            [$id],
         ));
     }
 }

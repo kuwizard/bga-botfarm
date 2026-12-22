@@ -15,6 +15,10 @@ use Botfarm\Server\Export\Exporter;
 use Botfarm\Server\Http\App;
 use Botfarm\Server\Import\ImportError;
 use Botfarm\Server\Import\Importer;
+use Botfarm\Server\Notify\AlertKind;
+use Botfarm\Server\Notify\AlertSettings;
+use Botfarm\Server\Notify\Channel;
+use Botfarm\Server\Notify\MacNotification;
 use Botfarm\Server\Projects\ProjectError;
 use Botfarm\Server\Projects\ProjectRegistry;
 use Botfarm\Server\Releases\Publisher;
@@ -24,6 +28,8 @@ use Botfarm\Server\Runs\ProcessGameLister;
 use Botfarm\Server\Runs\RunError;
 use Botfarm\Server\Runs\RunOptions;
 use Botfarm\Server\Runs\RunService;
+use Botfarm\Server\Service\SystemOs;
+use Botfarm\Server\Store\Meta;
 use Botfarm\Server\Store\Projects;
 use Botfarm\Server\Store\Record\Project;
 use Botfarm\Server\Store\Store;
@@ -82,6 +88,12 @@ final class Farm
               should run: they update within seconds. Publishing the same code again only sets the target.
               --no-target  register it, but leave the clients on the version they run
 
+          alerts [--json]
+              The kinds of macOS notification the ticker sends, and which are on.
+          alerts on|off <kind> [--json]
+          alerts test
+              Send a sample notification now.
+
         TXT;
 
     /**
@@ -98,6 +110,7 @@ final class Farm
         private readonly ?GameLister $lister = null,
         private readonly ?BundleStore $bundleStore = null,
         private readonly ?Publisher $publisher = null,
+        private readonly ?Channel $alertChannel = null,
     ) {
     }
 
@@ -129,6 +142,7 @@ final class Farm
                 'export' => $this->export(self::options($args, [], ['json'])),
                 'import' => $this->import($args),
                 'agent' => $this->agent($args),
+                'alerts' => $this->alerts($args),
                 null, 'help', '--help', '-h' => $this->usage($command === null ? $this->err : $this->out, $command === null ? self::USAGE : self::OK),
                 default => throw new UsageError("Unknown command: {$command}"),
             };
@@ -276,6 +290,59 @@ final class Farm
         }
         fwrite($this->out, ($built ? 'Published' : 'Already published:') . " agent {$release->version} (" . (int) ceil($release->bytes / 1024) . " KB)\n"
             . ($target ? "It is the target: clients update by themselves\n" : "The target is unchanged\n"));
+
+        return self::OK;
+    }
+
+    /** @param list<string> $args after `alerts` */
+    private function alerts(array $args): int
+    {
+        $words = [];
+        while ($args !== [] && !str_starts_with($args[0], '--')) {
+            $words[] = array_shift($args);
+        }
+        $sub = $words[0] ?? null;
+        $extra = $words[$sub === 'test' ? 1 : 2] ?? null;
+        if ($extra !== null) {
+            throw new UsageError("Unexpected argument: {$extra}");
+        }
+        if ($sub === 'test') {
+            self::options($args, [], []);
+            $why = ($this->alertChannel ?? new MacNotification(new SystemOs()))->send('Test', 'Alerts from the farm look like this');
+            if ($why !== null) {
+                fwrite($this->err, "farm: could not send it: {$why}\n");
+
+                return self::FAILED;
+            }
+            fwrite($this->out, "Sent. If nothing showed up, check System Settings > Notifications > Script Editor, and Focus\n");
+
+            return self::OK;
+        }
+        $settings = new AlertSettings(new Meta($this->store));
+        $change = null;
+        if ($sub !== null) {
+            if ($sub !== 'on' && $sub !== 'off') {
+                throw new UsageError("Unknown alerts command: {$sub}");
+            }
+            $change = AlertKind::tryFrom($words[1] ?? '') ?? throw new UsageError("alerts {$sub} needs a kind: "
+                . implode(', ', array_map(static fn(AlertKind $k): string => $k->value, AlertKind::cases())));
+        }
+        $json = isset(self::options($args, [], ['json'])['json']);
+        if ($change !== null) {
+            $settings->set($change, $sub === 'on');
+        }
+        if ($json) {
+            $on = [];
+            foreach (AlertKind::cases() as $kind) {
+                $on[$kind->value] = $settings->isOn($kind);
+            }
+            fwrite($this->out, Json::encode($on, 'alerts') . "\n");
+
+            return self::OK;
+        }
+        foreach (AlertKind::cases() as $kind) {
+            fwrite($this->out, sprintf("%-18s %-4s %s\n", $kind->value, $settings->isOn($kind) ? 'on' : 'off', $kind->description()));
+        }
 
         return self::OK;
     }

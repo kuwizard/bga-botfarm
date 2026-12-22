@@ -5,10 +5,15 @@ declare(strict_types=1);
 namespace Botfarm\Server\Scheduler;
 
 use Botfarm\Common\Protocol\CommandKind;
+use Botfarm\Common\Protocol\EventLevel;
+use Botfarm\Common\Time;
 use Botfarm\Server\Store\Commands;
+use Botfarm\Server\Store\Events;
 use Botfarm\Server\Store\Jobs;
 use Botfarm\Server\Store\JobState;
 use Botfarm\Server\Store\Record\Job;
+use Botfarm\Server\Store\Record\Run;
+use Botfarm\Server\Store\Results;
 use Botfarm\Server\Store\Runs;
 use Botfarm\Server\Store\RunStatus;
 use Botfarm\Server\Store\Store;
@@ -25,17 +30,22 @@ final class RunLifecycle
     private readonly Runs $runs;
     private readonly Jobs $jobs;
     private readonly Commands $commands;
+    private readonly Results $results;
+    private readonly Events $events;
 
     public function __construct(private readonly Store $store)
     {
         $this->runs = new Runs($store);
         $this->jobs = new Jobs($store);
         $this->commands = new Commands($store);
+        $this->results = new Results($store);
+        $this->events = new Events($store);
     }
 
     /**
      * Ends a run whose jobs are all finished: `done` when none is `pending` or `leased`; a
-     * `stopping` run is `stopped` once none is `leased` (its pending ones were cancelled).
+     * `stopping` run is `stopped` once none is `leased` (its pending ones were cancelled). Only a
+     * `done` run writes `run_finished`, which is alerted (F5): whoever stopped a run knows.
      */
     public function refresh(string $runId, \DateTimeImmutable $now): ?RunStatus
     {
@@ -57,9 +67,24 @@ final class RunLifecycle
             }
             $this->runs->setStatus($runId, $next);
             $this->runs->markFinished($runId, $now);
+            if ($next === RunStatus::Done) {
+                $this->events->add(null, $runId, EventLevel::Info, 'run_finished', $this->summary($run, $counts['error'], $now), $now);
+            }
         }
 
         return $next;
+    }
+
+    /** `nemesis/20261205-120110: 4980 passed, 20 failed, 3 errors in 3 h 12 min` */
+    private function summary(Run $run, int $errors, \DateTimeImmutable $now): string
+    {
+        $byClient = $this->results->tallies([$run->id])[$run->id] ?? [];
+        $text = "{$run->id}: " . array_sum(array_column($byClient, 'pass')) . ' passed, ' . array_sum(array_column($byClient, 'fail')) . ' failed';
+        if ($errors > 0) {
+            $text .= ", {$errors} " . ($errors === 1 ? 'error' : 'errors');
+        }
+
+        return $run->startedAt === null ? $text : "{$text} in " . Time::duration($now->getTimestamp() - $run->startedAt->getTimestamp());
     }
 
     /** No new leases; held games finish. Only a `queued` or `running` run pauses. */

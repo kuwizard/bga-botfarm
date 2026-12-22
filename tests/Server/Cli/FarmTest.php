@@ -8,6 +8,7 @@ use Botfarm\Common\Json;
 use Botfarm\Common\Time;
 use Botfarm\Server\Cli\Farm;
 use Botfarm\Server\Http\Auth;
+use Botfarm\Server\Notify\Channel;
 use Botfarm\Server\Store\EnrollTokens;
 use Botfarm\Server\Store\Store;
 use Botfarm\Tests\Server\Projects\ManifestFixtures;
@@ -326,6 +327,71 @@ final class FarmTest extends StoreTestCase
         self::assertSame([2, ''], [$code, $out]);
         self::assertStringStartsWith("farm: {$message}", $err);
         self::assertStringContainsString('project add <path>', $err);
+    }
+
+    public function testAlertsListsAndSwitchesKinds(): void
+    {
+        [$code, $out] = $this->farm(['alerts']);
+        self::assertSame(0, $code);
+        self::assertStringStartsWith("client_lost        on   a client has been silent for over 2 min\n", $out);
+        self::assertSame(8, substr_count($out, ' on '));
+
+        [, $out] = $this->farm(['alerts', 'off', 'run_finished']);
+        self::assertStringContainsString('run_finished       off  every game', $out);
+
+        $this->out = self::memory();
+        [, $out] = $this->farm(['alerts', '--json']);
+        $on = Json::decodeObject($out);
+        self::assertSame(['client_lost', 'client_back', 'memory_kill', 'memory_paused', 'previous_boot_oom', 'rollback', 'run_finished', 'new_cluster'], array_keys($on));
+        self::assertSame(['run_finished'], array_keys($on, false, true));
+
+        $this->out = self::memory();
+        [, $out] = $this->farm(['alerts', 'on', 'run_finished', '--json']);
+        self::assertNotContains(false, Json::decodeObject($out));
+    }
+
+    public function testAlertsUsage(): void
+    {
+        foreach ([
+            [['alerts', 'mute'], 'Unknown alerts command: mute'],
+            [['alerts', 'off'], 'alerts off needs a kind: client_lost, client_back,'],
+            [['alerts', 'on', 'bogus'], 'alerts on needs a kind: client_lost,'],
+            [['alerts', 'test', 'now'], 'Unexpected argument: now'],
+            [['alerts', 'off', 'rollback', 'memory_kill'], 'Unexpected argument: memory_kill'],
+            [['alerts', 'off', 'rollback', '--bogus'], 'Unknown option: --bogus'],
+        ] as [$args, $message]) {
+            $this->err = self::memory();
+            [$code, , $err] = $this->farm($args);
+            self::assertSame(Farm::USAGE, $code);
+            self::assertStringStartsWith("farm: {$message}", $err);
+        }
+        [, $out] = $this->farm(['alerts', '--json']);
+        self::assertNotContains(false, Json::decodeObject($out), 'a refused command changes nothing');
+    }
+
+    public function testAlertsTestSendsASample(): void
+    {
+        $channel = new class () implements Channel {
+            /** @var list<string> */
+            public array $sent = [];
+            public ?string $why = null;
+
+            public function send(string $title, string $message): ?string
+            {
+                $this->sent[] = "{$title}: {$message}";
+
+                return $this->why;
+            }
+        };
+        $farm = new Farm($this->store, $this->clock, [], $this->out, $this->err, alertChannel: $channel);
+
+        self::assertSame(Farm::OK, $farm->run(['alerts', 'test']));
+        self::assertSame(['Test: Alerts from the farm look like this'], $channel->sent);
+        self::assertStringStartsWith('Sent.', self::read($this->out));
+
+        $channel->why = 'no osascript on this machine';
+        self::assertSame(Farm::FAILED, $farm->run(['alerts', 'test']));
+        self::assertSame("farm: could not send it: no osascript on this machine\n", self::read($this->err));
     }
 
     private static function removeHome(string $home): void
