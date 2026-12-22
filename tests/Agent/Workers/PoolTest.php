@@ -7,8 +7,10 @@ namespace Botfarm\Tests\Agent\Workers;
 use Botfarm\Common\Json;
 use Botfarm\Agent\Workers\Pool;
 use Botfarm\Common\Protocol\JobResult;
+use Botfarm\Common\Protocol\LeasedJob;
 use Botfarm\Common\Protocol\ProjectCode;
 use Botfarm\Tests\Agent\FakeRuntime;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 final class PoolTest extends WorkerTestCase
 {
@@ -41,22 +43,70 @@ final class PoolTest extends WorkerTestCase
             $jobs[] = self::job($i, 'hang', batchSize: 2);
         }
         $this->hold($jobs);
-        self::assertSame(0, $this->pool->freeSlots(3), '3 batches wait');
-        self::assertSame(2, $this->pool->freeSlots(5));
-
         $this->tick(2);
 
         self::assertCount(2, $this->pool->pids());
         self::assertSame([5, 1, 2, 3, 4], $this->pool->held(), 'the queued one, then the batches');
-        self::assertSame(0, $this->pool->freeSlots(3));
-        self::assertSame(1, $this->pool->freeSlots(4));
+    }
+
+    /** @return iterable<string, array{int, int, list<int>}> games held, workers, the sizes of the batches started */
+    public static function shares(): iterable
+    {
+        yield 'fewer games than workers: one each' => [3, 5, [1, 1, 1]];
+        yield 'one more game than workers: still nobody idle' => [5, 4, [2, 1, 1, 1]];
+        yield 'an even share, rounded up' => [10, 4, [3, 3, 2, 2]];
+        yield 'just enough for full batches' => [20, 2, [10, 10]];
+        yield 'plenty: full batches, the rest waits' => [35, 2, [10, 10]];
+        yield 'one worker takes what a batch holds' => [12, 1, [10]];
+    }
+
+    /** @param list<int> $sizes */
+    #[DataProvider('shares')]
+    public function testTheGamesAreSharedOutSoThatNoWorkerIsIdle(int $games, int $workers, array $sizes): void
+    {
+        $this->hold(array_map(static fn(int $id): LeasedJob => self::job($id, 'hang'), range(1, $games)));
+
+        $this->tick($workers);
+
+        self::assertSame($sizes, $this->batchSizes());
+    }
+
+    /** The end of a big run: workers get free one at a time, and the first must not take all that is left. */
+    public function testAWorkerThatGetsFreeLeavesGamesForTheBusyOnes(): void
+    {
+        $this->hold([self::job(1, 'hang', batchSize: 1), self::job(2, 'hang', batchSize: 1), self::job(3, 'hang', batchSize: 1)]);
+        $this->tick(3);
+        $this->pool->add(array_map(static fn(int $id): LeasedJob => self::job($id, 'hang'), range(4, 9)));
+
+        $this->tick(4); // one free worker, 6 games waiting, 3 being played: 9 for 4 workers
+
+        self::assertSame([1, 1, 1, 3], $this->batchSizes());
+    }
+
+    public function testGamesWhoseCodeIsNotReadyDoNotCount(): void
+    {
+        $this->hold([self::job(1, 'hang'), self::job(2, 'hang')]);
+        $this->pool->add(array_map(static fn(int $id): LeasedJob => self::job($id, 'hang', code: '9999999999'), range(3, 20)));
+
+        $this->tick(2);
+
+        self::assertSame([1, 1], $this->batchSizes());
+    }
+
+    /** @return list<int> games given to each batch, in the order they started */
+    private function batchSizes(): array
+    {
+        $files = $this->files('batches/*.jobs.jsonl');
+        natsort($files);
+
+        return array_map(static fn(string $f): int => count((array) file($f)), array_values($files));
     }
 
     public function testEachRunHasItsOwnBatches(): void
     {
         $this->hold([self::job(1, 'hang'), self::job(2, 'hang', run: 'nemesis/20261206-110000'), self::job(3, 'hang')]);
 
-        $this->tick();
+        $this->tick(2);
 
         self::assertCount(2, $this->pool->pids());
         self::assertSame([1, 3, 2], $this->pool->held());
@@ -278,9 +328,9 @@ final class PoolTest extends WorkerTestCase
     public function testShutdownStopsTheWorkersAndKeepsWhatWasNotPlayed(): void
     {
         $this->hold([self::job(1), self::job(2, 'hang'), self::job(3, 'stubborn', batchSize: 1, run: 'nemesis/20261206-110000')]);
-        $this->tick();
-        $this->untilLogged('ignoring SIGTERM');
-        $this->untilLogged('playing game 2');
+        $this->tick(2);
+        $this->untilLogged('ignoring SIGTERM', 2);
+        $this->untilLogged('playing game 2', 2);
         $pids = $this->pool->pids();
         $runtime = new FakeRuntime($this->clock);
         $runtime->onSleep = static function (): void {

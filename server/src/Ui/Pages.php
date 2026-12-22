@@ -4,42 +4,35 @@ declare(strict_types=1);
 
 namespace Botfarm\Server\Ui;
 
-use Botfarm\Common\Clock;
-use Botfarm\Common\Time;
 use Botfarm\Server\Http\Access;
+use Botfarm\Server\Http\Request;
 use Botfarm\Server\Http\Response;
 use Botfarm\Server\Http\Router;
-use Botfarm\Server\Service\Ticker;
-use Botfarm\Server\Store\Meta;
-use Botfarm\Server\Store\Store;
 
 /**
- * The dashboard's pages (§8). Until F2, `/` is a placeholder that shows the server answers, and
- * since when; `botfarm-server status` probes it.
+ * The dashboard's pages (§8): shells only. `server/assets/*.js` fills them from `/api/ui/state`.
+ *
+ * `botfarm-server status` probes `/`. The overview links to pages of later commits, which are
+ * placeholders until then.
  */
 final class Pages
 {
-    public static function register(Router $router, Store $store, Clock $clock): void
+    /** Path → what is there one day, and the commit that builds it. */
+    private const array LATER = [
+        '/runs/{project}/{time}' => ['Run', 'F3'],
+        '/clients/{id}' => ['Client', 'F4'],
+        '/clusters/{id}' => ['Failure cluster', 'G3'],
+    ];
+
+    public static function register(Router $router): void
     {
-        $meta = new Meta($store);
-        $router->get('/', Access::Ui, static function () use ($meta, $clock): Response {
-            $h = static fn(?string $s): string => htmlspecialchars($s ?? 'unknown', ENT_QUOTES, 'UTF-8');
-            $started = $h($meta->get(Ticker::STARTED_KEY));
-            $tick = $h($meta->get(Ticker::LAST_TICK_KEY) ?? 'never');
-            $now = $h(Time::format($clock->now()));
+        $router->get('/', Access::Ui, static fn(): Response => Response::html(Template::page('overview', 'Botfarm', script: 'app.js')));
+        foreach (self::LATER as $path => [$what, $commit]) {
+            $router->get($path, Access::Ui, static function (Request $r, array $params) use ($what, $commit): Response {
+                $name = "{$what} " . implode('/', $params);
 
-            return Response::html(<<<HTML
-                <!doctype html>
-                <html lang="en">
-                <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Botfarm</title></head>
-                <body>
-                <h1>Botfarm</h1>
-                <p>The server is running. The dashboard comes in F2.</p>
-                <p>Server time {$now}; started or woke at {$started}; last tick {$tick}.</p>
-                </body>
-                </html>
-
-                HTML);
-        });
+                return Response::html(Template::page('later', "{$name}, Botfarm", ['name' => $name, 'commit' => $commit]));
+            });
+        }
     }
 }

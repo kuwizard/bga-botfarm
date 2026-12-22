@@ -23,8 +23,8 @@ use Botfarm\Common\Protocol\RunningJob;
 use Botfarm\Common\Time;
 
 /**
- * The workers (PLAN.md §7.2 E4, D-BF-5): held jobs are cut into batches of `batch_size` of one run,
- * each batch gets a fresh process, and every line it writes to its results file goes to the
+ * The workers (PLAN.md §7.2 E4, D-BF-5): held jobs are cut into batches of up to `batch_size` of one
+ * run, smaller when there are too few to keep every worker busy ({@see batchSize()}). Each batch gets a fresh process, and every line it writes to its results file goes to the
  * {@see Outbox} at once.
  *
  * Only the game that was being played is blamed for a worker's death: it gets `crash` (or `timeout`)
@@ -186,7 +186,7 @@ final class Pool
                 $this->kill($batch);
             }
         }
-        while ($mayStart && !$stopping() && count($this->running) < $target && $this->startNext()) {
+        while ($mayStart && !$stopping() && count($this->running) < $target && $this->startNext($target)) {
         }
     }
 
@@ -397,34 +397,37 @@ final class Pool
         return array_values(array_map(static fn(Batch $b): int => $b->process->pid, $this->running));
     }
 
-    /** Workers that would have nothing to do: `$target`, less those running and the batches waiting. */
-    public function freeSlots(int $target): int
+    /**
+     * How many games the next batch takes, `$max` (`batch_size`) at most. Always filling batches gave a
+     * run of 10 games to one worker while 19 had nothing to do (2026-12-22). So no more than:
+     * - an even share of the waiting games for each free worker: none of them is left without one;
+     * - an even share of all unfinished games for each of the `$target` workers. At the end of a big
+     *   run workers get free one at a time, and the first must not take what the others could play.
+     *
+     * @param int $waiting games ready to start
+     */
+    private function batchSize(int $waiting, int $target, int $max): int
     {
-        $waiting = [];
-        foreach ($this->queued as $job) {
-            $waiting[$job->run] = ($waiting[$job->run] ?? 0) + 1 / $job->batchSize;
-        }
+        $playing = array_sum(array_map(static fn(Batch $b): int => count($b->jobs), $this->running));
+        $free = $target - count($this->running);
 
-        return max(0, $target - count($this->running) - (int) array_sum(array_map(static fn(float|int $n): float => ceil($n - 1e-9), $waiting)));
+        return min($max, (int) ceil($waiting / $free), (int) ceil(($waiting + $playing) / $target));
     }
 
     /** Starts the oldest batch that is ready; false when there is none. */
-    private function startNext(): bool
+    private function startNext(int $target): bool
     {
-        $first = null;
-        $jobs = [];
-        foreach ($this->queued as $id => $job) {
-            if (!isset($this->ready[self::key($job)])) {
-                continue;
-            }
-            $first ??= $job;
-            if ($job->run === $first->run && $job->code === $first->code && count($jobs) < $first->batchSize) {
-                $jobs[$id] = $job;
-            }
-        }
-        if ($first === null) {
+        $waiting = array_filter($this->queued, fn(LeasedJob $job): bool => isset($this->ready[self::key($job)]));
+        $first = reset($waiting);
+        if ($first === false) {
             return false;
         }
+        $jobs = array_slice(
+            array_filter($waiting, static fn(LeasedJob $job): bool => $job->run === $first->run && $job->code === $first->code),
+            0,
+            $this->batchSize(count($waiting), $target, $first->batchSize),
+            preserve_keys: true,
+        );
         [$dir, $spec] = $this->ready[self::key($first)];
         $now = $this->clock->now();
         $batch = $now->format('Ymd-His') . '-' . ++$this->sequence;

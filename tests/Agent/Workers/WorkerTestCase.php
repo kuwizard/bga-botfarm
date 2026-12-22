@@ -107,13 +107,14 @@ abstract class WorkerTestCase extends TestCase
         return $dir;
     }
 
-    protected function tick(int $target = 4): void
+    /** One worker unless the test says otherwise: more would share a few games out, one to a batch. */
+    protected function tick(int $target = 1): void
     {
         $this->pool->tick($target, true, static fn(): bool => false);
     }
 
     /** Ticks (in real time, the clock standing still) until the condition holds. */
-    protected function until(\Closure $condition, int $target = 4): void
+    protected function until(\Closure $condition, int $target = 1): void
     {
         for ($i = 0; $i < 1000; $i++) {
             $this->tick($target);
@@ -126,7 +127,7 @@ abstract class WorkerTestCase extends TestCase
     }
 
     /** Waits for a line of a worker's log: the moment it is where the test wants it. */
-    protected function untilLogged(string $text, int $target = 4): void
+    protected function untilLogged(string $text, int $target = 1): void
     {
         $this->until(fn(): bool => str_contains(implode('', array_map(static fn(string $f): string => (string) file_get_contents($f), $this->files('logs/*.log'))), $text), $target);
     }

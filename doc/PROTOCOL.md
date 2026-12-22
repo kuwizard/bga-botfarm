@@ -20,7 +20,7 @@ contract changes both (PLAN.md §0 rule 6).
     // Plays $BOTFARM_JOBS, writes one JSON line per game to $BOTFARM_RESULTS. Run in the extracted bundle.
     "worker": ["php", "vendor/bin/phpunit", "-c", "tools/tests/phpunit.xml", "--group", "bot",
                "--filter", "RandomPlayTest", "--do-not-cache-result", "--no-progress"],
-    "batch_size": 10,
+    "batch_size": 10,                      // at most, per worker process; fewer when games are few
     "job_timeout_s": 1800,                 // one game; a branched game is the longest
     "worker_budget_mb": 300,               // expected peak RSS of one worker, for sizing (§7.2)
     "schema_prefix": "bga_harness_nemesis_bot",

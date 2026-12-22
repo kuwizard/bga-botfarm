@@ -55,7 +55,7 @@ final class App
         if ($releases !== null) {
             ReleaseApi::register($router, $store, $releases);
         }
-        Pages::register($router, $store, $clock);
+        Pages::register($router);
 
         return new self(new Kernel($router, new Auth(new Clients($store)), $log, $requestId), new StaticFiles($assetsDir));
     }
