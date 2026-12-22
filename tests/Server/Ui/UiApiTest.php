@@ -378,4 +378,26 @@ final class UiApiTest extends BundlesTestCase
         self::assertSame([409, 'No published agent bbbbbbbbbb'], [$status, $body['message']]);
         self::assertSame(400, $this->post('agent/target', [])[0]);
     }
+
+    public function testARunsPageDataHasItsOwnEtag(): void
+    {
+        $run = 'trickerion/20261205-120000';
+        $this->register('trickerion', $this->repo, ['bot' => ['batch_size' => 10, 'job_timeout_s' => 1800, 'worker_budget_mb' => 300]]);
+        $this->post('runs', ['project' => 'trickerion', 'seeds' => '1-2']);
+        $get = fn(string $id, string $since = ''): Response => $this->app->handle(new Request('GET', "/api/ui/runs/{$id}", ['since' => $since]));
+
+        $first = $get($run);
+        $etag = (string) $first->header('ETag');
+        self::assertSame(200, $first->status, $first->body());
+        self::assertSame([$run], Json::decodeObject($first->body())['active']);
+        self::assertSame([304, ''], [$get($run, $etag)->status, $get($run, $etag)->body()]);
+
+        $this->enroll('mac');
+        self::assertSame(304, $get($run, $etag)->status, 'not this run\'s business');
+        $this->post("runs/{$run}/pause");
+        self::assertSame(200, $get($run, $etag)->status);
+
+        $unknown = $get('nemesis/nope');
+        self::assertSame([404, 'No run nemesis/nope'], [$unknown->status, Json::decodeObject($unknown->body())['message']]);
+    }
 }

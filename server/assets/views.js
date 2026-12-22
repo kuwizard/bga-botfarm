@@ -168,24 +168,29 @@ function runSettings(run) {
   ].filter(Boolean);
 }
 
-export function run(r, now) {
+function runActions(r) {
   const button = (action, label) => html`<button type="button" data-action="${action}" data-run="${r.id}">${label}</button>`;
+  return html`<div class="actions">${
+    ['queued', 'running'].includes(r.status) && button('pause', 'Pause')}${r.status === 'paused' && button('resume', 'Resume')}${
+    ['queued', 'running', 'paused'].includes(r.status) && button('stop', 'Stop')}${
+    // An imported run has no seeds to list again
+    r.origin !== 'import' && button('restart-on-current', 'Restart on current code')}</div>`;
+}
+
+/** A run's status, code and note, its buttons, progress and times: a row of the overview, or the top of its own page. */
+export function run(r, now, { isPage = false } = {}) {
   const settings = runSettings(r);
   return html`<article class="run ${r.status}" data-key="run-${r.id}">
     <header>
-      <h3><a href="/runs/${r.id}">${r.id}</a></h3>
+      ${!isPage && html`<h3><a href="/runs/${r.id}">${r.id}</a></h3>`}
       <span class="run-status">${sentence(r.status)}</span>
       <code title="The code it plays">${r.code}</code>
       ${r.note !== null && html`<span class="note">${r.note}</span>`}
     </header>
-    <div class="actions">${
-      ['queued', 'running'].includes(r.status) && button('pause', 'Pause')}${r.status === 'paused' && button('resume', 'Resume')}${
-      ['queued', 'running', 'paused'].includes(r.status) && button('stop', 'Stop')}${
-      // An imported run has no seeds to list again
-      r.origin !== 'import' && button('restart-on-current', 'Restart on current code')}</div>
+    ${runActions(r)}
     <div class="run-progress">${progress(r)}</div>
     <div class="details">${runTimes(r, now)}${settings.length > 0 && html`<span>${settings.join(', ')}</span>`}</div>
-    ${(r.by_client.length > 0 || r.clusters.length > 0) && html`<ul class="chips">${
+    ${!isPage && (r.by_client.length > 0 || r.clusters.length > 0) && html`<ul class="chips">${
       r.by_client.map((b) => html`<li>${b.client ?? 'imported'} <b>${count(b.pass + b.fail)}</b>${b.fail > 0 && html` <span class="error">${count(b.fail)} failed</span>`}</li>`)}${
       r.clusters.map((c) => html`<li class="cluster"><a href="/clusters/${c.id}">${c.title}</a> <b>${count(c.count)}</b></li>`)}</ul>`}
   </article>`;
@@ -213,8 +218,11 @@ export function clusters(list, now) {
 
 // ---- Dialogs
 
-/** What the dialog asks before an action that can't be taken back; null = the action needs no question. */
-export function confirmation(action, r, all) {
+/** The ids of a project's active runs: `farm run --replace` stops every one of them. */
+export const activeIds = (all, project) => all.filter((o) => o.project === project && ACTIVE.includes(o.status)).map((o) => o.id);
+
+/** What the dialog asks before an action that can't be taken back; null = the action needs no question. @param active see activeIds */
+export function confirmation(action, r, active) {
   const left = r.counts.pending + r.counts.leased;
   if (action === 'stop') {
     return {
@@ -223,8 +231,6 @@ export function confirmation(action, r, all) {
     };
   }
   if (action === 'restart-on-current') {
-    // As `farm run --replace`: every active run of the project, not only this one
-    const active = all.filter((o) => o.project === r.project && ACTIVE.includes(o.status)).map((o) => o.id);
     return {
       title: `Restart ${r.id} on the current code?`, button: 'Restart',
       text: `Its ${plural(r.total, 'game')} start again on ${r.project}’s repo as it is now. ${active.length === 0

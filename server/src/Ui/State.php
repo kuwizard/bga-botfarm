@@ -107,12 +107,11 @@ final class State
         $now = $this->clock->now();
         $startedAt = Sync::serverStart($this->meta, $now);
         $target = (new TargetVersion($this->store, $this->clock))->get()?->version;
-        $projects = [];
-        foreach ((new Projects($this->store))->all() as $project) {
-            $projects[$project->id] = $project;
-        }
         $clients = $this->clients($now, $startedAt, $target);
-        $runs = $this->runs($now, $projects);
+        $runs = $this->describe([
+            ...$this->runs->all([RunStatus::Queued, RunStatus::Running, RunStatus::Paused, RunStatus::Stopping]),
+            ...$this->runs->recentlyFinished(self::FINISHED_RUNS),
+        ], self::TOP_CLUSTERS);
         $active = array_filter($runs, static fn(array $run): bool => $run['finished_at'] === null);
         $lastSync = $this->meta->get(Sync::LAST_KEY);
 
@@ -126,7 +125,7 @@ final class State
                 'clients_online' => count(array_filter($clients, static fn(array $c): bool => $c['state'] === ClientState::Online->value)),
                 'clients' => count($clients),
             ],
-            'projects' => array_map(self::project(...), array_values($projects)),
+            'projects' => array_map(self::project(...), (new Projects($this->store))->all()),
             'clients' => $clients,
             'runs' => $runs,
             'new_clusters' => $this->clusters->withNewFailures($now->modify('-24 hours'), self::NEW_CLUSTERS),
@@ -193,17 +192,19 @@ final class State
     }
 
     /**
-     * The active runs, newest first, then the last {@see FINISHED_RUNS} that ended.
+     * Runs as the overview's rows and the run page's header show them.
      *
-     * @param array<int, Project> $projects by id
-     * @return list<array<string, mixed>>
+     * @param list<Run> $runs
+     * @param ?int $clusterLimit the biggest clusters of each run; null = all of them
+     * @return list<array<string, mixed>> in the order given
      */
-    private function runs(\DateTimeImmutable $now, array $projects): array
+    public function describe(array $runs, ?int $clusterLimit): array
     {
-        $runs = [
-            ...$this->runs->all([RunStatus::Queued, RunStatus::Running, RunStatus::Paused, RunStatus::Stopping]),
-            ...$this->runs->recentlyFinished(self::FINISHED_RUNS),
-        ];
+        $now = $this->clock->now();
+        $projects = [];
+        foreach ((new Projects($this->store))->all() as $project) {
+            $projects[$project->id] = $project->name;
+        }
         $ids = array_map(static fn(Run $run): string => $run->id, $runs);
         $tallies = $this->results->tallies($ids);
         $clusters = $this->clusters->ofRuns($ids);
@@ -213,7 +214,7 @@ final class State
             $names[$client->id] = $client->name;
         }
 
-        return array_map(function (Run $run) use ($now, $projects, $tallies, $clusters, $recent, $names): array {
+        return array_map(function (Run $run) use ($now, $projects, $tallies, $clusters, $recent, $names, $clusterLimit): array {
             $byClient = $tallies[$run->id] ?? [];
             $states = $this->jobs->countsByState($run->id);
             $rate = $run->finishedAt === null ? self::rate($run, $recent[$run->id] ?? 0, $now) : 0.0;
@@ -221,7 +222,7 @@ final class State
 
             return [
                 'id' => $run->id,
-                'project' => $projects[$run->projectId]->name,
+                'project' => $projects[$run->projectId],
                 'code' => $this->codes->get($run->codeId)?->code,
                 'status' => $run->status->value,
                 'priority' => $run->priority,
@@ -254,13 +255,13 @@ final class State
                 'eta' => $run->status === RunStatus::Running && $rate > 0.0
                     ? self::time($now->modify('+' . (int) ceil($left / $rate * 60) . ' seconds'))
                     : null,
-                'clusters' => array_slice($clusters[$run->id] ?? [], 0, self::TOP_CLUSTERS),
+                'clusters' => array_slice($clusters[$run->id] ?? [], 0, $clusterLimit),
             ];
         }, $runs);
     }
 
     /** Games a minute over the last 10 min, or since the start when that is more recent (at least a minute). */
-    private static function rate(Run $run, int $games, \DateTimeImmutable $now): float
+    public static function rate(Run $run, int $games, \DateTimeImmutable $now): float
     {
         $age = $run->startedAt === null ? 0 : $now->getTimestamp() - $run->startedAt->getTimestamp();
 

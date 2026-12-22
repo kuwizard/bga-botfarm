@@ -44,7 +44,8 @@ contract changes both (PLAN.md §0 rule 6).
 ```
 
 `splits` use a tiny expression language: `key.path (==|!=) (null|true|false|number|"string")`
-joined by `&&`. The server evaluates it, and it is not PHP `eval`.
+joined by `&&`. The server evaluates it, and it is not PHP `eval`. A path that isn't in the entry reads as
+null. *(Fixed in F3.)*
 
 **Validation and defaults (C1).** A manifest is plain JSON (the comments above are this document's).
 Unknown keys are errors at every level, so a typo can't leave a default in place. Required: `name`,

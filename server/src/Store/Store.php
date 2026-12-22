@@ -110,6 +110,21 @@ final class Store
     }
 
     /**
+     * The rows one at a time, for a result too big to hold: read it to the end.
+     *
+     * @param Params $params
+     * @return \Generator<int, array<string, mixed>>
+     */
+    public function each(string $sql, array $params = []): \Generator
+    {
+        $statement = $this->run($sql, $params);
+        while (is_array($row = $statement->fetch())) {
+            /** @var array<string, mixed> $row */
+            yield $row;
+        }
+    }
+
+    /**
      * @param Params $params
      * @return ?array<string, mixed> the first row, null when there is none
      */

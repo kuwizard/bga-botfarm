@@ -11,7 +11,7 @@ use Botfarm\Common\Protocol\ProtocolException;
  * The tiny expression language of a manifest's `results.splits` (§4.1):
  * `key.path (==|!=) (null|true|false|number|"string")`, joined by `&&`. The server evaluates it
  * itself, never with PHP's `eval`. This class reads and validates it (C1); the run page (F3)
- * evaluates the parsed conditions against a result's `entry`.
+ * evaluates the parsed conditions against a result's `entry` with {@see matches()}.
  */
 final class SplitExpression
 {
@@ -47,6 +47,31 @@ final class SplitExpression
             }
             $pos += strlen($and[0]);
         }
+    }
+
+    /**
+     * Whether an entry meets every condition. A path that isn't there reads as null, so
+     * `branch.index != null` is false for a game with `branch: null`, and for one logged before
+     * the game had branches.
+     *
+     * @param list<array{path: list<string>, op: '=='|'!=', value: null|bool|int|float|string}> $conditions as {@see parse()} gives them
+     * @param array<mixed> $entry
+     */
+    public static function matches(array $conditions, array $entry): bool
+    {
+        foreach ($conditions as ['path' => $path, 'op' => $op, 'value' => $expected]) {
+            $value = $entry;
+            foreach ($path as $key) {
+                $value = is_array($value) ? ($value[$key] ?? null) : null;
+            }
+            // JSON has one number type: 1 and 1.0 are the same. Otherwise the types must match
+            $isNumbers = (is_int($value) || is_float($value)) && (is_int($expected) || is_float($expected));
+            if (($isNumbers ? (float) $value === (float) $expected : $value === $expected) !== ($op === '==')) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static function literal(string $text): null|bool|int|float|string

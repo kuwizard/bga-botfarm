@@ -68,6 +68,28 @@ final class Failures
         return $row === null ? null : Failure::fromRow($row);
     }
 
+    /**
+     * A run's failures without their text, oldest first.
+     *
+     * @return list<array{id: int, name: string, message: ?string, class: ?string, frame: ?string, check: ?string, signature: string, cluster_id: ?int, client_id: int}>
+     */
+    public function ofRun(string $runId): array
+    {
+        return array_map(static function (array $row): array {
+            $row = new Row($row, 'failures');
+
+            return [
+                'id' => $row->int('id'), 'name' => $row->string('name'), 'message' => $row->stringOrNull('message'), 'class' => $row->stringOrNull('class'),
+                'frame' => $row->stringOrNull('frame'), 'check' => $row->stringOrNull('check_id'),
+                'signature' => $row->string('signature'), 'cluster_id' => $row->intOrNull('cluster_id'), 'client_id' => $row->int('client_id'),
+            ];
+        }, $this->store->all(
+            'SELECT f.id, f.name, f.message, f.class, f.frame, f.check_id, f.signature, f.cluster_id, r.client_id
+             FROM jobs j JOIN results r ON r.job_id = j.id JOIN failures f ON f.id = r.failure_id WHERE j.run_id = ? ORDER BY f.id',
+            [$runId],
+        ));
+    }
+
     /** @return list<Failure> oldest first */
     public function forJob(int $jobId): array
     {

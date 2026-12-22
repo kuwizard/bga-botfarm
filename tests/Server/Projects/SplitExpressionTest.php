@@ -66,4 +66,29 @@ final class SplitExpressionTest extends TestCase
         yield 'junk after a condition' => ['a == 1 b == 2', 'expected && between conditions at "b == 2"'];
         yield 'a number glued to junk' => ['a == 12abc', 'expected && between conditions at "abc"'];
     }
+
+    /** @param array<string, mixed> $entry */
+    #[DataProvider('entries')]
+    public function testMatches(string $expression, array $entry, bool $expected): void
+    {
+        self::assertSame($expected, SplitExpression::matches(SplitExpression::parse($expression, 'x'), $entry));
+    }
+
+    /** @return iterable<string, array{string, array<string, mixed>, bool}> */
+    public static function entries(): iterable
+    {
+        yield 'a branch played' => ['branch.index != null', ['branch' => ['index' => 1]], true];
+        yield 'a climb that ended early' => ['branch.index != null', ['branch' => ['index' => null]], false];
+        yield 'a game not branched' => ['branch.index != null', ['branch' => null], false];
+        yield 'a game logged before there were branches' => ['branch.index != null', [], false];
+        yield 'nothing is null' => ['branch == null', [], true];
+        yield 'a path through a value that has no parts' => ['round.x == null', ['round' => 3], true];
+        yield 'every condition holds' => ['branch == null && cantLose == true', ['branch' => null, 'cantLose' => true], true];
+        yield 'the last one does not' => ['branch == null && cantLose == true', ['branch' => null, 'cantLose' => false], false];
+        yield 'false is not null' => ['cantLose == false', [], false];
+        yield 'numbers by value' => ['share == 1', ['share' => 1.0], true];
+        yield 'other numbers' => ['share != 1', ['share' => 1.5], true];
+        yield 'a number is not text' => ['share == "1"', ['share' => 1], false];
+        yield 'text' => ['end == "timeUp"', ['end' => 'timeUp'], true];
+    }
 }

@@ -2,13 +2,18 @@
 
 const STATE_TIMEOUT_MS = 10_000;
 
-/** Reads the state when it changed. @returns {state, etag}, or null on 304 */
-export async function fetchState(etag) {
-  const query = new URLSearchParams({ tz: Intl.DateTimeFormat().resolvedOptions().timeZone, since: etag });
-  const reply = await fetch(`/api/ui/state?${query}`, { cache: 'no-store', signal: AbortSignal.timeout(STATE_TIMEOUT_MS) });
+/** The overview's state. @returns {data, etag}, or null when it is still the one with this etag */
+export const fetchState = (etag) => read('state', { tz: Intl.DateTimeFormat().resolvedOptions().timeZone, since: etag });
+
+/** One run's page. @param id `<project>/<time>` */
+export const fetchRun = (id, etag) => read(`runs/${id}`, { since: etag });
+
+/** @throws Error with the server's own message, and its HTTP status as `status` */
+async function read(path, query) {
+  const reply = await fetch(`/api/ui/${path}?${new URLSearchParams(query)}`, { cache: 'no-store', signal: AbortSignal.timeout(STATE_TIMEOUT_MS) });
   if (reply.status === 304) return null;
-  if (!reply.ok) throw new Error(await message(reply));
-  return { state: await reply.json(), etag: (reply.headers.get('ETag') ?? '').replaceAll('"', '') };
+  if (!reply.ok) throw Object.assign(new Error(await message(reply)), { status: reply.status });
+  return { data: await reply.json(), etag: (reply.headers.get('ETag') ?? '').replaceAll('"', '') };
 }
 
 /** An action. No timeout: creating a run bundles the code first. @throws Error with the server's own message */

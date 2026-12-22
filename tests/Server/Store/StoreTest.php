@@ -171,4 +171,13 @@ final class StoreTest extends TestCase
 
         return $store;
     }
+
+    public function testEachGivesTheRowsOneByOne(): void
+    {
+        $store = $this->table();
+        $store->execute('INSERT INTO t VALUES (1), (2), (3)');
+
+        self::assertSame([['a' => 2], ['a' => 3]], iterator_to_array($store->each('SELECT a FROM t WHERE a > ? ORDER BY a', [1])));
+        self::assertSame([], iterator_to_array($store->each('SELECT a FROM t WHERE a > 9')));
+    }
 }

@@ -119,6 +119,65 @@ final class Results
         return $tallies;
     }
 
+    /**
+     * A run's games as their results tell them, in the order the export wrote them to `runs.jsonl`, the
+     * ones still to be exported last. One at a time: a run can have 25,000.
+     *
+     * @return \Generator<int, array{entry: ?array<string, mixed>, duration_ms: ?int}>
+     */
+    public function ofRun(string $runId): \Generator
+    {
+        foreach ($this->store->each(
+            'SELECT r.entry, r.duration_ms FROM jobs j JOIN results r ON r.job_id = j.id WHERE j.run_id = ?
+             ORDER BY r.exported_at IS NULL, r.exported_at, r.job_id',
+            [$runId],
+        ) as $row) {
+            $row = new Row($row, 'results');
+            yield ['entry' => $row->objectOrNull('entry'), 'duration_ms' => $row->intOrNull('duration_ms')];
+        }
+    }
+
+    /**
+     * What each client did in a run ({@see IMPORTED_CLIENT} for games played before the farm).
+     *
+     * @return array<int, array{games: int, mean_ms: ?float, peak_rss_mb: ?float, first: ?\DateTimeImmutable, last: ?\DateTimeImmutable}>
+     *         by client id; `first` is when its first game was handed out, `last` when its last one ended
+     */
+    public function clientStats(string $runId): array
+    {
+        $stats = [];
+        foreach ($this->store->all(
+            'SELECT r.client_id, COUNT(*) AS games, AVG(r.duration_ms) AS mean_ms, MAX(r.rss_mb) AS peak_rss_mb,
+                    MIN(j.started_at) AS first, MAX(j.finished_at) AS last
+             FROM jobs j JOIN results r ON r.job_id = j.id WHERE j.run_id = ? GROUP BY r.client_id ORDER BY r.client_id',
+            [$runId],
+        ) as $row) {
+            $row = new Row($row, 'results');
+            $stats[$row->int('client_id')] = [
+                'games' => $row->int('games'), 'mean_ms' => $row->floatOrNull('mean_ms'), 'peak_rss_mb' => $row->floatOrNull('peak_rss_mb'),
+                'first' => $row->timeOrNull('first'), 'last' => $row->timeOrNull('last'),
+            ];
+        }
+
+        return $stats;
+    }
+
+    /** @return array<int, int> a run's results received per client id from `$since` on; clients with none are left out */
+    public function clientCountsSince(string $runId, \DateTimeImmutable $since): array
+    {
+        $counts = [];
+        foreach ($this->store->all(
+            'SELECT r.client_id, COUNT(*) AS n FROM results r JOIN jobs j ON j.id = r.job_id
+             WHERE r.received_at >= ? AND j.run_id = ? GROUP BY r.client_id',
+            [Time::format($since), $runId],
+        ) as $row) {
+            $row = new Row($row, 'results');
+            $counts[$row->int('client_id')] = $row->int('n');
+        }
+
+        return $counts;
+    }
+
     /** @return array<string, int> results received per run from `$since` on; runs with none are left out */
     public function countsSince(\DateTimeImmutable $since): array
     {
@@ -168,6 +227,33 @@ final class Results
         return $this->store->insert(
             'INSERT INTO job_errors (job_id, client_id, attempt, kind, text, at) VALUES (?, ?, ?, ?, ?, ?)',
             [$jobId, $clientId, $attempt, $kind->value, $text, Time::format($at)],
+        );
+    }
+
+    /** @return array<int, int> a run's job errors per client id; clients with none are left out */
+    public function errorCounts(string $runId): array
+    {
+        $counts = [];
+        foreach ($this->store->all(
+            'SELECT e.client_id, COUNT(*) AS n FROM job_errors e JOIN jobs j ON j.id = e.job_id WHERE j.run_id = ? GROUP BY e.client_id ORDER BY e.client_id',
+            [$runId],
+        ) as $row) {
+            $row = new Row($row, 'job_errors');
+            $counts[$row->int('client_id')] = $row->int('n');
+        }
+
+        return $counts;
+    }
+
+    /** @return list<array{error: JobError, name: string}> a run's job errors with the game's name, newest first */
+    public function errorsOfRun(string $runId, int $limit): array
+    {
+        return array_map(
+            static fn(array $row): array => ['error' => JobError::fromRow($row), 'name' => (new Row($row, 'jobs'))->string('name')],
+            $this->store->all(
+                'SELECT e.*, j.name FROM job_errors e JOIN jobs j ON j.id = e.job_id WHERE j.run_id = ? ORDER BY e.id DESC LIMIT ?',
+                [$runId, $limit],
+            ),
         );
     }
 

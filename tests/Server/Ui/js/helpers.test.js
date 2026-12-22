@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fetchState, post } from '../../../../server/assets/api.js';
-import { ago, clock, duration, gb, plural, rate } from '../../../../server/assets/format.js';
+import { fetchRun, fetchState, post } from '../../../../server/assets/api.js';
+import { ago, clock, duration, gameTime, gb, plural, rate } from '../../../../server/assets/format.js';
 import { html } from '../../../../server/assets/html.js';
 import { sparkline } from '../../../../server/assets/sparkline.js';
 
@@ -22,6 +22,7 @@ test('durations', () => {
   assert.deepEqual([-5, 0, 59.4, 60, 3599, 3600, 7800, 86400, 97200].map(duration),
     ['0 s', '0 s', '59 s', '1 min', '59 min', '1 h', '2 h 10 min', '1 d', '1 d 3 h']);
   assert.equal(ago('2026-12-05T12:00:27Z', NOW), '3 s ago');
+  assert.deepEqual([0, 940, 59_940, 59_960, 125_400].map(gameTime), ['0.0 s', '0.9 s', '59.9 s', '1 min', '2 min 5 s']);
 });
 
 test('clock names the day only when it isn’t today, in the viewer’s zone', () => {
@@ -49,15 +50,19 @@ test('the API client', async (t) => {
   });
 
   answer('{"runs":[]}', { headers: { ETag: '"abc"' } });
-  assert.deepEqual(await fetchState('old'), { state: { runs: [] }, etag: 'abc' });
+  assert.deepEqual(await fetchState('old'), { data: { runs: [] }, etag: 'abc' });
   assert.match(calls.at(-1)[0], /^\/api\/ui\/state\?tz=.+&since=old$/);
+
+  answer('{"run":{}}', { headers: { ETag: '"def"' } });
+  assert.deepEqual(await fetchRun('nemesis/20261205-120110', 'old'), { data: { run: {} }, etag: 'def' });
+  assert.equal(calls.at(-1)[0], '/api/ui/runs/nemesis/20261205-120110?since=old');
 
   answer(null, { status: 304 });
   assert.equal(await fetchState('abc'), null);
 
   answer('{"error":"refused","message":"Cannot pause x: it is done"}', { status: 409 });
   await assert.rejects(post('runs/x/pause'), { message: 'Cannot pause x: it is done' });
-  await assert.rejects(fetchState(''), { message: 'Cannot pause x: it is done' });
+  await assert.rejects(fetchState(''), { message: 'Cannot pause x: it is done', status: 409 });
 
   answer('<b>Fatal error</b>', { status: 500 });
   await assert.rejects(post('sync'), { message: 'The server answered 500' });

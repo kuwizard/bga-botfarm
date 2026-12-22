@@ -29,11 +29,19 @@ final class PagesTest extends StoreTestCase
         self::assertSame(403, $this->get('/', '192.168.1.20')->status, 'not from the LAN');
     }
 
-    /** A typo in a file's name is a page that stays on "Loading…". */
-    public function testEveryAssetThePageLoadsIsThere(): void
+    /** @return iterable<string, array{string, string, string}> path, its script, a module only imports lead to */
+    public static function pages(): iterable
     {
-        preg_match_all('#(?:src|href)="(/assets/[^"]+)"#', $this->get('/')->body(), $m);
-        self::assertSame(['/assets/icon.svg', '/assets/app.css', '/assets/app.js'], $m[1]);
+        yield 'overview' => ['/', '/assets/app.js', '/assets/sparkline.js'];
+        yield 'run' => ['/runs/nemesis/20261205-120110', '/assets/run.js', '/assets/html.js'];
+    }
+
+    /** A typo in a file's name is a page that stays on "Loading…". */
+    #[DataProvider('pages')]
+    public function testEveryAssetThePageLoadsIsThere(string $path, string $script, string $imported): void
+    {
+        preg_match_all('#(?:src|href)="(/assets/[^"]+)"#', $this->get($path)->body(), $m);
+        self::assertSame(['/assets/icon.svg', '/assets/app.css', $script], $m[1]);
 
         $toCheck = $m[1];
         $seen = [];
@@ -49,27 +57,39 @@ final class PagesTest extends StoreTestCase
                 $toCheck[] = "/assets/{$file}";
             }
         }
-        self::assertArrayHasKey('/assets/sparkline.js', $seen, 'the imports were followed');
+        self::assertArrayHasKey($imported, $seen, 'the imports were followed');
     }
 
-    /** `app.js` finds the page's elements by id: each one it asks for must be in the shell. */
-    public function testTheShellHasEveryElementTheScriptFills(): void
+    /** The scripts find the page's elements by id: each one they ask for must be in the shell. */
+    #[DataProvider('pages')]
+    public function testTheShellHasEveryElementTheScriptFills(string $path, string $script, string $imported): void
     {
-        $page = $this->get('/')->body();
-        preg_match_all("/\\$\\('([a-z-]+)'\\)/", $this->get('/assets/app.js')->body(), $m);
-        $ids = array_diff(array_unique($m[1]), ['env']); // inside the new-run dialog, which views.js draws
+        $page = $this->get($path)->body();
+        preg_match_all("/\\$\\('([a-z-]+)'\\)/", $this->get($script)->body() . $this->get('/assets/page.js')->body(), $m);
+        // Drawn by the views: the new-run dialog's fields, the run page's command
+        $ids = array_diff(array_unique($m[1]), ['env', 'command']);
+        self::assertContains('problem', $ids);
+        self::assertSame(200, $this->get($imported)->status);
         self::assertContains('clients', $ids);
         foreach ($ids as $id) {
             self::assertStringContainsString("id=\"{$id}\"", $page);
         }
     }
 
+    public function testTheRunPageNamesItsRun(): void
+    {
+        $page = $this->get('/runs/nemesis/%22%3E%3Cb%3E')->body();
+
+        self::assertStringContainsString('<main data-run="nemesis/&quot;&gt;&lt;b&gt;">', $page);
+        self::assertStringNotContainsString('<b>', $page);
+    }
+
     /** @return iterable<string, array{string, string, string}> */
     public static function later(): iterable
     {
-        yield 'run' => ['/runs/nemesis/20261205-120110', 'Run nemesis/20261205-120110', 'F3'];
         yield 'client' => ['/clients/2', 'Client 2', 'F4'];
         yield 'cluster' => ['/clusters/7', 'Failure cluster 7', 'G3'];
+        yield 'failure' => ['/failures/7', 'Failure 7', 'G3'];
         yield 'escaped' => ['/clients/%3Cscript%3E', 'Client &lt;script&gt;', 'F4'];
     }
 

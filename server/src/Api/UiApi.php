@@ -27,6 +27,7 @@ use Botfarm\Server\Store\Record\Run;
 use Botfarm\Server\Store\Releases;
 use Botfarm\Server\Store\Runs;
 use Botfarm\Server\Store\Store;
+use Botfarm\Server\Ui\RunDetails;
 use Botfarm\Server\Ui\State;
 use Botfarm\Server\Ui\Sync;
 
@@ -49,7 +50,14 @@ final class UiApi
         $state = new State($store, $clock);
         $router->get('/api/ui/state', Access::Ui, static fn(Request $r): Response => self::state($r, $state));
 
-        self::runs($router, $service, new Runs($store));
+        $details = new RunDetails($store, $clock);
+        $runs = new Runs($store);
+        $router->get(self::RUN, Access::Ui, static function (Request $r, array $params) use ($details, $runs): Response {
+            $run = self::findRun($runs, $params);
+
+            return self::unlessKnown($r, $details->etag($run), static fn(): array => $details->toArray($run));
+        });
+        self::runs($router, $service, $runs);
         self::clients($router, new ClientService($store, $clock), new Clients($store));
 
         $sync = new Sync($store, $clock, $log);
@@ -73,11 +81,21 @@ final class UiApi
             throw HttpError::badRequest("tz: not a time zone: \"{$zone}\"");
         }
         $zone = new \DateTimeZone($zone);
-        $etag = $state->etag($zone);
+
+        return self::unlessKnown($r, $state->etag($zone), static fn(): array => $state->toArray($zone));
+    }
+
+    /**
+     * The JSON with its ETag, or 304 when the page has it already.
+     *
+     * @param \Closure(): array<string, mixed> $read called after the ETag was read, so a write in between shows up in the next poll
+     */
+    private static function unlessKnown(Request $r, string $etag, \Closure $read): Response
+    {
         if (in_array($etag, [trim($r->queryString('since') ?? '', '"'), trim($r->header('If-None-Match') ?? '', '"')], true)) {
             $response = Response::text('', 304);
         } else {
-            $response = Response::json($state->toArray($zone));
+            $response = Response::json($read());
         }
 
         return $response->withHeader('ETag', "\"{$etag}\"");
@@ -181,9 +199,15 @@ final class UiApi
     /** @param array<string, string> $params */
     private static function runId(Runs $runs, array $params): string
     {
+        return self::findRun($runs, $params)->id;
+    }
+
+    /** @param array<string, string> $params */
+    private static function findRun(Runs $runs, array $params): Run
+    {
         $id = "{$params['project']}/{$params['time']}";
 
-        return $runs->get($id)->id ?? throw HttpError::notFound("No run {$id}");
+        return $runs->get($id) ?? throw HttpError::notFound("No run {$id}");
     }
 
     private static function created(CreatedRun $created): Response

@@ -24,6 +24,13 @@ export function duration(seconds) {
   return h % 24 === 0 ? `${d} d` : `${d} d ${h % 24} h`;
 }
 
+/** How long one game took: "0.9 s", "23.4 s", "2 min 5 s" */
+export function gameTime(ms) {
+  if (ms < 59_950) return `${(ms / 1000).toFixed(1)} s`;
+  const s = Math.round(ms / 1000);
+  return s % 60 === 0 ? `${s / 60} min` : `${Math.floor(s / 60)} min ${s % 60} s`;
+}
+
 /** @param iso a time from the server @param now ms, by the server's clock */
 export const ago = (iso, now) => `${duration((now - Date.parse(iso)) / 1000)} ago`;
 

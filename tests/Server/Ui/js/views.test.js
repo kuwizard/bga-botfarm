@@ -105,6 +105,12 @@ test('a running run', () => {
   assert.doesNotMatch(shown, /cancelled/);
 });
 
+test('a run on its own page has no link to itself, and its clients are in a table there', () => {
+  const page = views.run(run(), NOW, { isPage: true });
+  assert.doesNotMatch(String(page), /<h3>|class="chips"/);
+  assert.deepEqual(buttons(page), ['pause', 'stop', 'restart-on-current']);
+});
+
 test('a run’s buttons are the ones that work now', () => {
   const of = (change) => buttons(views.run(run(change), NOW));
   assert.deepEqual(of({ status: 'queued' }), ['pause', 'stop', 'restart-on-current']);
@@ -159,11 +165,13 @@ test('new failures', () => {
 test('confirmations say what is lost', () => {
   const other = run({ id: 'nemesis/other', status: 'paused' });
   const all = [run(), other, run({ id: 'nemesis/old', status: 'done' }), run({ id: 'robinson/x', project: 'robinson' })];
-  assert.match(views.confirmation('stop', run(), all).text, /^992 games won’t be played/);
-  assert.match(views.confirmation('restart-on-current', run(), all).text, /active runs: nemesis\/20261205-110000, nemesis\/other\.$/);
+  const active = views.activeIds(all, 'nemesis');
+  assert.deepEqual(active, ['nemesis/20261205-110000', 'nemesis/other']);
+  assert.match(views.confirmation('stop', run(), active).text, /^992 games won’t be played/);
+  assert.match(views.confirmation('restart-on-current', run(), active).text, /active runs: nemesis\/20261205-110000, nemesis\/other\.$/);
   assert.match(views.confirmation('restart-on-current', run({ status: 'done' }), []).text, /No other run is stopped/);
-  assert.equal(views.confirmation('pause', run(), all), null);
-  assert.match(text(views.confirmDialog(views.confirmation('stop', run(), all))), /Cancel Stop run$/);
+  assert.equal(views.confirmation('pause', run(), active), null);
+  assert.match(text(views.confirmDialog(views.confirmation('stop', run(), active))), /Cancel Stop run$/);
 });
 
 test('the new-run form', () => {
