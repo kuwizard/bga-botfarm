@@ -1,0 +1,31 @@
+1 players first, seed 859, move 114: BgaUserException: Please assign all Hits to Intruders. Unassigned Hits count: ${n} in /Users/kuwizard/BGA/bga-nemesisretaliation/modules/php/Actions/ResolveBurst.php:119
+Stack trace:
+#0 /Users/kuwizard/BGA/bga-nemesisretaliation/modules/php/Managers/Actions.php(106): Bga\Games\NemesisRetaliation\Actions\ResolveBurst->actResolveBurst(Array)
+#1 /Users/kuwizard/BGA/bga-nemesisretaliation/modules/php/States/EngineTrait.php(130): Bga\Games\NemesisRetaliation\Managers\Actions::takeAction('ResolveBurst', 'actResolveBurst', Array, Object(Bga\Games\NemesisRetaliation\Core\Engine\LeafNode))
+#2 [internal function]: Bga\Games\NemesisRetaliation\Game->actTakeAtomicAction('actResolveBurst', Array, '')
+#3 /Users/kuwizard/BGA/bga-nemesisretaliation/tools/harness/Harness.php(883): ReflectionMethod->invokeArgs(Object(Bga\Games\NemesisRetaliation\Game), Array)
+#4 /Users/kuwizard/BGA/bga-nemesisretaliation/tools/harness/Harness.php(522): BgaTools\Harness\Harness->invoke(Object(Bga\Games\NemesisRetaliation\Game), 'actTakeAtomicAc...', Array)
+#5 /Users/kuwizard/BGA/bga-nemesisretaliation/tools/harness/Harness.php(654): BgaTools\Harness\Harness->{closure:BgaTools\Harness\Harness::act():503}(Object(Bga\Games\NemesisRetaliation\Game))
+#6 /Users/kuwizard/BGA/bga-nemesisretaliation/tools/harness/Harness.php(503): BgaTools\Harness\Harness->request('actTakeAtomicAc...', 2001, Object(Closure))
+#7 /Users/kuwizard/BGA/bga-nemesisretaliation/tools/tests/Game/RandomPlayTest.php(352): BgaTools\Harness\Harness->act(2001, 'actTakeAtomicAc...', Array)
+#8 /Users/kuwizard/BGA/bga-nemesisretaliation/tools/tests/Game/RandomPlayTest.php(242): BgaTools\Tests\Game\RandomPlayTest->playOneMove(Object(BgaTools\Tests\Game\RandomPlayer), Array)
+#9 /Users/kuwizard/BGA/bga-nemesisretaliation/tools/tests/Game/RandomPlayTest.php(169): BgaTools\Tests\Game\RandomPlayTest->playOn(Object(BgaTools\Tests\Game\RandomPlayer), Array)
+#10 /Users/kuwizard/BGA/bga-nemesisretaliation/vendor/phpunit/phpunit/src/Framework/TestCase.php(1346): BgaTools\Tests\Game\RandomPlayTest->testARandomGameEndsClean(1, 'first', 859)
+#11 /Users/kuwizard/BGA/bga-nemesisretaliation/vendor/phpunit/phpunit/src/Framework/TestCase.php(1383): PHPUnit\Framework\TestCase->invokeTestMethod('testARandomGame...', Array)
+#12 /Users/kuwizard/BGA/bga-nemesisretaliation/vendor/phpunit/phpunit/src/Framework/TestCase.php(521): PHPUnit\Framework\TestCase->runTest()
+#13 /Users/kuwizard/BGA/bga-nemesisretaliation/vendor/phpunit/phpunit/src/Framework/TestRunner/TestRunner.php(98): PHPUnit\Framework\TestCase->runBare()
+#14 /Users/kuwizard/BGA/bga-nemesisretaliation/vendor/phpunit/phpunit/src/Framework/TestCase.php(361): PHPUnit\Framework\TestRunner->run(Object(BgaTools\Tests\Game\RandomPlayTest))
+#15 /Users/kuwizard/BGA/bga-nemesisretaliation/vendor/phpunit/phpunit/src/Framework/TestSuite.php(379): PHPUnit\Framework\TestCase->run()
+#16 /Users/kuwizard/BGA/bga-nemesisretaliation/vendor/phpunit/phpunit/src/Framework/TestSuite.php(379): PHPUnit\Framework\TestSuite->run()
+#17 /Users/kuwizard/BGA/bga-nemesisretaliation/vendor/brianium/paratest/src/WrapperRunner/ApplicationForWrapperWorker.php(124): PHPUnit\Framework\TestSuite->run()
+#18 /Users/kuwizard/BGA/bga-nemesisretaliation/vendor/brianium/paratest/bin/phpunit-wrapper.php(73): ParaTest\WrapperRunner\ApplicationForWrapperWorker->runTest('tools/tests/Gam...')
+#19 /Users/kuwizard/BGA/bga-nemesisretaliation/vendor/brianium/paratest/bin/phpunit-wrapper.php(78): {closure:/Users/kuwizard/BGA/bga-nemesisretaliation/vendor/brianium/paratest/bin/phpunit-wrapper.php:8}()
+#20 {main}
+
+Code:   fd292e9233
+Run:    20261203-114328
+Replay: BOT_SEEDS=859 BOT_BRANCH=0 BOT_CANT_LOSE=1 composer bot -- --filter '1p first,'
+Stacked: no
+Can't lose: yes, no deaths
+Branch: no
+

@@ -1,0 +1,26 @@
+1 players standard, seed 982, move 107: LogicException: Nothing to pick from in /home/pavel/bga-nemesisretaliation/tools/tests/Game/RandomPlayer.php:545
+Stack trace:
+#0 /home/pavel/bga-nemesisretaliation/tools/tests/Game/RandomPlayer.php(129): BgaTools\Tests\Game\RandomPlayer->pick()
+#1 /home/pavel/bga-nemesisretaliation/tools/tests/Game/RandomPlayer.php(80): BgaTools\Tests\Game\RandomPlayer->mainMove()
+#2 /home/pavel/bga-nemesisretaliation/tools/tests/Game/RandomPlayTest.php(348): BgaTools\Tests\Game\RandomPlayer->move()
+#3 /home/pavel/bga-nemesisretaliation/tools/tests/Game/RandomPlayTest.php(242): BgaTools\Tests\Game\RandomPlayTest->playOneMove()
+#4 /home/pavel/bga-nemesisretaliation/tools/tests/Game/RandomPlayTest.php(169): BgaTools\Tests\Game\RandomPlayTest->playOn()
+#5 /home/pavel/bga-nemesisretaliation/vendor/phpunit/phpunit/src/Framework/TestCase.php(1346): BgaTools\Tests\Game\RandomPlayTest->testARandomGameEndsClean()
+#6 /home/pavel/bga-nemesisretaliation/vendor/phpunit/phpunit/src/Framework/TestCase.php(1383): PHPUnit\Framework\TestCase->invokeTestMethod()
+#7 /home/pavel/bga-nemesisretaliation/vendor/phpunit/phpunit/src/Framework/TestCase.php(521): PHPUnit\Framework\TestCase->runTest()
+#8 /home/pavel/bga-nemesisretaliation/vendor/phpunit/phpunit/src/Framework/TestRunner/TestRunner.php(98): PHPUnit\Framework\TestCase->runBare()
+#9 /home/pavel/bga-nemesisretaliation/vendor/phpunit/phpunit/src/Framework/TestCase.php(361): PHPUnit\Framework\TestRunner->run()
+#10 /home/pavel/bga-nemesisretaliation/vendor/phpunit/phpunit/src/Framework/TestSuite.php(379): PHPUnit\Framework\TestCase->run()
+#11 /home/pavel/bga-nemesisretaliation/vendor/phpunit/phpunit/src/Framework/TestSuite.php(379): PHPUnit\Framework\TestSuite->run()
+#12 /home/pavel/bga-nemesisretaliation/vendor/brianium/paratest/src/WrapperRunner/ApplicationForWrapperWorker.php(124): PHPUnit\Framework\TestSuite->run()
+#13 /home/pavel/bga-nemesisretaliation/vendor/brianium/paratest/bin/phpunit-wrapper.php(73): ParaTest\WrapperRunner\ApplicationForWrapperWorker->runTest()
+#14 /home/pavel/bga-nemesisretaliation/vendor/brianium/paratest/bin/phpunit-wrapper.php(78): {closure:/home/pavel/bga-nemesisretaliation/vendor/brianium/paratest/bin/phpunit-wrapper.php:8}()
+#15 {main}
+
+Code:   f79cb3608f+6596f24d
+Run:    20261202-093832
+Replay: BOT_SEEDS=982 BOT_BRANCH=0 BOT_CANT_LOSE=1 composer bot -- --filter '1p standard,'
+Stacked: event Event_EggProtection, Event_FireBreath; intruderAttack IntruderAttack_TailAttack1, IntruderAttack_Scratch3; exploration ExplorationCard2; seriousWound Knee; itemGreen HeavyOxygenTank, Medkit, Medpack; itemYellow Phosphates; itemRed PersonalLogCodes, MilitaryTaser
+Can't lose: yes, no deaths
+Branch: no
+

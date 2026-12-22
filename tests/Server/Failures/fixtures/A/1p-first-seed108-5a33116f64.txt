@@ -1,0 +1,19 @@
+1 players first, seed 108, move 55: Validate after actConfirmTurn
+Failed asserting that two arrays are identical.
+
+--- Expected
++++ Actual
+@@ @@
+-Array &0 []
++Array &0 [
++    0 => 'C2: Intruder models {"intruder-queen":1,"intruder-larva":5,"intruder-drone":8,"intruder-adult":36}, expected {"intruder-queen":1,"intruder-larva":6,"intruder-drone":8,"intruder-adult":36}',
++]
+
+
+Code:   5a33116f64
+Run:    20261130-232354
+Replay: BOT_SEEDS=108 BOT_BRANCH=0 BOT_CANT_LOSE=1 composer bot -- --filter '1p first,'
+Stacked: event Event_LeavingTheShell, Event_ProtectServe, Event_OverwhelmingEnemies; intruderAttack IntruderAttack_Infecting, IntruderAttack_TailAttack2, IntruderAttack_Scratch1; exploration ExplorationCard1; seriousWound Arm, Arm; itemGreen Medpack; itemYellow DuctTape, OxygenTank; itemRed Flashbang, MilitaryTaser
+Can't lose: yes, no deaths
+Branch: no
+

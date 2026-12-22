@@ -139,18 +139,19 @@ final class RunDetailsTest extends SchedulerTestCase
             $this->failed($jobs[4], ['message' => 'Another']),
             $this->failed($jobs[5], ['message' => 'A third']),
         );
-        $this->store->execute("INSERT INTO clusters (id, project_id, title, status) SELECT 7, project_id, 'Nobody to pick', 'new' FROM runs");
-        $this->store->execute('UPDATE failures SET cluster_id = 7 WHERE job_id IN (?, ?, ?)', [$jobs[3], $jobs[4], $jobs[5]]);
+        $this->store->execute('UPDATE failures SET cluster_id = NULL'); // stored before G1
+        $this->store->execute("INSERT INTO clusters (id, project_id, title, status) SELECT 77, project_id, 'Nobody to pick', 'new' FROM runs");
+        $this->store->execute('UPDATE failures SET cluster_id = 77 WHERE job_id IN (?, ?, ?)', [$jobs[3], $jobs[4], $jobs[5]]);
 
         $groups = $this->read($id)['failures'];
 
         self::assertIsArray($groups);
         self::assertSame([
-            ['Nobody to pick', 3, ['id' => 7, 'status' => 'new']],
+            ['Nobody to pick', 3, ['id' => 77, 'status' => 'new']],
             ['Hits left: 1, check B2', 2, null],
             ['LogicException: Nothing to pick from, at modules/php/Actions/RevealPlayerObjectives.php:88', 1, null],
         ], array_map(static fn(array $g): array => [$g['title'], $g['count'], $g['cluster']], $groups));
-        self::assertSame('cluster-7', $groups[0]['key']);
+        self::assertSame('cluster-77', $groups[0]['key']);
         self::assertStringStartsWith('signature-', $groups[1]['key']);
         // A game's message only where it says something the first one's doesn't
         self::assertSame([null, 'Another', 'A third'], array_column($groups[0]['games'], 'message'));
@@ -233,8 +234,8 @@ final class RunDetailsTest extends SchedulerTestCase
                 $this->results->addError($jobs[1], $laptop->id, 1, ErrorKind::Memory, null, $this->clock->now());
             },
             'a cluster' => function (): void {
-                $this->store->execute("INSERT INTO clusters (id, project_id, title) VALUES (1, 1, 'c')");
-                $this->store->execute('UPDATE failures SET cluster_id = 1');
+                $this->store->execute("INSERT INTO clusters (id, project_id, title) VALUES (77, 1, 'c')");
+                $this->store->execute('UPDATE failures SET cluster_id = 77');
             },
             'another run to stop on a restart' => fn() => $this->makeRun('nemesis', 1),
             'new splits' => fn() => $this->store->execute("UPDATE projects SET manifest = json_set(manifest, '$.results.splits', json('{\"A\":\"round == 1\"}'))"),

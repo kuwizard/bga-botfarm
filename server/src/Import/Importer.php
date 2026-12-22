@@ -9,6 +9,9 @@ use Botfarm\Common\Json;
 use Botfarm\Common\Protocol\ResultStatus;
 use Botfarm\Common\Seeds;
 use Botfarm\Server\Export\Exporter;
+use Botfarm\Server\Failures\Clusterer;
+use Botfarm\Server\Failures\GitHistory;
+use Botfarm\Server\Failures\History;
 use Botfarm\Server\Failures\Signature;
 use Botfarm\Server\Store\Codes;
 use Botfarm\Server\Store\Failures;
@@ -39,6 +42,7 @@ use Botfarm\Server\Store\Store;
  *   line's own `host` stays in the entry. It is marked exported at once, as it came from that file.
  * - A failure's text is read from the file the line names (the kit's own path, so it must be a
  *   relative path inside the repo); when the file is gone, the line's first text line stands in.
+ *   Each goes into its cluster, like a farm failure.
  * - The whole import is one transaction: a problem leaves nothing half-imported.
  */
 final class Importer
@@ -51,14 +55,16 @@ final class Importer
     private readonly Codes $codes;
     private readonly Results $results;
     private readonly Failures $failures;
+    private readonly Clusterer $clusterer;
 
-    public function __construct(private readonly Store $store, private readonly Clock $clock)
+    public function __construct(private readonly Store $store, private readonly Clock $clock, History $history = new GitHistory())
     {
         $this->runs = new Runs($store);
         $this->jobs = new Jobs($store);
         $this->codes = new Codes($store);
         $this->results = new Results($store);
         $this->failures = new Failures($store);
+        $this->clusterer = new Clusterer($store, $history);
     }
 
     /** @throws ImportError */
@@ -174,13 +180,16 @@ final class Importer
             $text = $firstLine;
             $counts['missing']++;
         }
-        $failure = LegacyFailure::parse($firstLine, $text, basename($project->repoPath));
+        $failure = LegacyFailure::parse($firstLine, $text);
         $counts['failures']++;
 
-        return $this->failures->add(
+        $id = $this->failures->add(
             $project->id, $jobId, $codeId, $game['seed'], $game['name'], [], $failure->kind->value, $failure->class, $failure->message,
             $failure->frame, $failure->check, $failure->move, Signature::of($failure), $failure->text, [], Failures::SOURCE_IMPORT, $game['at'],
         );
+        $this->clusterer->assign($id, $this->clock->now());
+
+        return $id;
     }
 
     /**

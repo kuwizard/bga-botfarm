@@ -130,4 +130,48 @@ final class FarmExportTest extends ExportTestCase
         self::assertSame(1, $code);
         self::assertStringContainsString('  nemesis: failed: Cannot create', $out);
     }
+
+    public function testRecluster(): void
+    {
+        $this->installFixtures();
+        $this->farm(['import', 'nemesis']);
+        $this->store->execute("UPDATE failures SET signature = 'old' WHERE id IN (1, 2)");
+        $this->store->execute("INSERT INTO signatures (project_id, signature, cluster_id) VALUES (1, 'old', 1)");
+        $this->store->execute('UPDATE failures SET cluster_id = 1 WHERE id = 2');
+        $this->store->execute("DELETE FROM signatures WHERE signature <> 'old'");
+
+        [$code, $out, $err] = $this->farm(['failures', 'recluster', 'nemesis']);
+
+        self::assertSame([0, ''], [$code, $err]);
+        self::assertStringStartsWith("nemesis: 6 failures, 2 with a new signature, 0 that had no cluster\n  New clusters: ", $out);
+
+        [, $out] = $this->farm(['failures', 'recluster', 'nemesis', '--json']);
+        self::assertSame(['failures' => 6, 'changed' => 0, 'assigned' => 0, 'created' => [], 'merged' => []], Json::decodeObject($out, 'recluster output'));
+    }
+
+    public function testReclusterNamesTheClustersItMerged(): void
+    {
+        $this->installFixtures();
+        $this->farm(['import', 'nemesis']);
+        $this->store->execute("INSERT INTO clusters (id, project_id, title) VALUES (99, 1, 'old')");
+        $this->store->execute("INSERT INTO signatures (project_id, signature, cluster_id) VALUES (1, 'old', 99)");
+        $this->store->execute("UPDATE failures SET signature = 'old', cluster_id = 99 WHERE id = 1");
+
+        [, $out] = $this->farm(['failures', 'recluster', 'nemesis']);
+
+        self::assertStringEndsWith("  Cluster 99 is empty now, merged into 1\n", $out);
+    }
+
+    public function testFailuresUsage(): void
+    {
+        foreach ([
+            [['failures'], 'failures needs recluster'],
+            [['failures', 'bogus'], 'Unknown failures command: bogus'],
+            [['failures', 'recluster', '--json'], 'failures recluster needs a project'],
+        ] as [$args, $message]) {
+            [$code, , $err] = $this->farm($args);
+            self::assertSame(2, $code);
+            self::assertStringStartsWith("farm: {$message}", $err);
+        }
+    }
 }

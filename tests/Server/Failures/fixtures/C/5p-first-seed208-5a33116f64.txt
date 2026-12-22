@@ -1,0 +1,19 @@
+5 players first, seed 208, move 606: Validate after actChooseAction
+Failed asserting that two arrays are identical.
+
+--- Expected
++++ Actual
+@@ @@
+-Array &0 []
++Array &0 [
++    0 => 'B8: Room (6, 8) (EscapeShuttle) has 2 Fire markers',
++]
+
+
+Code:   5a33116f64
+Run:    20261130-232354
+Replay: BOT_SEEDS=208 BOT_BRANCH=0 BOT_CANT_LOSE=1 composer bot -- --filter '5p first,'
+Stacked: event Event_BreakingIn, Event_DamagingFire; intruderAttack IntruderAttack_Bite, IntruderAttack_Scratch4, IntruderAttack_BloodSense; exploration ExplorationCard7; seriousWound Guts, Guts; itemGreen MedicalStapler, Antiseptic; itemYellow Phosphates; itemRed Ammo, PortableBarrier
+Can't lose: yes, no deaths
+Branch: no
+

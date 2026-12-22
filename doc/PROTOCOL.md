@@ -229,7 +229,8 @@ The kit builds it from the failing test (D2):
 ```
 **Signature** (G1) = `sha1(kind | class | normalize(message) | frame-without-line | check)`.
 `normalize` replaces numbers, ids and quoted values with placeholders
-(`/\b\d+\b/ → N`, `'…' → '…'`, `#\d+ → #N`), lowercases and squeezes whitespace. Pavel can merge
+(`/\b\d+\b/ → N`, `'…' → '…'`, `#\d+ → #N`), drops the action of `Validate after <action>` and `Payloads after <action>`,
+lowercases and squeezes whitespace. A PHPUnit class counts as no class (G1). Pavel can merge
 and split clusters by hand (G2). The signature only gives the first grouping.
 
 ### 4.7 Server tables (migration 001, extended by later commits only via new migrations)
@@ -272,7 +273,8 @@ CREATE TABLE clusters   (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, si
                          status TEXT NOT NULL DEFAULT 'new' /* new|investigating|fix-pending|fixed|regressed|wontfix|flaky */,
                          fixed_in_commit TEXT, fixed_at TEXT, merged_into INTEGER REFERENCES clusters,
                          first_seen TEXT, last_seen TEXT, count INTEGER NOT NULL DEFAULT 0, links TEXT /* json */);
-CREATE TABLE signatures (signature TEXT PRIMARY KEY, cluster_id INTEGER NOT NULL REFERENCES clusters);  -- many → one after merges
+CREATE TABLE signatures (project_id INTEGER NOT NULL REFERENCES projects, signature TEXT NOT NULL,       -- migration 003 (G1)
+                         cluster_id INTEGER NOT NULL REFERENCES clusters, PRIMARY KEY(project_id, signature));  -- many → one after merges
 CREATE TABLE cluster_notes (id INTEGER PRIMARY KEY, cluster_id INTEGER NOT NULL, author TEXT NOT NULL /* pavel|claude */,
                          body TEXT NOT NULL /* markdown */, at TEXT NOT NULL);
 CREATE TABLE clients    (id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, location TEXT, token_hash TEXT NOT NULL,
@@ -300,6 +302,8 @@ listeners).
 **Migration 002** (F1) adds triggers on `runs`, `jobs` (its `state`), `clients`, `events`, `projects` and
 `clusters` that raise `ui.changes` in `server_meta` on every write (§8, the state's ETag), and the indexes
 `results_received(received_at)` and `events_client(client_id, id)`. `ui.last_sync` is the last Sync's report.
+**Migration 003** (G1) makes `signatures` per project: the games share their harness, so two projects can have the same
+signature.
 F5 adds `alerts.state` (`{event, cluster, lost, sent}`: the last ids handled, the clients reported lost, when each alert was
 last sent) and `alerts.off` (a JSON list of the kinds turned off).
 

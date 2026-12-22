@@ -1,0 +1,19 @@
+5 players coop, seed 224, move 568: Validate after actConfirmTurn
+Failed asserting that two arrays are identical.
+
+--- Expected
++++ Actual
+@@ @@
+-Array &0 []
++Array &0 [
++    0 => 'C2: Intruder models {"intruder-queen":1,"intruder-larva":5,"intruder-drone":8,"intruder-adult":36}, expected {"intruder-queen":1,"intruder-larva":6,"intruder-drone":8,"intruder-adult":36}',
++]
+
+
+Code:   5a33116f64
+Run:    20261130-232354
+Replay: BOT_SEEDS=224 BOT_BRANCH=0 BOT_CANT_LOSE=1 composer bot -- --filter '5p coop,'
+Stacked: event Event_TheQueenAwakens, Event_SystemFailure, Event_NoWayOut; intruderAttack IntruderAttack_Bite, IntruderAttack_BloodSense; exploration ExplorationCard2, ExplorationCard7, ExplorationCard4; seriousWound Guts; itemGreen CaffeinePills, MedicalStapler; itemYellow Tools, DuctTape, Tools; itemRed Grenade, Flashbang, MilitaryTaser
+Can't lose: yes, no deaths
+Branch: no
+

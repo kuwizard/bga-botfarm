@@ -12,6 +12,7 @@ use Botfarm\Server\Clients\Enrollment;
 use Botfarm\Server\Bundles\BundleException;
 use Botfarm\Server\Bundles\BundleStore;
 use Botfarm\Server\Export\Exporter;
+use Botfarm\Server\Failures\Clusterer;
 use Botfarm\Server\Http\App;
 use Botfarm\Server\Import\ImportError;
 use Botfarm\Server\Import\Importer;
@@ -83,6 +84,10 @@ final class Farm
               `new:` and the failure clusters see the past. Safe to repeat. Needs results.import in the
               project's botfarm.json.
 
+          failures recluster <project> [--json]
+              Sort the project's failures into clusters again, after a change to how their messages are
+              compared. Statuses, notes, merges and failures moved by hand are kept.
+
           agent publish [--note "…"] [--no-target] [--json]
               Pack this checkout's agent as it is now, as a release, and make it the version every client
               should run: they update within seconds. Publishing the same code again only sets the target.
@@ -141,6 +146,7 @@ final class Farm
                 'stop', 'pause', 'resume' => $this->change($command, $args),
                 'export' => $this->export(self::options($args, [], ['json'])),
                 'import' => $this->import($args),
+                'failures' => $this->failures($args),
                 'agent' => $this->agent($args),
                 'alerts' => $this->alerts($args),
                 null, 'help', '--help', '-h' => $this->usage($command === null ? $this->err : $this->out, $command === null ? self::USAGE : self::OK),
@@ -265,6 +271,36 @@ final class Farm
             . "  {$report->repeated} already there, {$report->fromFarm} exported by the farm itself, {$report->skippedTotal} unreadable\n");
         foreach ($report->skipped as $line) {
             fwrite($this->out, "    {$line}\n");
+        }
+
+        return self::OK;
+    }
+
+    /** @param list<string> $args after `failures` */
+    private function failures(array $args): int
+    {
+        $sub = array_shift($args);
+        if ($sub !== 'recluster') {
+            throw new UsageError($sub === null ? 'failures needs recluster' : "Unknown failures command: {$sub}");
+        }
+        $name = array_shift($args);
+        if ($name === null || str_starts_with($name, '--')) {
+            throw new UsageError('failures recluster needs a project');
+        }
+        $json = isset(self::options($args, [], ['json'])['json']);
+        $project = (new ProjectRegistry(new Projects($this->store), $this->clock))->get($name);
+        $report = (new Clusterer($this->store))->recluster($project->id, $this->clock->now());
+        if ($json) {
+            fwrite($this->out, Json::encode($report->toArray(), 'failures recluster') . "\n");
+
+            return self::OK;
+        }
+        fwrite($this->out, "{$project->name}: {$report->failures} failures, {$report->changed} with a new signature, {$report->assigned} that had no cluster\n");
+        if ($report->created !== []) {
+            fwrite($this->out, '  New clusters: ' . implode(', ', $report->created) . "\n");
+        }
+        foreach ($report->merged as $from => $into) {
+            fwrite($this->out, "  Cluster {$from} is empty now, merged into {$into}\n");
         }
 
         return self::OK;

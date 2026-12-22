@@ -145,8 +145,8 @@ final class RunDetails
     }
 
     /**
-     * The failures by cluster, the biggest first. One without a cluster (all of them until G1) goes with the
-     * others of its signature, which is what makes the first clusters.
+     * The failures by cluster, the biggest first. One without a cluster (stored before G1, until
+     * `farm failures recluster`) goes with the others of its signature.
      *
      * @param array<int, ?string> $names by client id
      * @return list<array<string, mixed>>

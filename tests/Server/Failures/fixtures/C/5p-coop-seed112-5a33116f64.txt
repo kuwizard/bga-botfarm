@@ -1,0 +1,19 @@
+5 players coop, seed 112, move 517: Validate after actChooseAction
+Failed asserting that two arrays are identical.
+
+--- Expected
++++ Actual
+@@ @@
+-Array &0 []
++Array &0 [
++    0 => 'B8: Room (3, 2) (CoolingSystem) has 2 Fire markers',
++]
+
+
+Code:   5a33116f64
+Run:    20261130-232354
+Replay: BOT_SEEDS=112 BOT_BRANCH=0 BOT_CANT_LOSE=1 composer bot -- --filter '5p coop,'
+Stacked: event Event_FireBreath, Event_RiseOfTheMachine; intruderAttack IntruderAttack_DeadlyClaws1, IntruderAttack_Scratch4; exploration ExplorationCard6; seriousWound Eyes, Hand; itemGreen EmergencyLifeSupportCodes, Medkit, Stimulants; itemYellow OxygenTank, Phosphates, DuctTape; itemRed MilitaryTaser, PortableBarrier, Ammo
+Can't lose: yes, no deaths
+Branch: no
+

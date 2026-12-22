@@ -5,12 +5,100 @@ declare(strict_types=1);
 namespace Botfarm\Server\Store;
 
 use Botfarm\Common\Time;
+use Botfarm\Server\Store\Record\Cluster;
 
-/** `clusters`: only what the overview (F1) and the alerts (F5) read. G1 fills the table and adds the rest. */
+/** `clusters` and `signatures`, which says which cluster a project's signature goes to. The rules are `Failures\Clusterer`'s. */
 final class Clusters
 {
     public function __construct(private readonly Store $store)
     {
+    }
+
+    public function add(int $projectId, string $signature, string $title): int
+    {
+        return $this->store->insert('INSERT INTO clusters (project_id, signature, title) VALUES (?, ?, ?)', [$projectId, $signature, $title]);
+    }
+
+    public function get(int $id): ?Cluster
+    {
+        $row = $this->store->one('SELECT * FROM clusters WHERE id = ?', [$id]);
+
+        return $row === null ? null : Cluster::fromRow($row);
+    }
+
+    /** The cluster itself, or the one it was merged into, however many merges ago. */
+    public function resolve(int $id): Cluster
+    {
+        $seen = [];
+        while (true) {
+            $cluster = $this->get($id) ?? throw new StoreException("No cluster {$id}");
+            if ($cluster->mergedInto === null) {
+                return $cluster;
+            }
+            $seen[$id] = true;
+            $id = $cluster->mergedInto;
+            if (isset($seen[$id])) {
+                throw new StoreException("Cluster {$id} is merged into itself");
+            }
+        }
+    }
+
+    /** The cluster a signature's failures go to, merges followed; null for a signature never seen in the project. */
+    public function bySignature(int $projectId, string $signature): ?Cluster
+    {
+        $id = $this->store->value('SELECT cluster_id FROM signatures WHERE project_id = ? AND signature = ?', [$projectId, $signature]);
+
+        return is_int($id) ? $this->resolve($id) : null;
+    }
+
+    public function setSignature(int $projectId, string $signature, int $clusterId): void
+    {
+        $this->store->execute(
+            'INSERT INTO signatures (project_id, signature, cluster_id) VALUES (?, ?, ?)
+             ON CONFLICT(project_id, signature) DO UPDATE SET cluster_id = excluded.cluster_id',
+            [$projectId, $signature, $clusterId],
+        );
+    }
+
+    /** Counts one more failure. An import brings old ones, so either end can move. */
+    public function addFailure(int $id, \DateTimeImmutable $at): void
+    {
+        $time = Time::format($at);
+        $this->store->execute(
+            'UPDATE clusters SET count = count + 1, first_seen = MIN(COALESCE(first_seen, ?), ?), last_seen = MAX(COALESCE(last_seen, ?), ?) WHERE id = ?',
+            [$time, $time, $time, $time, $id],
+        );
+    }
+
+    public function setStatus(int $id, ClusterStatus $status): void
+    {
+        $this->store->execute('UPDATE clusters SET status = ? WHERE id = ?', [$status->value, $id]);
+    }
+
+    public function merge(int $from, int $into): void
+    {
+        $this->store->execute('UPDATE clusters SET merged_into = ? WHERE id = ?', [$into, $from]);
+    }
+
+    /** Whether someone worked on it: a status set, a note, or another cluster merged into it. */
+    public function isTriaged(Cluster $cluster): bool
+    {
+        return $cluster->status !== ClusterStatus::New || $this->store->value(
+            'SELECT EXISTS (SELECT 1 FROM cluster_notes WHERE cluster_id = ?) OR EXISTS (SELECT 1 FROM clusters WHERE merged_into = ?)',
+            [$cluster->id, $cluster->id],
+        ) === 1;
+    }
+
+    /** Counts a project's clusters again from their failures. */
+    public function recount(int $projectId): void
+    {
+        $this->store->execute(
+            'UPDATE clusters SET count = (SELECT COUNT(*) FROM failures f WHERE f.cluster_id = clusters.id),
+                                 first_seen = (SELECT MIN(f.at) FROM failures f WHERE f.cluster_id = clusters.id),
+                                 last_seen = (SELECT MAX(f.at) FROM failures f WHERE f.cluster_id = clusters.id)
+             WHERE project_id = ?',
+            [$projectId],
+        );
     }
 
     /**

@@ -1,0 +1,19 @@
+5 players standard, seed 1075, move 133: Validate after actTakeAtomicAction
+Failed asserting that two arrays are identical.
+
+--- Expected
++++ Actual
+@@ @@
+-Array &0 []
++Array &0 [
++    0 => 'B2: intruder-drone-3 #42 at (0, 8), where no Room or Corridor is placed',
++]
+
+
+Code:   600039ce2a
+Run:    thermal-hot2-20261201-160511
+Replay: BOT_SEEDS=1075 BOT_BRANCH=0 BOT_CANT_LOSE=0 composer bot -- --filter '5p standard,'
+Stacked: no
+Can't lose: no
+Branch: no
+

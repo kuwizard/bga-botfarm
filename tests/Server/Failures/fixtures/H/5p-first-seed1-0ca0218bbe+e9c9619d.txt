@@ -1,0 +1,19 @@
+5 players first, seed 1, move 8: Validate after actTakeAtomicAction
+Failed asserting that two arrays are identical.
+
+--- Expected
++++ Actual
+@@ @@
+-Array &0 []
++Array &0 [
++    0 => 'P8: player 2002 has 8 cards in hand',
++]
+
+
+Code:   0ca0218bbe+e9c9619d
+Run:    claude-validate-smoke
+Replay: BOT_SEEDS=1 BOT_BRANCH=0 BOT_CANT_LOSE=0 composer bot -- --filter '5p first,'
+Stacked: event Event_LifeSupportFailure, Event_RiseOfTheMachine, Event_GeneratorsOverheat; intruderAttack IntruderAttack_Bite; exploration ExplorationCard6, ExplorationCard1, ExplorationCard5; seriousWound Knee; itemGreen CaffeinePills, CaffeinePills, AdrenalineInjection; itemYellow Tools, Tools, Tools; itemRed RemoteDetonator, Grenade, ExploringDrone
+Can't lose: no
+Branch: no
+

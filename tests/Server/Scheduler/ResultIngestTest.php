@@ -10,6 +10,7 @@ use Botfarm\Common\Time;
 use Botfarm\Server\Failures\Signature;
 use Botfarm\Server\Scheduler\ResultIngest;
 use Botfarm\Server\Scheduler\Scheduler;
+use Botfarm\Server\Store\Clusters;
 use Botfarm\Server\Store\Commands;
 use Botfarm\Server\Store\Failures;
 use Botfarm\Server\Store\JobState;
@@ -81,7 +82,7 @@ final class ResultIngestTest extends SchedulerTestCase
             [$failure->projectId, $failure->jobId, $failure->codeId, $failure->seed, $failure->name, $failure->env],
         );
         self::assertSame(
-            ['exception', 'LogicException', 'Nothing to pick from', $wire['frame'], null, 107, null, 'farm'],
+            ['exception', 'LogicException', 'Nothing to pick from', $wire['frame'], null, 107, 1, 'farm'],
             [$failure->kind, $failure->class, $failure->message, $failure->frame, $failure->checkId, $failure->move, $failure->clusterId, $failure->source],
         );
         self::assertSame($wire['text'], $failure->text);
@@ -164,7 +165,15 @@ final class ResultIngestTest extends SchedulerTestCase
         self::assertTrue($this->results->duplicates(2)[0]->differs, 'status differs');
         self::assertFalse($this->results->duplicates(3)[0]->differs, 'only keys outside the tally differ');
         self::assertSame(ResultStatus::Pass, $this->results->get(2)?->status, 'the first result stays');
-        self::assertSame([], (new Failures($this->store))->forJob(2), 'a duplicate fail stores no failure');
+        $entries = [...(new Failures($this->store))->forJob(1), ...(new Failures($this->store))->forJob(2)];
+        self::assertSame(['nondeterminism', 'nondeterminism'], array_map(static fn($f): ?string => $f->kind, $entries), 'both are in §4.4\'s cluster');
+        self::assertSame([], (new Failures($this->store))->forJob(3));
+        self::assertStringContainsString("Client {$laptop->id}: {\"seed\":1,\"result\":\"pass\",\"round\":3", $entries[0]->text);
+        self::assertStringContainsString("Client {$abroad->id}: {\"seed\":1,\"result\":\"pass\",\"round\":4", $entries[0]->text);
+        self::assertStringNotContainsString("second game's failure", $entries[0]->text);
+        self::assertStringEndsWith("The second game's failure:\n" . Fixtures::failure()['text'], $entries[1]->text);
+        $cluster = (new Clusters($this->store))->get($entries[0]->clusterId ?? 0);
+        self::assertSame(['nondeterminism', 2, $entries[1]->clusterId], [$cluster?->title, $cluster?->count, $cluster?->id]);
     }
 
     public function testDuplicatesCompareTheManifestsTallyKeys(): void

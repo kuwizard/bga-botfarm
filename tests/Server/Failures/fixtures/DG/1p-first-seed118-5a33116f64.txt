@@ -1,0 +1,19 @@
+1 players first, seed 118, move 73: Validate after actTakeAtomicAction
+Failed asserting that two arrays are identical.
+
+--- Expected
++++ Actual
+@@ @@
+-Array &0 []
++Array &0 [
++    0 => 'B2: intruder-queen #28 at (3, 6), where no Room or Corridor is placed',
++]
+
+
+Code:   5a33116f64
+Run:    20261130-232354
+Replay: BOT_SEEDS=118 BOT_BRANCH=0 BOT_CANT_LOSE=1 composer bot -- --filter '1p first,'
+Stacked: event Event_OverwhelmingEnemies, Event_SystemFailure, Event_LandingZoneExplodes; intruderAttack IntruderAttack_Bite, IntruderAttack_Bite; exploration ExplorationCard10, ExplorationCard5, ExplorationCard4; seriousWound Lungs, Body; itemGreen Medpack; itemYellow Tools; itemRed Grenade, Ammo
+Can't lose: yes, no deaths
+Branch: no
+

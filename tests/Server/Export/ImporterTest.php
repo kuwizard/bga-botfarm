@@ -8,6 +8,7 @@ use Botfarm\Common\Protocol\ResultStatus;
 use Botfarm\Server\Export\Exporter;
 use Botfarm\Server\Import\ImportError;
 use Botfarm\Server\Import\Importer;
+use Botfarm\Server\Store\Clusters;
 use Botfarm\Server\Store\Codes;
 use Botfarm\Server\Store\Failures;
 use Botfarm\Server\Store\Jobs;
@@ -134,15 +135,27 @@ final class ImporterTest extends ExportTestCase
         self::assertSame(['stuck', '3 players coop, seed 1, move 5000: the game never ends'], [$failure->kind, $failure->text]);
     }
 
-    public function testAnExceptionFailureHasItsClassAndTheFileRelativeToTheRepo(): void
+    public function testAnExceptionFailureHasItsClassAndTheFrameInsideTheGame(): void
     {
         $this->installFixtures();
         $this->importer()->import($this->project);
 
         $jobId = (new Jobs($this->store))->idsInState('nemesis/20261117-111024@90afa1ff3a+22d8e3a3', JobState::Done)[0];
         $failure = (new Failures($this->store))->forJob($jobId)[0];
-        self::assertSame(['exception', 'mysqli_sql_exception', 'tools/harness/Db.php:45'], [$failure->kind, $failure->class, $failure->frame]);
+        self::assertSame(['exception', 'mysqli_sql_exception', null], [$failure->kind, $failure->class, $failure->frame], 'the harness failed before the game ran');
         self::assertStringContainsString('Stack trace:', $failure->text);
+    }
+
+    public function testFailuresGoIntoClusters(): void
+    {
+        $this->installFixtures();
+        $this->importer()->import($this->project);
+        $this->importer()->import($this->project);
+
+        self::assertSame(0, $this->store->value('SELECT COUNT(*) FROM failures WHERE cluster_id IS NULL'));
+        self::assertSame(6, $this->store->value('SELECT SUM(count) FROM clusters'), 'a second import counts nothing twice');
+        $cluster = (new Clusters($this->store))->withNewFailures(new \DateTimeImmutable('2026-11-30T00:00:00Z'), 9)[0];
+        self::assertSame(['validate C2: validate after …', 'new', 1], [$cluster['title'], $cluster['status'], $cluster['count']]);
     }
 
     public function testACodeIsStoredWithItsCommitAndNoBundle(): void

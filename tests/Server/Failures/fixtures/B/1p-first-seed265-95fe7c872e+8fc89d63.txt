@@ -1,0 +1,20 @@
+1 players first, seed 265, move 134: Validate after actConfirmTurn
+Failed asserting that two arrays are identical.
+
+--- Expected
++++ Actual
+@@ @@
+-Array &0 []
++Array &0 [
++    0 => 'T9: the Queen is dead but her Hits track holds: queenHits-3',
++    1 => 'C2: Intruder models {"intruder-queen":1,"intruder-larva":6,"intruder-drone":8,"intruder-adult":36}, expected {"intruder-queen":0,"intruder-larva":6,"intruder-drone":8,"intruder-adult":36}',
++]
+
+
+Code:   95fe7c872e+8fc89d63
+Run:    20261201-122256
+Replay: BOT_SEEDS=265 BOT_BRANCH=0 BOT_CANT_LOSE=1 composer bot -- --filter '1p first,'
+Stacked: event Event_LifeSupportFailure, Event_NoWayOut; intruderAttack IntruderAttack_Infecting, IntruderAttack_Bite, IntruderAttack_Scratch4; exploration ExplorationCard9; seriousWound Knee, Eyes, Arm; itemGreen Medkit, MedicalStapler, Medpack; itemYellow Tools, OxygenTank, OxygenTank; itemRed PortableBarrier, MilitaryTaser
+Can't lose: yes, no deaths
+Branch: no
+

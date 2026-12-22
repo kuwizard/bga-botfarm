@@ -1,0 +1,19 @@
+5 players standard, seed 457, move 39: Validate after actTakeAtomicAction
+Failed asserting that two arrays are identical.
+
+--- Expected
++++ Actual
+@@ @@
+-Array &0 []
++Array &0 [
++    0 => 'P8: player 2004 has 9 cards in hand',
++]
+
+
+Code:   600039ce2a
+Run:    20261201-143411
+Replay: BOT_SEEDS=457 BOT_BRANCH=0 BOT_CANT_LOSE=1 composer bot -- --filter '5p standard,'
+Stacked: no
+Can't lose: yes, no deaths
+Branch: no
+

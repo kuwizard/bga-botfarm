@@ -77,6 +77,11 @@ final class Events
         return $row === null ? null : Event::fromRow($row);
     }
 
+    public function exists(string $kind, string $text): bool
+    {
+        return $this->store->value('SELECT 1 FROM events WHERE kind = ? AND text = ? LIMIT 1', [$kind, $text]) !== null;
+    }
+
     /** The newest event's id, 0 when there is none. */
     public function maxId(): int
     {

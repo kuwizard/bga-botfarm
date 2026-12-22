@@ -28,17 +28,23 @@ final class LegacyFailureTest extends TestCase
         yield 'an exception with its file on the Mac' => [
             "5 players coop, seed 8, move 0: mysqli_sql_exception: Unknown database 'bga_harness_nemesis_7' in /Users/kuwizard/BGA/bga-nemesisretaliation/tools/harness/Db.php:45",
             'text',
-            ['kind' => 'exception', 'class' => 'mysqli_sql_exception', 'message' => "Unknown database 'bga_harness_nemesis_7'", 'frame' => 'tools/harness/Db.php:45', 'move' => 0],
+            ['kind' => 'exception', 'class' => 'mysqli_sql_exception', 'message' => "Unknown database 'bga_harness_nemesis_7'", 'frame' => null, 'move' => 0],
+        ];
+        yield 'an exception thrown by the harness has the first frame inside the game' => [
+            '3 players first, seed 8, move 4: mysqli_sql_exception: Deadlock found in /Users/p/BGA/bga-nemesisretaliation/tools/harness/Db.php:45',
+            "3 players first\nStack trace:\n#0 /Users/p/BGA/bga-nemesisretaliation/tools/harness/Table.php(9): query()\n#1 [internal function]: x()\n"
+            . "#2 /Users/p/BGA/bga-nemesisretaliation/modules/php/Helpers/QueryBuilder.php(77): y()\n#3 /Users/p/BGA/bga-nemesisretaliation/modules/php/Game.php(3): z()\n",
+            ['kind' => 'exception', 'frame' => 'modules/php/Helpers/QueryBuilder.php:77'],
         ];
         yield 'an exception with its file on the laptop' => [
             '2 players standard, seed 3, move 68: LogicException: Nothing to pick from in /home/pavel/bga-nemesisretaliation/modules/php/RandomPlayer.php:473',
             'text',
             ['class' => 'LogicException', 'message' => 'Nothing to pick from', 'frame' => 'modules/php/RandomPlayer.php:473'],
         ];
-        yield 'an exception whose file is in no known repo is kept as it is' => [
+        yield 'an exception whose file is outside the game has no frame' => [
             '2 players standard, seed 3, move 68: LogicException: Nothing to pick from in /opt/x/Y.php:9',
             'text',
-            ['frame' => '/opt/x/Y.php:9'],
+            ['frame' => null],
         ];
         yield 'an exception with a namespaced class and "in" in the message' => [
             '5 players coop, seed 16, move 303: Bga\\Games\\Nemesis\\BgaUserException: Hits in the Intruders. Unassigned in /a/bga-nemesisretaliation/modules/php/Actions/ResolveBurst.php:119',
@@ -54,6 +60,16 @@ final class LegacyFailureTest extends TestCase
             '3 players coop, seed 1, move 5000: the game never ends',
             'text',
             ['kind' => 'stuck', 'class' => null, 'message' => 'the game never ends', 'move' => 5000],
+        ];
+        yield 'a bot stuck on a dead end' => [
+            '3 players coop, seed 1, move 50: stuck on Impossible',
+            'text',
+            ['kind' => 'stuck'],
+        ];
+        yield 'a Payloads failure' => [
+            "5 players coop, seed 3, move 69: Payloads of a spectator's page, state 20",
+            'text',
+            ['kind' => 'payload', 'class' => null, 'message' => "Payloads of a spectator's page, state 20"],
         ];
         yield 'a harness check' => [
             '2 players standard, seed 1, move 40: 2002 [60] actTakeAtomicAction {"actionName":"actPass"}: no notification and no state change',
@@ -71,7 +87,7 @@ final class LegacyFailureTest extends TestCase
     #[DataProvider('lines')]
     public function testItReadsWhatTheFilesKept(string $line, string $text, array $expected): void
     {
-        $failure = LegacyFailure::parse($line, $text, 'bga-nemesisretaliation');
+        $failure = LegacyFailure::parse($line, $text);
 
         $actual = $failure->toArray();
         foreach ($expected as $field => $value) {
@@ -83,8 +99,8 @@ final class LegacyFailureTest extends TestCase
 
     public function testTheSameBugWithAnotherCardGetsTheSameSignature(): void
     {
-        $a = LegacyFailure::parse("2 players standard, seed 3, move 68: LogicException: No card 'Axe' for player 2001 in /a/bga-nemesisretaliation/m/A.php:10", 't', 'bga-nemesisretaliation');
-        $b = LegacyFailure::parse("5 players coop, seed 9, move 12: LogicException: No card 'Rope' for player 2004 in /b/bga-nemesisretaliation/m/A.php:99", 't', 'bga-nemesisretaliation');
+        $a = LegacyFailure::parse("2 players standard, seed 3, move 68: LogicException: No card 'Axe' for player 2001 in /a/bga-nemesisretaliation/m/A.php:10", 't');
+        $b = LegacyFailure::parse("5 players coop, seed 9, move 12: LogicException: No card 'Rope' for player 2004 in /b/bga-nemesisretaliation/m/A.php:99", 't');
 
         self::assertSame(Signature::of($a), Signature::of($b));
     }

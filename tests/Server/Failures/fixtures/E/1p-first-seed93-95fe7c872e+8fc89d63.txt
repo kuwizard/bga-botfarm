@@ -1,0 +1,19 @@
+1 players first, seed 93, move 163: Validate after actTakeAtomicAction
+Failed asserting that two arrays are identical.
+
+--- Expected
++++ Actual
+@@ @@
+-Array &0 []
++Array &0 [
++    0 => 'B4: Corridor (5, 5) holds 7 Intruders (intruder-queen #28, intruder-drone-2 #40, intruder-drone-3 #41, intruder-drone-3 #42), over 6',
++]
+
+
+Code:   95fe7c872e+8fc89d63
+Run:    20261201-122256
+Replay: BOT_SEEDS=93 BOT_BRANCH=0 BOT_CANT_LOSE=1 composer bot -- --filter '1p first,'
+Stacked: no
+Can't lose: yes, no deaths
+Branch: no
+

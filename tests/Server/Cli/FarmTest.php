@@ -334,7 +334,7 @@ final class FarmTest extends StoreTestCase
         [$code, $out] = $this->farm(['alerts']);
         self::assertSame(0, $code);
         self::assertStringStartsWith("client_lost        on   a client has been silent for over 2 min\n", $out);
-        self::assertSame(8, substr_count($out, ' on '));
+        self::assertSame(9, substr_count($out, ' on   '));
 
         [, $out] = $this->farm(['alerts', 'off', 'run_finished']);
         self::assertStringContainsString('run_finished       off  every game', $out);
@@ -342,7 +342,7 @@ final class FarmTest extends StoreTestCase
         $this->out = self::memory();
         [, $out] = $this->farm(['alerts', '--json']);
         $on = Json::decodeObject($out);
-        self::assertSame(['client_lost', 'client_back', 'memory_kill', 'memory_paused', 'previous_boot_oom', 'rollback', 'run_finished', 'new_cluster'], array_keys($on));
+        self::assertSame(['client_lost', 'client_back', 'memory_kill', 'memory_paused', 'previous_boot_oom', 'rollback', 'run_finished', 'new_cluster', 'cluster_regressed'], array_keys($on));
         self::assertSame(['run_finished'], array_keys($on, false, true));
 
         $this->out = self::memory();

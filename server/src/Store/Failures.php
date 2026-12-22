@@ -10,7 +10,7 @@ use Botfarm\Server\Store\Record\Failure;
 
 /**
  * `failures`: one row per failed game (§4.6, D-BF-8). The text is stored gzip-compressed
- * (D-BF-2). Clustering is G1's; until then `cluster_id` stays null.
+ * (D-BF-2). `Failures\Clusterer` sets `cluster_id` right after a failure is added.
  */
 final class Failures
 {
@@ -87,6 +87,37 @@ final class Failures
             'SELECT f.id, f.name, f.message, f.class, f.frame, f.check_id, f.signature, f.cluster_id, r.client_id
              FROM jobs j JOIN results r ON r.job_id = j.id JOIN failures f ON f.id = r.failure_id WHERE j.run_id = ? ORDER BY f.id',
             [$runId],
+        ));
+    }
+
+    public function setCluster(int $id, int $clusterId): void
+    {
+        $this->store->execute('UPDATE failures SET cluster_id = ? WHERE id = ?', [$clusterId, $id]);
+    }
+
+    public function setSignature(int $id, string $signature): void
+    {
+        $this->store->execute('UPDATE failures SET signature = ? WHERE id = ?', [$signature, $id]);
+    }
+
+    /**
+     * What a project's failures' signatures are made from, without their text, oldest first.
+     *
+     * @return list<array{id: int, signature: string, cluster_id: ?int, kind: ?string, class: ?string, message: ?string, frame: ?string, check: ?string}>
+     */
+    public function signatures(int $projectId): array
+    {
+        return array_map(static function (array $row): array {
+            $row = new Row($row, 'failures');
+
+            return [
+                'id' => $row->int('id'), 'signature' => $row->string('signature'), 'cluster_id' => $row->intOrNull('cluster_id'),
+                'kind' => $row->stringOrNull('kind'), 'class' => $row->stringOrNull('class'), 'message' => $row->stringOrNull('message'),
+                'frame' => $row->stringOrNull('frame'), 'check' => $row->stringOrNull('check_id'),
+            ];
+        }, $this->store->all(
+            'SELECT id, signature, cluster_id, kind, class, message, frame, check_id FROM failures WHERE project_id = ? ORDER BY id',
+            [$projectId],
         ));
     }
 

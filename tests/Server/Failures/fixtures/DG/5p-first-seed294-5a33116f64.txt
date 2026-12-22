@@ -1,0 +1,19 @@
+5 players first, seed 294, move 173: Validate after actTakeAtomicAction
+Failed asserting that two arrays are identical.
+
+--- Expected
++++ Actual
+@@ @@
+-Array &0 []
++Array &0 [
++    0 => 'B2: intruder-drone-1 #37 at (3, 2), where no Room or Corridor is placed',
++]
+
+
+Code:   5a33116f64
+Run:    20261130-232354
+Replay: BOT_SEEDS=294 BOT_BRANCH=1 composer bot -- --filter '5p first,'
+Stacked: event Event_DamagingFire, Event_Damage; intruderAttack IntruderAttack_Bite, IntruderAttack_Scratch3; exploration ExplorationCard5, ExplorationCard6, ExplorationCard10; seriousWound Body; itemGreen HeavyOxygenTank, MedicalStapler, Medpack; itemYellow OxygenTank; itemRed Grenade
+Can't lose: yes, no deaths
+Branch: climbing to round 8
+

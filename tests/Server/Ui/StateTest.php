@@ -105,7 +105,7 @@ final class StateTest extends SchedulerTestCase
             'by_client' => [['client' => 'attic-laptop', 'pass' => 2, 'fail' => 1], ['client' => 'mac', 'pass' => 1, 'fail' => 0]],
             'rate_per_min' => 2.0, // 4 games in the 2 min since it started
             'eta' => '2026-12-05T12:10:00Z', // 16 left at 2 a minute
-            'clusters' => [],
+            'clusters' => [['id' => 1, 'title' => 'LogicException: nothing to pick from @ modules/php/Actions/RevealPlayerObjectives.php', 'status' => 'new', 'count' => 1]],
         ], $run);
         self::assertEquals(['games_per_min' => 2.0, 'games_today' => 4, 'active_runs' => 1, 'clients_online' => 0, 'clients' => 2], $this->totals());
     }
@@ -251,7 +251,9 @@ final class StateTest extends SchedulerTestCase
         $id = $this->makeRun('nemesis', 6);
         $jobs = $this->leaseIds($laptop, 6);
         $this->send($laptop, ...array_map(fn(int $job): array => $this->wire($job, 'fail'), $jobs));
-        self::assertSame([], $this->item('runs')['clusters'], 'nothing is clustered until G1');
+        $this->store->execute('UPDATE failures SET cluster_id = NULL');
+        $this->store->execute('DELETE FROM signatures');
+        $this->store->execute('DELETE FROM clusters');
         // Clusters of 1, 2, 1 and 1 failures; the last job's failure stays without one
         foreach ([[1, 0], [2, 1], [2, 2], [3, 3], [4, 4]] as [$cluster, $index]) {
             $this->store->execute(

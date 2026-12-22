@@ -1,0 +1,31 @@
+1 players first, seed 444, move 127: BgaUserException: Please assign all Hits to Intruders. Unassigned Hits count: ${n} in /home/pavel/bga-nemesisretaliation/modules/php/Actions/ResolveBurst.php:119
+Stack trace:
+#0 /home/pavel/bga-nemesisretaliation/modules/php/Managers/Actions.php(106): Bga\Games\NemesisRetaliation\Actions\ResolveBurst->actResolveBurst()
+#1 /home/pavel/bga-nemesisretaliation/modules/php/States/EngineTrait.php(130): Bga\Games\NemesisRetaliation\Managers\Actions::takeAction()
+#2 [internal function]: Bga\Games\NemesisRetaliation\Game->actTakeAtomicAction()
+#3 /home/pavel/bga-nemesisretaliation/tools/harness/Harness.php(883): ReflectionMethod->invokeArgs()
+#4 /home/pavel/bga-nemesisretaliation/tools/harness/Harness.php(522): BgaTools\Harness\Harness->invoke()
+#5 /home/pavel/bga-nemesisretaliation/tools/harness/Harness.php(654): BgaTools\Harness\Harness->{closure:BgaTools\Harness\Harness::act():503}()
+#6 /home/pavel/bga-nemesisretaliation/tools/harness/Harness.php(503): BgaTools\Harness\Harness->request()
+#7 /home/pavel/bga-nemesisretaliation/tools/tests/Game/RandomPlayTest.php(352): BgaTools\Harness\Harness->act()
+#8 /home/pavel/bga-nemesisretaliation/tools/tests/Game/RandomPlayTest.php(242): BgaTools\Tests\Game\RandomPlayTest->playOneMove()
+#9 /home/pavel/bga-nemesisretaliation/tools/tests/Game/RandomPlayTest.php(169): BgaTools\Tests\Game\RandomPlayTest->playOn()
+#10 /home/pavel/bga-nemesisretaliation/vendor/phpunit/phpunit/src/Framework/TestCase.php(1346): BgaTools\Tests\Game\RandomPlayTest->testARandomGameEndsClean()
+#11 /home/pavel/bga-nemesisretaliation/vendor/phpunit/phpunit/src/Framework/TestCase.php(1383): PHPUnit\Framework\TestCase->invokeTestMethod()
+#12 /home/pavel/bga-nemesisretaliation/vendor/phpunit/phpunit/src/Framework/TestCase.php(521): PHPUnit\Framework\TestCase->runTest()
+#13 /home/pavel/bga-nemesisretaliation/vendor/phpunit/phpunit/src/Framework/TestRunner/TestRunner.php(98): PHPUnit\Framework\TestCase->runBare()
+#14 /home/pavel/bga-nemesisretaliation/vendor/phpunit/phpunit/src/Framework/TestCase.php(361): PHPUnit\Framework\TestRunner->run()
+#15 /home/pavel/bga-nemesisretaliation/vendor/phpunit/phpunit/src/Framework/TestSuite.php(379): PHPUnit\Framework\TestCase->run()
+#16 /home/pavel/bga-nemesisretaliation/vendor/phpunit/phpunit/src/Framework/TestSuite.php(379): PHPUnit\Framework\TestSuite->run()
+#17 /home/pavel/bga-nemesisretaliation/vendor/brianium/paratest/src/WrapperRunner/ApplicationForWrapperWorker.php(124): PHPUnit\Framework\TestSuite->run()
+#18 /home/pavel/bga-nemesisretaliation/vendor/brianium/paratest/bin/phpunit-wrapper.php(73): ParaTest\WrapperRunner\ApplicationForWrapperWorker->runTest()
+#19 /home/pavel/bga-nemesisretaliation/vendor/brianium/paratest/bin/phpunit-wrapper.php(78): {closure:/home/pavel/bga-nemesisretaliation/vendor/brianium/paratest/bin/phpunit-wrapper.php:8}()
+#20 {main}
+
+Code:   600039ce2a
+Run:    20261201-143411
+Replay: BOT_SEEDS=444 BOT_BRANCH=0 BOT_CANT_LOSE=1 composer bot -- --filter '1p first,'
+Stacked: event Event_Hatching; intruderAttack IntruderAttack_Scratch3, IntruderAttack_TailAttack2; exploration ExplorationCard2, ExplorationCard4, ExplorationCard10; seriousWound Leg, Bleeding, Eyes; itemGreen Medkit; itemYellow FireExtinguisher; itemRed Ammo, Ammo, Grenade
+Can't lose: yes, no deaths
+Branch: no
+

@@ -33,7 +33,7 @@ final class MigratorTest extends TestCase
         $store = Store::memory();
         $migrator = new Migrator($store, $this->clock);
         self::assertSame([], $migrator->applied());
-        self::assertSame(['001_init', '002_ui'], $migrator->migrate());
+        self::assertSame(['001_init', '002_ui', '003_clusters'], $migrator->migrate());
 
         $tables = array_column($store->all("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name"), 'name');
         self::assertSame([
@@ -44,13 +44,13 @@ final class MigratorTest extends TestCase
         $indexes = array_column($store->all("SELECT name FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL ORDER BY name"), 'name');
         self::assertSame(['events_client', 'failures_cluster', 'jobs_lease', 'jobs_run_state', 'results_received'], $indexes);
         self::assertSame('2026-12-05T12:00:00Z', (new Meta($store))->get('migration.001_init'));
-        self::assertSame(['001_init', '002_ui'], $migrator->applied());
+        self::assertSame(['001_init', '002_ui', '003_clusters'], $migrator->applied());
     }
 
     public function testMigrateIsIdempotent(): void
     {
         $file = "{$this->dir}/state.db";
-        self::assertSame(['001_init', '002_ui'], (new Migrator(Store::open($file), $this->clock))->migrate());
+        self::assertSame(['001_init', '002_ui', '003_clusters'], (new Migrator(Store::open($file), $this->clock))->migrate());
         $this->clock->advance(60);
         // A new process on the same file: nothing to do, and the first record is kept
         $store = Store::open($file);
@@ -93,9 +93,9 @@ final class MigratorTest extends TestCase
     {
         $store = Store::memory();
         (new Migrator($store, $this->clock))->migrate();
-        (new Meta($store))->set('migration.002_future', '2027-01-01T00:00:00Z');
+        (new Meta($store))->set('migration.999_future', '2027-01-01T00:00:00Z');
         $this->expectException(StoreException::class);
-        $this->expectExceptionMessage('The database has migrations this code does not know (002_future)');
+        $this->expectExceptionMessage('The database has migrations this code does not know (999_future)');
         (new Migrator($store, $this->clock))->migrate();
     }
 

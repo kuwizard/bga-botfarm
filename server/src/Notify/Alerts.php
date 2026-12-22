@@ -25,7 +25,8 @@ use Botfarm\Server\Store\Store;
  *
  * One alert per kind and client in 10 min. A `memory_kill` within that is dropped: the client's page lists it.
  * Lost, back and clusters wait instead, and go out later if they are still true, so the last word is never
- * wrong. Each finished run counts by itself: two runs ending together are two alerts.
+ * wrong. Each finished run counts by itself: two runs ending together are two alerts. So does each regressed
+ * cluster: it regresses once, until someone marks it fixed again.
  *
  * What was handled is kept in `server_meta`, so a restarted ticker neither repeats nor misses anything. It is
  * saved before sending: an alert lost to a crash is better than one repeated every 5 s.
@@ -109,7 +110,8 @@ final class Alerts implements Notify
         $kinds = array_map(static fn(AlertKind $k): string => $k->value, AlertKind::fromEvents());
         foreach ($this->events->between($after, $upTo, $kinds) as $event) {
             $kind = AlertKind::from($event->kind);
-            if (!$this->add($kind, $event->runId ?? (string) $event->clientId, $this->describe($event), $now)) {
+            $whose = $kind === AlertKind::ClusterRegressed ? "event {$event->id}" : $event->runId ?? (string) $event->clientId;
+            if (!$this->add($kind, $whose, $this->describe($event), $now)) {
                 $this->log->info('alert_limited', "Not sent, there was one within 10 min: {$event->text}", ['alert' => $event->kind, 'client' => $event->clientId]);
             }
         }

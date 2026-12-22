@@ -1,0 +1,19 @@
+1 players standard, seed 398, move 41: Validate after actTakeAtomicAction
+Failed asserting that two arrays are identical.
+
+--- Expected
++++ Actual
+@@ @@
+-Array &0 []
++Array &0 [
++    0 => 'B2: intruder-queen #28 at (1, 6), where no Room or Corridor is placed',
++]
+
+
+Code:   5a33116f64
+Run:    20261130-232354
+Replay: BOT_SEEDS=398 BOT_BRANCH=0 BOT_CANT_LOSE=1 composer bot -- --filter '1p standard,'
+Stacked: no
+Can't lose: yes, no deaths
+Branch: no
+

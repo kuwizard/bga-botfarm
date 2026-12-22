@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Botfarm\Server\Scheduler;
 
 use Botfarm\Common\Clock;
+use Botfarm\Common\Json;
 use Botfarm\Common\Protocol\CommandKind;
 use Botfarm\Common\Protocol\ErrorKind;
 use Botfarm\Common\Protocol\JobResult;
@@ -13,6 +14,9 @@ use Botfarm\Common\Protocol\ResultsRequest;
 use Botfarm\Common\Protocol\ResultsResponse;
 use Botfarm\Common\Protocol\ResultStatus;
 use Botfarm\Common\Time;
+use Botfarm\Server\Failures\Clusterer;
+use Botfarm\Server\Failures\GitHistory;
+use Botfarm\Server\Failures\History;
 use Botfarm\Server\Failures\Signature;
 use Botfarm\Server\Store\Commands;
 use Botfarm\Server\Store\Failures;
@@ -34,11 +38,12 @@ use Botfarm\Server\Store\StoreException;
  *
  * - A **pass or fail** for a job not `done` yet is accepted, from whichever client sends it: also
  *   late, after the lease expired or went to another client. That other lease is then cancelled
- *   through `cancel_jobs` on its holder's next heartbeat. A fail stores its failure (clustered in
- *   G1). The result waits for export (D-BF-7) with `exported_at` null.
+ *   through `cancel_jobs` on its holder's next heartbeat. A fail stores its failure, in its cluster
+ *   (`Failures\Clusterer`). The result waits for export (D-BF-7) with `exported_at` null.
  * - A pass or fail for a `done` job is a **duplicate**. It is stored, with `differs` set when its
  *   status or one of the manifest's `results.tally` keys (round, end) differs from the first: the
- *   same seed on the same code must replay the same game. The same result sent again by the client
+ *   same seed on the same code must replay the same game, so one that differs is also a failure of the
+ *   cluster `nondeterminism`. The same result sent again by the client
  *   whose result was accepted (an agent re-sending its spool) isn't stored again.
  * - An **error** is logged in `job_errors` (once, however often it is re-sent). It moves the job
  *   only when it comes from the job's current lease: crash, timeout and setup count as attempts
@@ -62,8 +67,9 @@ final class ResultIngest
     private readonly Commands $commands;
     private readonly Metrics $metrics;
     private readonly RunLifecycle $lifecycle;
+    private readonly Clusterer $clusterer;
 
-    public function __construct(private readonly Store $store, private readonly Clock $clock)
+    public function __construct(private readonly Store $store, private readonly Clock $clock, History $history = new GitHistory())
     {
         $this->jobs = new Jobs($store);
         $this->runs = new Runs($store);
@@ -73,6 +79,7 @@ final class ResultIngest
         $this->commands = new Commands($store);
         $this->metrics = new Metrics($store);
         $this->lifecycle = new RunLifecycle($store);
+        $this->clusterer = new Clusterer($store, $history);
     }
 
     public function ingest(Client $client, ResultsRequest $request): ResultsResponse
@@ -133,7 +140,11 @@ final class ResultIngest
             if ($first->clientId === $client->id && $first->status === $result->status && $first->entry === $result->entry) {
                 return true; // the same result re-sent: already stored
             }
-            $this->results->addDuplicate($job->id, $client->id, $result->status, $result->entry, $this->differs($run, $first, $result), $now);
+            $differs = $this->differs($run, $first, $result);
+            $this->results->addDuplicate($job->id, $client->id, $result->status, $result->entry, $differs, $now);
+            if ($differs) {
+                $this->nondeterminism($client, $job, $run, $first, $result, $now);
+            }
 
             return true;
         }
@@ -145,6 +156,9 @@ final class ResultIngest
             ['moves_tail' => $result->failure->movesTail, 'args' => $result->failure->args, 'trace' => $result->failure->trace],
             Failures::SOURCE_FARM, $now,
         );
+        if ($failureId !== null) {
+            $this->clusterer->assign($failureId, $now);
+        }
         $this->results->add($job->id, $client->id, $result->status, $result->entry, $now, $result->durationMs, $result->peakMb, $result->rssMb, $failureId);
         $this->jobs->setState([$job->id], JobState::Done, Time::parse($result->finishedAt));
         $this->metrics->addGames($client->id, $now, 1);
@@ -154,6 +168,20 @@ final class ResultIngest
         }
 
         return false;
+    }
+
+    /** The same seed on the same code gave another game: a harness bug worth knowing about (§4.4). */
+    private function nondeterminism(Client $client, Job $job, Run $run, Result $first, JobResult $second, \DateTimeImmutable $now): void
+    {
+        $text = "The same seed on the same code gave two different games\n\n"
+            . "Client {$first->clientId}: " . Json::encode($first->entry, 'the first entry') . "\n"
+            . "Client {$client->id}: " . Json::encode($second->entry, 'the second entry') . "\n"
+            . ($second->failure === null ? '' : "\nThe second game's failure:\n{$second->failure->text}");
+        $this->clusterer->assign($this->failures->add(
+            $run->projectId, $job->id, $run->codeId, $job->seed, $job->name, $run->env,
+            Signature::NONDETERMINISM, null, 'The same seed on the same code gave two different games', null, null, null,
+            Signature::NONDETERMINISM, $text, [], Failures::SOURCE_FARM, $now,
+        ), $now);
     }
 
     /** @return bool whether it is a duplicate (the job was done already) */

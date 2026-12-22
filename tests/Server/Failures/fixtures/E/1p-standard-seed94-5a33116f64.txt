@@ -1,0 +1,19 @@
+1 players standard, seed 94, move 153: Validate after actConfirmTurn
+Failed asserting that two arrays are identical.
+
+--- Expected
++++ Actual
+@@ @@
+-Array &0 []
++Array &0 [
++    0 => 'B4: Corridor (2, 5) holds 7 Intruders (intruder-queen #28, intruder-drone-2 #39, intruder-drone-2 #40, intruder-drone-3 #41), over 6',
++]
+
+
+Code:   5a33116f64
+Run:    20261130-232354
+Replay: BOT_SEEDS=94 BOT_BRANCH=0 BOT_CANT_LOSE=1 composer bot -- --filter '1p standard,'
+Stacked: event Event_RiseOfTheMachine, Event_OverwhelmingEnemies, Event_Hatching; intruderAttack IntruderAttack_TailAttack2, IntruderAttack_Fury1, IntruderAttack_Fury2; exploration ExplorationCard12, ExplorationCard6; seriousWound Body, Hand, Eyes; itemGreen Medkit, AdrenalineInjection, Medpack; itemYellow FireExtinguisher, Phosphates; itemRed PersonalLogCodes, PortableBarrier
+Can't lose: yes, no deaths
+Branch: no
+

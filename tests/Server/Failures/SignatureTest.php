@@ -47,4 +47,20 @@ final class SignatureTest extends TestCase
         self::assertSame(Signature::of($a), Signature::of($b));
         self::assertNotSame(Signature::of($a), Signature::of($other));
     }
+
+    public function testTheRequestAValidateRanAfterIsLeftOut(): void
+    {
+        self::assertSame('validate after …', Signature::normalize('Validate after actConfirmTurn'));
+        self::assertSame('payloads after …', Signature::normalize('Payloads after actPass'));
+        self::assertSame('look after actpass', Signature::normalize('Look after actPass'));
+    }
+
+    public function testTitles(): void
+    {
+        self::assertSame('LogicException: no card n @ modules/php/A.php', Signature::title('exception', 'LogicException', 'No card 7', 'modules/php/A.php:3', null));
+        self::assertSame('validate C2: validate after …', Signature::title('validate', 'PHPUnit\\Framework\\ExpectationFailedException', 'Validate after actPass', null, 'C2'));
+        self::assertSame('timeout', Signature::title('timeout', null, '', null, null));
+        self::assertSame('failure', Signature::title(null, null, null, null, null));
+        self::assertSame('nondeterminism', Signature::title('nondeterminism', null, 'x', null, null));
+    }
 }

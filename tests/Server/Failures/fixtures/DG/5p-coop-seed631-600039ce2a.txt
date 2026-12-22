@@ -1,0 +1,19 @@
+5 players coop, seed 631, move 514: Validate after actTakeAtomicAction
+Failed asserting that two arrays are identical.
+
+--- Expected
++++ Actual
+@@ @@
+-Array &0 []
++Array &0 [
++    0 => 'B2: intruder-queen #28 at (2, 0), where no Room or Corridor is placed',
++]
+
+
+Code:   600039ce2a
+Run:    20261201-143411
+Replay: BOT_SEEDS=631 BOT_BRANCH=1 composer bot -- --filter '5p coop,'
+Stacked: no
+Can't lose: no
+Branch: 2 of 3, from round 8
+

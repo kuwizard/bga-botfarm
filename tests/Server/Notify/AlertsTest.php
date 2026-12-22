@@ -266,6 +266,18 @@ final class AlertsTest extends SchedulerTestCase
         self::assertSame(['New failure cluster | 2 new clusters: nemesis: TypeError: b; nemesis: TypeError: c'], $this->sent());
     }
 
+    public function testEveryRegressedClusterAlerts(): void
+    {
+        $this->ticker->tick();
+        $run = $this->makeRun('nemesis', 1);
+        foreach (['cluster 1', 'cluster 2'] as $text) {
+            $this->events->add(null, $run, EventLevel::Warn, 'cluster_regressed', $text, $this->clock->now());
+        }
+        $this->tickFor(10);
+
+        self::assertSame(['A fixed failure is back | cluster 1', 'A fixed failure is back | cluster 2'], $this->sent(), 'two of one run are not limited');
+    }
+
     public function testAKindTurnedOffIsHandledSilently(): void
     {
         $client = $this->agent('attic-laptop');

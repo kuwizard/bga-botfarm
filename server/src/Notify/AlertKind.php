@@ -15,6 +15,7 @@ enum AlertKind: string
     case Rollback = 'rollback';
     case RunFinished = 'run_finished';
     case NewCluster = 'new_cluster';
+    case ClusterRegressed = 'cluster_regressed';
 
     /** The notification's title. */
     public function title(): string
@@ -28,6 +29,7 @@ enum AlertKind: string
             self::Rollback => 'Agent update rolled back',
             self::RunFinished => 'Run finished',
             self::NewCluster => 'New failure cluster',
+            self::ClusterRegressed => 'A fixed failure is back',
         };
     }
 
@@ -43,12 +45,13 @@ enum AlertKind: string
             self::Rollback => 'an agent update kept failing and was rolled back',
             self::RunFinished => 'every game of a run is finished (not when you stop it)',
             self::NewCluster => 'failures of a kind not seen before',
+            self::ClusterRegressed => 'a cluster marked fixed failed again on code that has the fix',
         };
     }
 
     /** @return non-empty-list<self> sent as soon as their event is written; the others follow rules of their own */
     public static function fromEvents(): array
     {
-        return [self::MemoryKill, self::MemoryPaused, self::PreviousBootOom, self::Rollback, self::RunFinished];
+        return [self::MemoryKill, self::MemoryPaused, self::PreviousBootOom, self::Rollback, self::RunFinished, self::ClusterRegressed];
     }
 }

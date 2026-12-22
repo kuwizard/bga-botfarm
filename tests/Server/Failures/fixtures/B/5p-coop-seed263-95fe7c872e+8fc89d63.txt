@@ -1,0 +1,20 @@
+5 players coop, seed 263, move 800: Validate after actConfirmTurn
+Failed asserting that two arrays are identical.
+
+--- Expected
++++ Actual
+@@ @@
+-Array &0 []
++Array &0 [
++    0 => 'T9: the Queen is dead but her Hits track holds: queenHits-2',
++    1 => 'C2: Intruder models {"intruder-queen":1,"intruder-larva":6,"intruder-drone":8,"intruder-adult":36}, expected {"intruder-queen":0,"intruder-larva":6,"intruder-drone":8,"intruder-adult":36}',
++]
+
+
+Code:   95fe7c872e+8fc89d63
+Run:    20261201-120803
+Replay: BOT_SEEDS=263 BOT_BRANCH=0 BOT_CANT_LOSE=1 composer bot -- --filter '5p coop,'
+Stacked: no
+Can't lose: yes, no deaths
+Branch: no
+
