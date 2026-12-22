@@ -1,4 +1,4 @@
-// What the overview and the run page share: drawing only what changed, polling, toasts, dialogs and a run's buttons.
+// What the pages share: drawing only what changed, polling, toasts, dialogs, copying and a run's buttons.
 import { post } from './api.js';
 import { ago, plural } from './format.js';
 import * as views from './views.js';
@@ -173,7 +173,8 @@ export async function runAction(action, run, active) {
   return answer;
 }
 
-function confirmed(question) {
+/** @param question {title, text, button} @returns whether the answer was yes */
+export function confirmed(question) {
   const dialog = $('confirm');
   dialog.innerHTML = String(views.confirmDialog(question));
   dialog.returnValue = '';
@@ -181,4 +182,18 @@ function confirmed(question) {
   return new Promise((resolve) => {
     dialog.addEventListener('close', () => resolve(dialog.returnValue === 'yes'), { once: true });
   });
+}
+
+/** The clipboard API needs HTTPS or localhost; a phone comes over plain HTTP inside the tailnet, and gets the old way. */
+export async function copy(element) {
+  try {
+    await navigator.clipboard.writeText(element.textContent);
+  } catch {
+    getSelection().selectAllChildren(element);
+    if (!document.execCommand('copy')) {
+      toast('The browser didn’t allow copying. The command is selected: copy it by hand.', true);
+      return;
+    }
+  }
+  toast('Copied the command');
 }

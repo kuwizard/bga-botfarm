@@ -142,6 +142,13 @@ final class ConfigTest extends TestCase
         $info = HostInfo::gather(FakeSystem::mac());
 
         self::assertSame(['mac', 'darwin', 'arm64', false], [$info->hostname, $info->os, $info->arch, $info->wsl]);
+        self::assertNull($info->user);
+        $mac = FakeSystem::mac();
+        self::assertArrayNotHasKey('user', $info->toClientInfo()->toArray());
+        $mac->env['LOGNAME'] = 'logname';
+        self::assertSame('logname', HostInfo::gather($mac)->user);
+        $mac->env['USER'] = 'pavel';
+        self::assertSame('pavel', HostInfo::gather($mac)->toClientInfo()->user);
         self::assertSame([10, 10, 24576], [$info->cpus, $info->threads, $info->memTotalMb]);
 
         $broken = FakeSystem::mac();

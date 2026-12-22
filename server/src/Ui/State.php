@@ -107,7 +107,7 @@ final class State
         $now = $this->clock->now();
         $startedAt = Sync::serverStart($this->meta, $now);
         $target = (new TargetVersion($this->store, $this->clock))->get()?->version;
-        $clients = $this->clients($now, $startedAt, $target);
+        $clients = $this->describeClients($this->clients->all());
         $runs = $this->describe([
             ...$this->runs->all([RunStatus::Queued, RunStatus::Running, RunStatus::Paused, RunStatus::Stopping]),
             ...$this->runs->recentlyFinished(self::FINISHED_RUNS),
@@ -153,9 +153,17 @@ final class State
         return ['name' => $project->name, 'title' => $project->title, 'env_allowed' => is_array($allowed) ? array_values($allowed) : []];
     }
 
-    /** @return list<array<string, mixed>> by name, without the retired ones */
-    private function clients(\DateTimeImmutable $now, \DateTimeImmutable $startedAt, ?string $target): array
+    /**
+     * Clients as the overview's cards and the top of the client page show them.
+     *
+     * @param list<Client> $clients
+     * @return list<array<string, mixed>> in the order given
+     */
+    public function describeClients(array $clients): array
     {
+        $now = $this->clock->now();
+        $startedAt = Sync::serverStart($this->meta, $now);
+        $target = (new TargetVersion($this->store, $this->clock))->get()?->version;
         $held = $this->jobs->leasedCountsByClient();
         $since = $now->modify('-' . self::SPARKLINE_MIN . ' minutes');
 
@@ -188,7 +196,7 @@ final class State
                 'last_event' => self::event($this->events->last($client->id)),
                 'last_warning' => self::event($this->events->last($client->id, [EventLevel::Warn, EventLevel::Error])),
             ];
-        }, $this->clients->all());
+        }, $clients);
     }
 
     /**

@@ -7,6 +7,7 @@ namespace Botfarm\Server\Api;
 use Botfarm\Common\Clock;
 use Botfarm\Common\Log;
 use Botfarm\Common\Protocol\CommandKind;
+use Botfarm\Common\Protocol\EventLevel;
 use Botfarm\Common\Protocol\Reader;
 use Botfarm\Server\Bundles\BundleException;
 use Botfarm\Server\Clients\ClientError;
@@ -23,10 +24,12 @@ use Botfarm\Server\Runs\RunError;
 use Botfarm\Server\Runs\RunOptions;
 use Botfarm\Server\Runs\RunService;
 use Botfarm\Server\Store\Clients;
+use Botfarm\Server\Store\Record\Client;
 use Botfarm\Server\Store\Record\Run;
 use Botfarm\Server\Store\Releases;
 use Botfarm\Server\Store\Runs;
 use Botfarm\Server\Store\Store;
+use Botfarm\Server\Ui\ClientDetails;
 use Botfarm\Server\Ui\RunDetails;
 use Botfarm\Server\Ui\State;
 use Botfarm\Server\Ui\Sync;
@@ -58,6 +61,7 @@ final class UiApi
             return self::unlessKnown($r, $details->etag($run), static fn(): array => $details->toArray($run));
         });
         self::runs($router, $service, $runs);
+        self::clientPage($router, new ClientDetails($store, $clock), new Clients($store));
         self::clients($router, new ClientService($store, $clock), new Clients($store));
 
         $sync = new Sync($store, $clock, $log);
@@ -135,15 +139,36 @@ final class UiApi
         });
     }
 
+    /** What the client page polls (F4): the client, and once a minute its charts. */
+    private static function clientPage(Router $router, ClientDetails $details, Clients $clients): void
+    {
+        $find = static function (array $params) use ($clients): Client {
+            /** @var array<string, string> $params */
+            $client = self::findClient($clients, $params);
+
+            // Its page would only offer what a retired client refuses
+            return $client->retiredAt === null ? $client : throw HttpError::notFound("Client {$client->name} is retired");
+        };
+        $router->get(self::CLIENT, Access::Ui, static function (Request $r, array $params) use ($details, $find): Response {
+            $client = $find($params);
+            $asked = $r->queryString('level') ?? EventLevel::Info->value;
+            $level = EventLevel::tryFrom($asked) ?? throw HttpError::badRequest("level: expected one of info|warn|error, got \"{$asked}\"");
+
+            return self::unlessKnown($r, $details->etag($client, $level), static fn(): array => $details->toArray($client, $level));
+        });
+        $router->get(self::CLIENT . '/metrics', Access::Ui, static function (Request $r, array $params) use ($details, $find): Response {
+            $client = $find($params);
+
+            return self::unlessKnown($r, $details->metricsEtag($client), static fn(): array => $details->metrics($client));
+        });
+    }
+
     private static function clients(Router $router, ClientService $service, Clients $clients): void
     {
         /** @param \Closure(int, array<string, mixed>): array<string, mixed> $do */
         $action = static function (string $name, \Closure $do) use ($router, $clients): void {
             $router->post(self::CLIENT . "/{$name}", Access::Ui, static function (Request $r, array $params) use ($do, $clients): Response {
-                $id = preg_match('/^[1-9]\d{0,17}$/D', $params['id']) === 1 ? (int) $params['id'] : 0;
-                if ($clients->get($id) === null) {
-                    throw HttpError::notFound("No client {$params['id']}");
-                }
+                $id = self::findClient($clients, $params)->id;
                 // An action without fields needs no body
                 $body = trim($r->body) === '' ? [] : $r->json();
 
@@ -208,6 +233,14 @@ final class UiApi
         $id = "{$params['project']}/{$params['time']}";
 
         return $runs->get($id) ?? throw HttpError::notFound("No run {$id}");
+    }
+
+    /** @param array<string, string> $params */
+    private static function findClient(Clients $clients, array $params): Client
+    {
+        $id = preg_match('/^[1-9]\d{0,17}$/D', $params['id']) === 1 ? (int) $params['id'] : 0;
+
+        return $clients->get($id) ?? throw HttpError::notFound("No client {$params['id']}");
     }
 
     private static function created(CreatedRun $created): Response

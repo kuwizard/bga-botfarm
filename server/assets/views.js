@@ -84,8 +84,8 @@ function projects(allowed) {
   return allowed.length === 0 ? 'No projects allowed' : allowed.join(', ');
 }
 
-/** @param now ms, by the server's clock */
-export function client(c, target, now) {
+/** A card of the overview, or the top of the client's own page, which has charts and a log of its own. @param now ms, by the server's clock */
+export function client(c, target, now, { isPage = false } = {}) {
   const status = clientStatus(c);
   const isHere = c.state === 'online' || c.state === 'lagging';
   const m = c.metrics;
@@ -100,7 +100,7 @@ export function client(c, target, now) {
     <header>
       ${meeple(status[0])}
       <div>
-        <h3><a href="/clients/${c.id}">${c.name}</a></h3>
+        ${!isPage && html`<h3><a href="/clients/${c.id}">${c.name}</a></h3>`}
         <p>${c.location !== null && html`${c.location}<br>`}${projects(c.settings.projects)}</p>
       </div>
       <p class="status"><b class="${MARKERS[status[0]]}">${sentence(status.join(', '))}</b><br>${
@@ -112,14 +112,14 @@ export function client(c, target, now) {
       ${fact('CPU', m.cpu_pct === null ? '…' : `${Math.round(m.cpu_pct)}%`)}
     </dl>
     ${memory(m)}`}
-    ${isHere && m !== null && c.sparkline.length > 0 && html`<figure>
+    ${!isPage && isHere && m !== null && c.sparkline.length > 0 && html`<figure>
       ${sparkline(c.sparkline.map((p) => ({ minute: p.minute, value: p.mem_avail_mb })), {
         now, minutes: SPARKLINE_MIN, max: m.mem_total_mb, floor: (m.mem_total_mb * c.settings.mem_floor_pct) / 100,
         label: 'Available memory over the last 60 minutes',
       })}
       <figcaption>Available memory, last 60 min. Dashed: the ${c.settings.mem_floor_pct}% floor.</figcaption>
     </figure>`}
-    ${w !== null && html`<p class="last-warning ${w.level}">${agoTag(w.at, now)}: ${w.text}</p>`}
+    ${!isPage && w !== null && html`<p class="last-warning ${w.level}">${agoTag(w.at, now)}: ${w.text}</p>`}
     <footer>${waiting.length > 0 && html`<span>${waiting.join(', ')}</span>`}<span class="${c.on_target ? '' : 'warn'}">${
       c.agent_version === null ? 'No agent version yet' : `Agent ${c.agent_version}`}${c.on_target ? '' : `, target is ${target}`}</span></footer>
   </article>`;

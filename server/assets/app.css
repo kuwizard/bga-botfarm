@@ -199,6 +199,50 @@ pre { font: 0.85rem/1.45 ui-monospace, monospace; white-space: pre-wrap; overflo
 .command code { max-height: 8em; overflow-y: auto; padding-top: 0.4rem; }
 .command button { flex: none; }
 
+/* Client page */
+.charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 24rem), 1fr)); gap: var(--gap); }
+.chart { background: var(--paper); border-radius: 8px; padding: 0.7rem 1rem 0.6rem; min-width: 0; }
+.chart figcaption { display: flex; justify-content: space-between; align-items: baseline; gap: 0 1rem; margin: 0 0 0.4rem; font-size: 0.9rem; }
+.chart figcaption b { color: var(--ink); font-size: 1.05rem; }
+.plot { position: relative; height: 6rem; margin-right: 2.6rem; cursor: crosshair; touch-action: pan-y; }
+.plot svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.plot path { vector-effect: non-scaling-stroke; }
+.plot .curve { fill: none; stroke: var(--tone); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.plot .wash { fill: var(--tone); opacity: 0.12; }
+.plot .grid { stroke: var(--edge); stroke-width: 1; fill: none; }
+.plot .floor { stroke: var(--soft); stroke-width: 1.5; stroke-dasharray: 6 4; fill: none; }
+.plot small { position: absolute; left: calc(100% + 0.4rem); translate: 0 -50%; font-size: 0.75rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cursor { position: absolute; inset-block: 0; width: 1px; background: var(--ink); pointer-events: none; }
+.hours { position: relative; height: 1.2rem; margin-right: 2.6rem; }
+.hours small { position: absolute; top: 0.15rem; translate: -50% 0; font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+.green { --tone: var(--green); }
+.red { --tone: var(--red); }
+.blue { --tone: var(--blue); }
+.purple { --tone: var(--purple); }
+.plain { --tone: var(--soft); }
+.hourly { margin-top: var(--gap); }
+.hourly summary { cursor: pointer; margin-bottom: 0.4rem; }
+.hourly .scroll { max-height: 26rem; overflow: auto; }
+
+.columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); gap: 0 2rem; align-items: start; }
+.columns > section { min-width: 0; }
+.panel { background: var(--paper); border-radius: 8px; padding: 0.9rem 1rem; }
+.panel .command { background: var(--felt); margin-top: 0; }
+.panel .choice input.number-field[type] { width: 6rem; }
+.computer { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr)); gap: 0.6rem 1rem; margin-top: 0.9rem; }
+.computer dt { font-size: 0.85rem; color: var(--soft); }
+.choice { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.6rem; }
+.commands { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem; }
+.filter { display: flex; align-items: center; gap: 0.5rem; font-size: 0.9rem; }
+.filter select { font: inherit; color: inherit; background: var(--paper); border: 1px solid var(--edge); border-radius: 5px; min-height: 2.25rem; padding: 0.2rem 0.5rem; }
+.events { list-style: none; max-height: 32rem; overflow-y: auto; background: var(--paper); border-radius: 8px; }
+.events li { padding: 0.45rem 1rem; border-bottom: 1px solid var(--edge); overflow-wrap: anywhere; }
+.events li:last-child { border-bottom: 0; }
+.events li.warn, .events li.error { color: inherit; box-shadow: inset 3px 0 var(--amber); }
+.events li.error { box-shadow: inset 3px 0 var(--red); }
+.events pre { margin-top: 0.3rem; }
+td.wrap { white-space: normal; overflow-wrap: anywhere; min-width: 10rem; }
+
 /* Dialogs */
 #env:empty { display: none; }
 .dialog {
@@ -206,18 +250,18 @@ pre { font: 0.85rem/1.45 ui-monospace, monospace; white-space: pre-wrap; overflo
   width: min(32rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem);
 }
 .dialog::backdrop { background: rgb(8 20 14 / 0.55); }
-.dialog form { display: grid; gap: 0.9rem; }
+.dialog form, form.panel { display: grid; gap: 0.9rem; }
 .dialog p { overflow-wrap: anywhere; }
-.dialog label { display: grid; gap: 0.2rem; font-weight: 600; min-width: 0; }
-.dialog label small, .dialog label code { font-weight: 400; }
-.dialog input:not([type="checkbox"]), .dialog select {
+:is(.dialog, .panel) label { display: grid; gap: 0.2rem; font-weight: 600; min-width: 0; }
+:is(.dialog, .panel) label small, :is(.dialog, .panel) label code { font-weight: 400; }
+:is(.dialog, .panel) input:not([type="checkbox"], [type="radio"]), :is(.dialog, .panel) select {
   font: inherit; font-weight: 400; color: inherit; background: var(--felt); border: 1px solid var(--edge); border-radius: 5px;
   padding: 0.35rem 0.6rem; min-height: 2.25rem; width: 100%; min-width: 0;
 }
-.dialog ::placeholder { color: var(--soft); opacity: 1; }
-.dialog fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 0.4rem; }
-.dialog legend { font-weight: 600; padding: 0; }
-.dialog label.check { display: flex; align-items: center; gap: 0.5rem; font-weight: 400; min-height: 1.8rem; }
+:is(.dialog, .panel) ::placeholder { color: var(--soft); opacity: 1; }
+:is(.dialog, .panel) fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 0.4rem; }
+:is(.dialog, .panel) legend { font-weight: 600; padding: 0; }
+:is(.dialog, .panel) label.check { display: flex; align-items: center; gap: 0.5rem; font-weight: 400; min-height: 1.8rem; }
 .dialog #env label { grid-template-columns: minmax(0, 13rem) minmax(0, 1fr); align-items: center; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0.9rem; }
 .buttons { display: flex; justify-content: flex-end; gap: 0.5rem; }
@@ -236,7 +280,7 @@ pre { font: 0.85rem/1.45 ui-monospace, monospace; white-space: pre-wrap; overflo
   .actions { justify-content: start; order: 1; }
   button { min-height: 2.6rem; }
   th, td { padding-inline: 0.6rem; }
-  .dialog input:not([type="checkbox"]), .dialog select { font-size: 16px; min-height: 2.6rem; } /* below 16px iOS zooms in */
+  :is(.dialog, .panel) input:not([type="checkbox"], [type="radio"]), :is(.dialog, .panel) select, .filter select { font-size: 16px; min-height: 2.6rem; } /* below 16px iOS zooms in */
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -23,13 +23,15 @@ final readonly class ClientInfo implements Dto
         public string $phpVersion,
         public array $phpExtensions,
         public ?string $mysqlVersion,
+        /** F4: who the agent runs as, for the client page's `ssh` command; left out when unknown */
+        public ?string $user = null,
     ) {
     }
 
     public static function fromArray(mixed $data, ?string $path = null): static
     {
         $r = Reader::of($data, $path ?? 'info', [
-            'hostname', 'os', 'arch', 'wsl', 'cpus', 'threads', 'mem_total_mb', 'php_version', 'php_extensions', 'mysql_version',
+            'hostname', 'os', 'arch', 'wsl', 'cpus', 'threads', 'mem_total_mb', 'php_version', 'php_extensions', 'mysql_version', 'user',
         ], strict: true);
 
         return new static(
@@ -43,6 +45,7 @@ final readonly class ClientInfo implements Dto
             $r->string('php_version'),
             $r->stringList('php_extensions'),
             $r->stringOrNull('mysql_version'),
+            $r->stringOrNull('user', optional: true),
         );
     }
 
@@ -59,6 +62,6 @@ final readonly class ClientInfo implements Dto
             'php_version' => $this->phpVersion,
             'php_extensions' => $this->phpExtensions,
             'mysql_version' => $this->mysqlVersion,
-        ];
+        ] + ($this->user === null ? [] : ['user' => $this->user]);
     }
 }

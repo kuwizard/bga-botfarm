@@ -19,7 +19,6 @@ final class Pages
 {
     /** Path → what is there one day, and the commit that builds it. */
     private const array LATER = [
-        '/clients/{id}' => ['Client', 'F4'],
         '/clusters/{id}' => ['Failure cluster', 'G3'],
         '/failures/{id}' => ['Failure', 'G3'],
     ];
@@ -33,6 +32,9 @@ final class Pages
 
             return Response::html(Template::page('run', "{$id}, Botfarm", ['id' => $id], 'run.js'));
         });
+        $router->get('/clients/{id}', Access::Ui, static fn(Request $r, array $params): Response => Response::html(
+            Template::page('client', "Client {$params['id']}, Botfarm", ['id' => $params['id']], 'client.js'),
+        ));
         foreach (self::LATER as $path => [$what, $commit]) {
             $router->get($path, Access::Ui, static function (Request $r, array $params) use ($what, $commit): Response {
                 $name = "{$what} " . implode('/', $params);

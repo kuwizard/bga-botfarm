@@ -25,6 +25,9 @@ final class EventsMetricsTest extends StoreTestCase
         self::assertSame([$both, $done, $lost, $old], array_map(fn($e) => $e->id, $events->recent(10)));
         self::assertSame([$both, $done], array_map(fn($e) => $e->id, $events->recent(2)));
         self::assertSame([$both, $lost], array_map(fn($e) => $e->id, $events->recent(10, $client)));
+        $warnings = array_filter($events->recent(10), static fn($e): bool => $e->level === EventLevel::Warn);
+        self::assertEquals(array_values($warnings), $events->recent(10, levels: [EventLevel::Warn]));
+        self::assertNotEmpty($warnings);
         self::assertSame([$both, $done], array_map(fn($e) => $e->id, $events->recent(10, runId: $run)));
         self::assertSame([$both], array_map(fn($e) => $e->id, $events->recent(10, $client, $run)));
 

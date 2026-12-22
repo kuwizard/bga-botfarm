@@ -1,5 +1,5 @@
 // The run page's parts as HTML, from `/api/ui/runs/<id>`. Pure functions, like views.js.
-import { clock, count, gameTime, plural, rate } from './format.js';
+import { clock, count, gameTime, mb, plural, rate } from './format.js';
 import { html } from './html.js';
 import { sentence } from './views.js';
 
@@ -20,7 +20,7 @@ export function clients(data) {
     <tbody>${data.clients.map((c) => html`<tr><td>${clientName(c.client)}</td><td class="number">${count(c.pass + c.fail)}</td>
       <td class="number ${c.fail > 0 && 'error'}">${count(c.fail)}</td><td class="number ${c.errors > 0 && 'warn'}">${count(c.errors)}</td>
       <td class="number">${orNothing(c.games_per_min, rate)}</td><td class="number">${orNothing(c.mean_ms, gameTime)}</td>
-      <td class="number">${orNothing(c.peak_rss_mb, (mb) => `${count(Math.round(mb))} MB`)}</td></tr>`)}</tbody>
+      <td class="number">${orNothing(c.peak_rss_mb, mb)}</td></tr>`)}</tbody>
   </table></div>`;
 }
 

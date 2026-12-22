@@ -34,6 +34,7 @@ final class PagesTest extends StoreTestCase
     {
         yield 'overview' => ['/', '/assets/app.js', '/assets/sparkline.js'];
         yield 'run' => ['/runs/nemesis/20261205-120110', '/assets/run.js', '/assets/html.js'];
+        yield 'client' => ['/clients/2', '/assets/client.js', '/assets/charts.js'];
     }
 
     /** A typo in a file's name is a page that stays on "Loading…". */
@@ -66,11 +67,11 @@ final class PagesTest extends StoreTestCase
     {
         $page = $this->get($path)->body();
         preg_match_all("/\\$\\('([a-z-]+)'\\)/", $this->get($script)->body() . $this->get('/assets/page.js')->body(), $m);
-        // Drawn by the views: the new-run dialog's fields, the run page's command
+        // Drawn by the views: the new-run dialog's fields, the command to copy
         $ids = array_diff(array_unique($m[1]), ['env', 'command']);
         self::assertContains('problem', $ids);
         self::assertSame(200, $this->get($imported)->status);
-        self::assertContains('clients', $ids);
+        self::assertGreaterThan(5, count($ids));
         foreach ($ids as $id) {
             self::assertStringContainsString("id=\"{$id}\"", $page);
         }
@@ -84,13 +85,20 @@ final class PagesTest extends StoreTestCase
         self::assertStringNotContainsString('<b>', $page);
     }
 
+    public function testTheClientPageNamesItsClient(): void
+    {
+        $page = $this->get('/clients/%22%3E%3Cb%3E')->body();
+
+        self::assertStringContainsString('<main data-client="&quot;&gt;&lt;b&gt;">', $page);
+        self::assertStringNotContainsString('<b>', $page);
+    }
+
     /** @return iterable<string, array{string, string, string}> */
     public static function later(): iterable
     {
-        yield 'client' => ['/clients/2', 'Client 2', 'F4'];
         yield 'cluster' => ['/clusters/7', 'Failure cluster 7', 'G3'];
         yield 'failure' => ['/failures/7', 'Failure 7', 'G3'];
-        yield 'escaped' => ['/clients/%3Cscript%3E', 'Client &lt;script&gt;', 'F4'];
+        yield 'escaped' => ['/clusters/%3Cscript%3E', 'Failure cluster &lt;script&gt;', 'G3'];
     }
 
     #[DataProvider('later')]

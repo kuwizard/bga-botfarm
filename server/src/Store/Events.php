@@ -23,8 +23,11 @@ final class Events
         );
     }
 
-    /** @return list<Event> newest first, optionally of one client and/or one run */
-    public function recent(int $limit, ?int $clientId = null, ?string $runId = null): array
+    /**
+     * @param list<EventLevel> $levels empty = any
+     * @return list<Event> newest first, optionally of one client and/or one run
+     */
+    public function recent(int $limit, ?int $clientId = null, ?string $runId = null, array $levels = []): array
     {
         $where = [];
         $params = [];
@@ -35,6 +38,10 @@ final class Events
         if ($runId !== null) {
             $where[] = 'run_id = ?';
             $params[] = $runId;
+        }
+        if ($levels !== []) {
+            $where[] = 'level IN (' . Store::placeholders(count($levels)) . ')';
+            array_push($params, ...array_map(static fn(EventLevel $l): string => $l->value, $levels));
         }
         $params[] = $limit;
         $sql = 'SELECT * FROM events' . ($where === [] ? '' : ' WHERE ' . implode(' AND ', $where)) . ' ORDER BY id DESC LIMIT ?';

@@ -126,16 +126,20 @@ final class Heartbeats
             $stored->memFloorPct,
             $stored->offlineBufferMin,
             $stored->batchSizeOverride,
-            $this->workerBudget($stored->projects),
+            self::workerBudget($this->store, $stored->projects),
             $stored->autoUpdate,
         );
     }
 
-    /** @param list<string> $allowed */
-    private function workerBudget(array $allowed): int
+    /**
+     * §4.3: the largest worker budget among the projects a client is allowed.
+     *
+     * @param list<string> $allowed
+     */
+    public static function workerBudget(Store $store, array $allowed): int
     {
         $largest = 0;
-        foreach ((new Projects($this->store))->all() as $project) {
+        foreach ((new Projects($store))->all() as $project) {
             if (in_array('*', $allowed, true) || in_array($project->name, $allowed, true)) {
                 try {
                     $largest = max($largest, ProjectRules::of($project)->workerBudgetMb);

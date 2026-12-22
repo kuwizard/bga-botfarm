@@ -6,6 +6,7 @@ namespace Botfarm\Tests\Server\Ui;
 
 use Botfarm\Common\Json;
 use Botfarm\Common\Log;
+use Botfarm\Common\Protocol\EventLevel;
 use Botfarm\Common\Protocol\HeartbeatRequest;
 use Botfarm\Common\Protocol\ResultStatus;
 use Botfarm\Server\Clients\Enrollment;
@@ -322,6 +323,32 @@ final class UiApiTest extends BundlesTestCase
         foreach (['settings', 'retire'] as $action) {
             [$status, $body] = $this->post("clients/{$id}/{$action}");
             self::assertSame([409, 'Client mac is retired'], [$status, $body['message']]);
+        }
+    }
+
+    public function testTheClientPageHasAnEtagAndAFilter(): void
+    {
+        $id = $this->enroll('mac');
+        $get = fn(string $path, array $query = []): Response => $this->app->handle(new Request('GET', "/api/ui/clients/{$path}", $query));
+
+        foreach (["{$id}", "{$id}/metrics"] as $path) {
+            $first = $get($path);
+            self::assertSame(200, $first->status);
+            $etag = trim((string) $first->header('ETag'), '"');
+            self::assertSame([304, ''], [$get($path, ['since' => $etag])->status, $get($path, ['since' => $etag])->body()]);
+        }
+        (new Events($this->store))->add($id, null, EventLevel::Warn, 'mem_low', 'Backing off', $this->clock->now());
+        (new Events($this->store))->add($id, null, EventLevel::Info, 'other', 'Fine', $this->clock->now());
+        $kinds = static fn(Response $r): array => array_column((array) Json::decodeObject($r->body())['events'], 'kind');
+        self::assertSame(['other', 'mem_low'], $kinds($get("{$id}")));
+        self::assertSame(['mem_low'], $kinds($get("{$id}", ['level' => 'warn'])));
+
+        $bad = $get("{$id}", ['level' => 'fatal']);
+        self::assertSame([400, 'level: expected one of info|warn|error, got "fatal"'], [$bad->status, Json::decodeObject($bad->body())['message']]);
+        self::assertSame(404, $get('99')->status);
+        $this->post("clients/{$id}/retire");
+        foreach (["{$id}", "{$id}/metrics"] as $path) {
+            self::assertSame([404, 'Client mac is retired'], [$get($path)->status, Json::decodeObject($get($path)->body())['message']]);
         }
     }
 

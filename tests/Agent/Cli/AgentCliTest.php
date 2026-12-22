@@ -112,6 +112,7 @@ final class AgentCliTest extends TestCase
             $call['body']['cpus'], $call['body']['threads'], $call['body']['mem_total_mb'],
         ]);
         self::assertNull($call['body']['mysql_version']);
+        self::assertArrayNotHasKey('user', $call['body']);
         self::assertEquals(new AgentConfig('http://s:8787', 4, 'tok', 'attic'), AgentConfig::load($this->home()));
         self::assertStringContainsString('Enrolled as client 4 (attic)', $this->out());
     }

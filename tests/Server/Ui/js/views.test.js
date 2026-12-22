@@ -95,6 +95,16 @@ test('a client that is gone shows no old numbers, and one that never called has 
   assert.match(fresh, /No agent version yet/);
 });
 
+test('a client on its own page has no link to itself, and its charts and log are below', () => {
+  const c = client({
+    sparkline: [{ minute: '2026-12-05T11:59:00Z', mem_avail_mb: 2000 }],
+    last_warning: { at: '2026-12-05T10:00:00Z', level: 'warn', kind: 'mem_low', text: 'Backing off' },
+  });
+  const page = views.client(c, null, NOW, { isPage: true });
+  assert.doesNotMatch(String(page), /<h3>|sparkline|Backing off/);
+  assert.match(text(page), /Workers 6 of 8/);
+});
+
 test('a running run', () => {
   const r = run({ note: 'night', env: { BOT_BRANCH: '1' }, only: '5p', clients: ['mac'], priority: 5, offline_hours: 8 });
   const shown = text(views.run(r, NOW));

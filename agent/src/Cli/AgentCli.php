@@ -149,7 +149,7 @@ final class AgentCli
             $request = new EnrollRequest(
                 $token, $name, is_string($location) ? $location : null,
                 $info->hostname, $info->os, $info->arch, $info->wsl, $info->cpus, $info->threads, $info->memTotalMb,
-                $info->phpVersion, $info->phpExtensions, $info->mysqlVersion, Version::CURRENT,
+                $info->phpVersion, $info->phpExtensions, $info->mysqlVersion, Version::CURRENT, $info->user,
             );
             // The same checks the server makes, so a bad name is refused here with its own message
             EnrollRequest::fromArray($request->toArray());

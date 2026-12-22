@@ -8,6 +8,12 @@ export const fetchState = (etag) => read('state', { tz: Intl.DateTimeFormat().re
 /** One run's page. @param id `<project>/<time>` */
 export const fetchRun = (id, etag) => read(`runs/${id}`, { since: etag });
 
+/** One client's page. @param level the lowest level of the events to list: info, warn or error */
+export const fetchClient = (id, level, etag) => read(`clients/${id}`, { level, since: etag });
+
+/** The last 24 h of a client, for its charts. */
+export const fetchMetrics = (id) => read(`clients/${id}/metrics`, {});
+
 /** @throws Error with the server's own message, and its HTTP status as `status` */
 async function read(path, query) {
   const reply = await fetch(`/api/ui/${path}?${new URLSearchParams(query)}`, { cache: 'no-store', signal: AbortSignal.timeout(STATE_TIMEOUT_MS) });

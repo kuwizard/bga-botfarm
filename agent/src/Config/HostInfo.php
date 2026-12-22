@@ -25,6 +25,7 @@ final readonly class HostInfo
         public string $phpVersion,
         public array $phpExtensions,
         public ?string $mysqlVersion,
+        public ?string $user = null,
     ) {
     }
 
@@ -56,6 +57,8 @@ final readonly class HostInfo
             PHP_VERSION,
             $extensions,
             $mysqlVersion,
+            // systemd and launchd set it too, for their users' services
+            $system->env('USER') ?? $system->env('LOGNAME'),
         );
     }
 
@@ -63,7 +66,7 @@ final readonly class HostInfo
     {
         return new ClientInfo(
             $this->hostname, $this->os, $this->arch, $this->wsl, $this->cpus, $this->threads,
-            $this->memTotalMb, $this->phpVersion, $this->phpExtensions, $this->mysqlVersion,
+            $this->memTotalMb, $this->phpVersion, $this->phpExtensions, $this->mysqlVersion, $this->user,
         );
     }
 

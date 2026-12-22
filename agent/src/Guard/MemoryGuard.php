@@ -9,6 +9,7 @@ use Botfarm\Common\Clock;
 use Botfarm\Common\Log;
 use Botfarm\Common\Protocol\ClientSettings;
 use Botfarm\Common\Protocol\Metrics;
+use Botfarm\Common\WorkerSizing;
 
 /**
  * The agent's own protection against another laptop freeze (PLAN.md §1, §7.2 E5). The WSL/host
@@ -29,7 +30,6 @@ final class MemoryGuard
     public const int SWAP_GROWTH_MB = 256;
     public const int KILL_WINDOW_S = 600;
     public const int MAX_KILLS_IN_WINDOW = 3;
-    public const int RESERVE_MB = 1024;
     public const int DEFAULT_FLOOR_PCT = 12;
     public const int DEFAULT_WORKER_BUDGET_MB = 300;
 
@@ -52,7 +52,7 @@ final class MemoryGuard
         private readonly HostInfo $host,
         private readonly Clock $clock,
         private readonly Log $log,
-        private readonly int $mysqlBufferMb = 1024,
+        private readonly int $mysqlBufferMb = WorkerSizing::MYSQL_BUFFER_MB,
     ) {
     }
 
@@ -62,16 +62,6 @@ final class MemoryGuard
         $this->syncTarget($this->configuredTarget($settings));
 
         return $this->limit;
-    }
-
-    /** §7.2's startup sizing, also used when memory/settings change later. */
-    public static function autoTarget(int $threads, int $memTotalMb, int $workerBudgetMb, int $mysqlBufferMb = 1024): int
-    {
-        if ($workerBudgetMb < 1) {
-            throw new \InvalidArgumentException("A worker's memory budget must be positive, got {$workerBudgetMb}");
-        }
-
-        return min(2 * $threads, max(0, intdiv($memTotalMb - $mysqlBufferMb - self::RESERVE_MB, $workerBudgetMb)));
     }
 
     /** Feed one sample (the agent does this every two seconds). */
@@ -176,7 +166,7 @@ final class MemoryGuard
             return $settings->maxWorkers;
         }
 
-        return self::autoTarget(
+        return WorkerSizing::auto(
             $this->host->threads,
             ($this->last !== null && $this->last->memTotalMb > 0) ? $this->last->memTotalMb : $this->host->memTotalMb,
             $settings->workerBudgetMb ?? self::DEFAULT_WORKER_BUDGET_MB,

@@ -23,6 +23,8 @@ final readonly class EnrollRequest implements Dto
         public array $phpExtensions,
         public ?string $mysqlVersion,
         public string $agentVersion,
+        /** F4, as in {@see ClientInfo} */
+        public ?string $user = null,
     ) {
     }
 
@@ -30,7 +32,7 @@ final readonly class EnrollRequest implements Dto
     {
         $r = Reader::of($data, $path ?? 'enroll', [
             'enroll_token', 'name', 'location', 'hostname', 'os', 'arch', 'wsl', 'cpus', 'threads',
-            'mem_total_mb', 'php_version', 'php_extensions', 'mysql_version', 'agent_version',
+            'mem_total_mb', 'php_version', 'php_extensions', 'mysql_version', 'agent_version', 'user',
         ], strict: true);
 
         return new static(
@@ -48,6 +50,7 @@ final readonly class EnrollRequest implements Dto
             $r->stringList('php_extensions'),
             $r->stringOrNull('mysql_version'),
             $r->string('agent_version'),
+            $r->stringOrNull('user', optional: true),
         );
     }
 
@@ -68,6 +71,6 @@ final readonly class EnrollRequest implements Dto
             'php_extensions' => $this->phpExtensions,
             'mysql_version' => $this->mysqlVersion,
             'agent_version' => $this->agentVersion,
-        ];
+        ] + ($this->user === null ? [] : ['user' => $this->user]);
     }
 }

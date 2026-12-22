@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fetchRun, fetchState, post } from '../../../../server/assets/api.js';
-import { ago, clock, duration, gameTime, gb, plural, rate } from '../../../../server/assets/format.js';
+import { fetchClient, fetchMetrics, fetchRun, fetchState, post } from '../../../../server/assets/api.js';
+import { ago, clock, duration, gameTime, gb, mb, plural, rate } from '../../../../server/assets/format.js';
 import { html } from '../../../../server/assets/html.js';
 import { sparkline } from '../../../../server/assets/sparkline.js';
 
@@ -15,7 +15,7 @@ test('html escapes values, not its own parts', () => {
 test('numbers', () => {
   assert.deepEqual([plural(1, 'game'), plural(0, 'game'), plural(1200, 'game')], ['1 game', '0 games', '1,200 games']);
   assert.deepEqual([rate(0), rate(12.34), rate(1234.5)], ['0.0', '12.3', '1,235']);
-  assert.equal(gb(7900), '7.7');
+  assert.deepEqual([gb(7900), mb(1433.6)], ['7.7', '1,434 MB']);
 });
 
 test('durations', () => {
@@ -56,6 +56,11 @@ test('the API client', async (t) => {
   answer('{"run":{}}', { headers: { ETag: '"def"' } });
   assert.deepEqual(await fetchRun('nemesis/20261205-120110', 'old'), { data: { run: {} }, etag: 'def' });
   assert.equal(calls.at(-1)[0], '/api/ui/runs/nemesis/20261205-120110?since=old');
+
+  await fetchClient('2', 'warn', 'old');
+  assert.equal(calls.at(-1)[0], '/api/ui/clients/2?level=warn&since=old');
+  await fetchMetrics('2');
+  assert.equal(calls.at(-1)[0], '/api/ui/clients/2/metrics?');
 
   answer(null, { status: 304 });
   assert.equal(await fetchState('abc'), null);

@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import * as parts from '../../../../server/assets/client-views.js';
+
+const NOW = Date.parse('2026-12-05T12:00:00Z');
+const SETTINGS = { max_workers: null, projects: ['*'], paused: false, mem_floor_pct: 12, offline_buffer_min: 60, batch_size_override: null, auto_update: true };
+
+const page = (change = {}, client = {}) => ({
+  client: { id: 1, name: 'attic-laptop', state: 'online', on_target: true, settings: SETTINGS, metrics: { mem_total_mb: 8192, disk_free_mb: 40960 }, ...client },
+  agent_target: null, auto: { workers: 16, worker_budget_mb: 300 },
+  projects: [{ name: 'nemesis', title: 'Nemesis: Retaliation' }, { name: 'robinson', title: null }],
+  info: { enrolled_at: '2026-12-01T10:00:00Z', hostname: 'DESKTOP-1', os: 'linux', arch: 'x86_64', wsl: true, cpus: 8, threads: 16, mem_total_mb: 8192,
+    php_version: '8.4.14', mysql_version: null, user: 'pavel' },
+  running: [], events: [], commands: [], ...change,
+});
+
+const text = (html) => String(html).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+const has = (shown, ...wanted) => wanted.forEach((part) => assert.ok(shown.includes(part), `"${part}" in "${shown}"`));
+
+test('running games', () => {
+  const row = { job: 7, run: 'nemesis/20261205-110000', name: '5p coop, seed 7', pid: 4242, rss_mb: 143.5, started_at: '2026-12-05T11:59:20Z' };
+  const shown = parts.running(page({ running: [row, { ...row, job: 9, run: null, name: null }] }), NOW);
+  has(text(shown), '5p coop, seed 7 nemesis/20261205-110000 40 s ago 144 MB 4242', 'Job 9 Not on this server');
+  assert.match(String(shown), /href="\/runs\/nemesis\/20261205-110000"/);
+  assert.equal(text(parts.running(page(), NOW)), 'None right now.');
+  assert.match(text(parts.running(page({}, { state: 'lost' }), NOW)), /attic-laptop is lost/);
+});
+
+test('the settings form shows what is set', () => {
+  const inputs = (data) => [...String(parts.settings(data)).matchAll(/<input[^>]*>/g)].map((m) => m[0].replace(/\s+/g, ' '));
+  const auto = inputs(page());
+  assert.match(auto[0], /value="auto" checked/);
+  assert.match(auto[2], /name="max_workers".*value="16"/);
+  assert.match(auto[3], /value="\*" checked/);
+  assert.match(auto[4], /value="nemesis" checked disabled/);
+  has(text(parts.settings(page())), 'Automatic: 16 on this computer', '300 MB each', 'Nemesis: Retaliation', 'robinson');
+
+  const fixed = inputs(page({}, { settings: { ...SETTINGS, max_workers: 0, projects: ['robinson'], paused: true, auto_update: false } }));
+  assert.doesNotMatch(fixed[0], /checked/);
+  assert.match(fixed[1], /value="fixed" checked/);
+  assert.match(fixed[2], /value="0"/);
+  assert.deepEqual(fixed.slice(3, 6).map((i) => / checked/.test(i)), [false, false, true]);
+  assert.deepEqual(fixed.slice(-2).map((i) => / checked/.test(i)), [true, false]);
+});
+
+test('only what the form changed is sent', () => {
+  const form = (change = {}) => {
+    const data = new FormData();
+    const fields = { workers: 'auto', max_workers: '16', projects: ['*'], mem_floor_pct: '12', offline_buffer_min: '60', auto_update: 'yes', ...change };
+    for (const [key, value] of Object.entries(fields)) {
+      for (const one of [value].flat()) if (one !== null) data.append(key, one);
+    }
+    return data;
+  };
+  assert.deepEqual(parts.settingsChange(form(), SETTINGS), {});
+  assert.deepEqual(parts.settingsChange(form({ workers: 'fixed', max_workers: '4' }), SETTINGS), { max_workers: 4 });
+  assert.deepEqual(parts.settingsChange(form(), { ...SETTINGS, max_workers: 4 }), { max_workers: null });
+  assert.deepEqual(parts.settingsChange(form({ projects: [], paused: 'yes', auto_update: null, mem_floor_pct: '20', offline_buffer_min: '0' }), SETTINGS),
+    { projects: [], mem_floor_pct: 20, offline_buffer_min: 0, paused: true, auto_update: false });
+  assert.deepEqual(parts.settingsChange(form({ projects: ['a', 'b'] }), { ...SETTINGS, projects: ['b', 'a'] }), {}, 'the order means nothing');
+});
+
+test('saving says when the client follows', () => {
+  assert.equal(parts.settingsSaved(page().client), 'Saved. attic-laptop follows within 5 seconds');
+  assert.match(parts.settingsSaved(page({}, { state: 'offline' }).client), /is offline, and follows when it is back/);
+});
+
+test('command buttons, and the question before the costly ones', () => {
+  const kinds = (data) => [...String(parts.buttons(data)).matchAll(/data-command="([^"]+)"/g)].map((m) => m[1]);
+  const byHand = ['drain', 'undrain', 'flush_spool', 'collect_diagnostics', 'purge_workspace', 'restart_mysql', 'restart_agent'];
+  assert.deepEqual(kinds(page()), byHand);
+  const behind = page({ agent_target: '0.2.0' }, { on_target: false });
+  assert.deepEqual(kinds(behind), [...byHand, 'update_agent']);
+  has(text(parts.buttons(behind)), 'Update agent to 0.2.0');
+
+  const { client } = page();
+  assert.deepEqual([...byHand, 'update_agent'].filter((kind) => parts.commandQuestion(kind, client) !== null), ['purge_workspace', 'restart_mysql', 'restart_agent']);
+  assert.equal(parts.commandQuestion('restart_mysql', client).title, 'Restart MySQL on attic-laptop?');
+  assert.equal(parts.commandSent('drain', client), 'Drain: attic-laptop gets it within 5 seconds');
+  assert.match(parts.commandSent('drain', { ...client, state: 'lost' }), /gets it when it is back/);
+});
+
+test('commands and their answers', () => {
+  const command = { id: 1, kind: 'drain', created_at: '2026-12-05T11:00:00Z', sent_at: null, acked_at: null, outcome: null };
+  const shown = text(parts.commands(page({ commands: [
+    command, { ...command, sent_at: 'x' }, { ...command, outcome: 'done' }, { ...command, kind: 'from_the_future', outcome: 'failed: <why>' },
+  ] }), NOW));
+  has(shown, 'Waiting for its next heartbeat', 'Sent, no answer yet', 'Done', 'from_the_future', 'Failed: &lt;why&gt;');
+  assert.match(text(parts.commands(page(), NOW)), /No command/);
+});
+
+test('events', () => {
+  const event = { id: 1, at: '2026-12-05T11:00:00Z', level: 'warn', kind: 'mem_low', text: 'Backing off' };
+  const shown = String(parts.events([event, { ...event, level: 'info', kind: 'diagnostics', text: 'free -m\n<x>' }, { ...event, level: 'error' }], 'info', NOW));
+  has(text(shown), 'warning , mem_low Backing off', 'error , mem_low');
+  assert.match(shown, /<pre>free -m\n&lt;x&gt;<\/pre>/);
+  assert.doesNotMatch(shown, /The latest/);
+  assert.match(text(parts.events([event], 'info', NOW, 1)), /The latest 1\./);
+  assert.deepEqual(['info', 'warn', 'error'].map((level) => text(parts.events([], level, NOW))), ['No events yet.', 'No warnings or errors.', 'No errors.']);
+});
+
+test('the computer and its ssh command', () => {
+  const shown = text(parts.computer(page(), NOW));
+  has(shown, 'ssh pavel@attic-laptop', 'Linux in WSL, x86_64', '8 cores, 16 threads', '8.0 GB', 'Free disk 40.0 GB', 'Not found by the agent', 'Tue 1 Dec');
+  assert.doesNotMatch(shown, /hasn’t said|Windows/);
+
+  const host = page({}, { metrics: { disk_free_mb: 0, host: { mem_avail_mb: 3072, mem_total_mb: 16384 } } });
+  has(text(parts.computer(host, NOW)), 'Windows memory 3.0 of 16.0 GB available');
+
+  const old = text(parts.computer(page({ info: { enrolled_at: '2026-12-01T10:00:00Z' } }, { metrics: null }), NOW));
+  has(old, 'ssh attic-laptop', 'hasn’t said which user', 'System Unknown', 'Memory Unknown');
+  assert.doesNotMatch(old, /Free disk/);
+});

@@ -31,6 +31,9 @@ export function gameTime(ms) {
   return s % 60 === 0 ? `${s / 60} min` : `${Math.floor(s / 60)} min ${s % 60} s`;
 }
 
+/** MB of one process: "144 MB" */
+export const mb = (n) => `${count(Math.round(n))} MB`;
+
 /** @param iso a time from the server @param now ms, by the server's clock */
 export const ago = (iso, now) => `${duration((now - Date.parse(iso)) / 1000)} ago`;
 
