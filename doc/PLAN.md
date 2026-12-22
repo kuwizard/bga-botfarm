@@ -18,13 +18,13 @@ next one starts.** Each instance reads §0–§4, its own block's section and th
 names. It asks the open questions its commit depends on (§11) before writing code. When it finishes,
 it updates the "Current position" line below.
 
-**Previously:** E6 done (durable spools, restart recovery, measured throughput, offline-hours scheduling, `flush_spool`; `tests/Integration/FarmTest.php` with two real agents and a 10 s server outage; the offline cap and `rate_per_min` changed §4). Before it, E5 done (`agent/src/Guard`: `MemoryGuard` and `Diagnostics`; memory-sized auto targets using the new optional `settings.worker_budget_mb`, pressure/swap back-off, critical worker kills with `memory` results, recovery, self-pause after 3 kills in 10 min, previous-boot OOM events, non-blocking diagnostics; §4.3 changed for the derived budget). Before it, E4 done (`agent/src/Workers`: `Pool`, `Work`, `Outbox`, `WorkerProcess`, `WorkerSpec`; `agent/src/Tasks` and `curl_multi`, so no HTTP call or bundle stops the loop; `cancel_jobs`, `drain`, `undrain`; §4.3's lease reply gained `attempt`; only the game being played is blamed for a crash; E3's `vendor` link replaced by hard links, see §7.2; checked with 5 real Nemesis games on the Mac). Before it, E3 done (`agent/src/Workspace`: `Workspaces` (`ensure`, `ready`, `gc`, `purge`, `checkDisk`) and `WorkspaceException`; `HttpClient::download` and `ServerApi::download` with `Range` resume; `Requirements` moved from `server/` to `common/`; the heartbeat's `projects_ready` is filled, `purge_workspace` works, a short disk is an event; no contract changed). Before it, E2 done (`agent/src/Mysql`: `MysqlManager` (start, stop, restart, health every 10 s with a restart after 3 misses), `MysqlLocator`, `MysqlPaths`, `MysqlBinary`, `MysqliProbe`; `botfarm-agent mysql start|status|stop|restart`; `run` starts MySQL if none answers and handles `restart_mysql`; enroll sends `mysql_version`; `System` gained `kill`, `isDir`, `isExecutable`, `ensureDir`, `deleteFile`; no contract changed). Before it, E1 done (`agent/src`: `Agent` loop with heartbeat every 5 s, backoff 1…30 s, the goodbye on SIGTERM/SIGINT; `Metrics\MetricsCollector` + `Parse` for Linux `/proc` and macOS `sysctl`/`vm_stat`/`ps`, `HostSampler` for WSL's Windows memory; `Cli\AgentCli` with `enroll|run|status`; `agent/bin/botfarm-agent`; no contract changed). Before it, D3 done (in the Nemesis repo: `botfarm.json`; `composer.json` path repo `../bga-botfarm/packages/bot-kit`; `RandomPlayTest` through `FarmCases`, `MemoryHygiene`, `FarmResults` + `FailureReport`; `BotRuns::entry`; §4.2 gained `entry.branches`, which `Exporter::lines` writes out). Before it, D2 done (`packages/bot-kit`: `FailureReport::fromThrowable` builds §4.6 from an exception and the game's context; `MemoryHygiene`: `afterMove`, `startGame`, `peakMb`). Before it, D1 done (`packages/bot-kit`: `FarmCases`, `FarmResults`, `JobFile`, `Cli`, `bin/botfarm-kit list`; its own `composer.json`, no dependency on the rest of the repo). Before it, C4 done (`server/src/Export`: `Exporter`; `server/src/Import`: `Importer`, `LegacyFailure`;
+**Previously:** F1 done (`Api\UiApi`: `GET /api/ui/state` and every action; `Ui\State`, `Ui\Sync`, `Clients\ClientService`, `Releases\TargetVersion`, `Store\Clusters`; `RunService::on`, `restartOnCurrent`, `setPriority`, `setClients`; migration 002; the new error code `refused` and §4.7's migration note changed §4). Before it, E6 done (durable spools, restart recovery, measured throughput, offline-hours scheduling, `flush_spool`; `tests/Integration/FarmTest.php` with two real agents and a 10 s server outage; the offline cap and `rate_per_min` changed §4). Before it, E5 done (`agent/src/Guard`: `MemoryGuard` and `Diagnostics`; memory-sized auto targets using the new optional `settings.worker_budget_mb`, pressure/swap back-off, critical worker kills with `memory` results, recovery, self-pause after 3 kills in 10 min, previous-boot OOM events, non-blocking diagnostics; §4.3 changed for the derived budget). Before it, E4 done (`agent/src/Workers`: `Pool`, `Work`, `Outbox`, `WorkerProcess`, `WorkerSpec`; `agent/src/Tasks` and `curl_multi`, so no HTTP call or bundle stops the loop; `cancel_jobs`, `drain`, `undrain`; §4.3's lease reply gained `attempt`; only the game being played is blamed for a crash; E3's `vendor` link replaced by hard links, see §7.2; checked with 5 real Nemesis games on the Mac). Before it, E3 done (`agent/src/Workspace`: `Workspaces` (`ensure`, `ready`, `gc`, `purge`, `checkDisk`) and `WorkspaceException`; `HttpClient::download` and `ServerApi::download` with `Range` resume; `Requirements` moved from `server/` to `common/`; the heartbeat's `projects_ready` is filled, `purge_workspace` works, a short disk is an event; no contract changed). Before it, E2 done (`agent/src/Mysql`: `MysqlManager` (start, stop, restart, health every 10 s with a restart after 3 misses), `MysqlLocator`, `MysqlPaths`, `MysqlBinary`, `MysqliProbe`; `botfarm-agent mysql start|status|stop|restart`; `run` starts MySQL if none answers and handles `restart_mysql`; enroll sends `mysql_version`; `System` gained `kill`, `isDir`, `isExecutable`, `ensureDir`, `deleteFile`; no contract changed). Before it, E1 done (`agent/src`: `Agent` loop with heartbeat every 5 s, backoff 1…30 s, the goodbye on SIGTERM/SIGINT; `Metrics\MetricsCollector` + `Parse` for Linux `/proc` and macOS `sysctl`/`vm_stat`/`ps`, `HostSampler` for WSL's Windows memory; `Cli\AgentCli` with `enroll|run|status`; `agent/bin/botfarm-agent`; no contract changed). Before it, D3 done (in the Nemesis repo: `botfarm.json`; `composer.json` path repo `../bga-botfarm/packages/bot-kit`; `RandomPlayTest` through `FarmCases`, `MemoryHygiene`, `FarmResults` + `FailureReport`; `BotRuns::entry`; §4.2 gained `entry.branches`, which `Exporter::lines` writes out). Before it, D2 done (`packages/bot-kit`: `FailureReport::fromThrowable` builds §4.6 from an exception and the game's context; `MemoryHygiene`: `afterMove`, `startGame`, `peakMb`). Before it, D1 done (`packages/bot-kit`: `FarmCases`, `FarmResults`, `JobFile`, `Cli`, `bin/botfarm-kit list`; its own `composer.json`, no dependency on the rest of the repo). Before it, C4 done (`server/src/Export`: `Exporter`; `server/src/Import`: `Importer`, `LegacyFailure`;
 `farm export|import`; the ticker exports every tick; §4.1 gained `results.import`). Before it, C3 done (`server/src/Runs`: `RunService`, `GameLister`/`ProcessGameLister`, `RunOptions`; `farm run|stop|pause|resume`). Before it, C2 done (`server/src/Bundles`: `Snapshotter`, `Bundler`, `CodeBundles`, `Pruner`;
 `Api/BundleApi` serves the two download URLs). Before it, C1 done (`server/src/Projects`: `Manifest`, `SplitExpression`, `ProjectRegistry`;
 `farm project add|list|show|refresh`; §4.1 gained its validation and defaults). Before it, B5 done (`server/src/Service`: `Ticker`, `Serve` (one `php -S` per
 address), `ServerCli` (`bin/botfarm-server start|stop|status|install-launchd|uninstall-launchd|
 serve|tick`), `Caffeinate`, `Launchd`; `Notify` interface; `/` placeholder; D-BF-11 extended to
-sleep, §4.4 and §4.7 updated). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11). Q-BF-11 answered 2026-12-06. The **Milestone 1** check with Pavel (§12) was done before E5. Next: commit F1 (G1 and H1 can start too).
+sleep, §4.4 and §4.7 updated). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11). Q-BF-11 answered 2026-12-06. The **Milestone 1** check with Pavel (§12) was done before E5. Next: commit F2 (G1 and H1 can start too).
 
 **Current position:** E7 is complete: `farm agent publish`, the release download, the agent's self-update with `self-test`, `update_agent`/`restart_agent`, and the launcher with its rollback (§7.7, *As built*). §4.3 gained the client setting `auto_update`. `tests/Integration/SelfUpdateTest.php` runs a real server, launcher and agent through an update and a rollback. Not tried yet under systemd or WSL (H2).
 
@@ -566,6 +566,9 @@ The server's processes (B5) keep their state there too: `started_at` (when `serv
 the ticker saw the Mac wake: D-BF-11's grace counts from it), `ticker.last_tick`,
 `ticker.caffeinate_pid`, and `server.listen` (`{"<address>:<port>": <pid>}` of the running `php -S`
 listeners).
+**Migration 002** (F1) adds triggers on `runs`, `jobs` (its `state`), `clients`, `events`, `projects` and
+`clusters` that raise `ui.changes` in `server_meta` on every write (§8, the state's ETag), and the indexes
+`results_received(received_at)` and `events_client(client_id, id)`. `ui.last_sync` is the last Sync's report.
 
 ### 4.8 Wire details (fixed in A2, `common/src/Protocol`)
 
@@ -590,7 +593,8 @@ Details §4.2–§4.3 leave open, as the DTOs implement them:
   the contract; the message starts with the bad field's path), `unauthorized` (401, the bearer
   token is missing or unknown, or the client is retired), `forbidden` (403, a UI request from
   outside localhost and `100.64.0.0/10`, or a cross-site write: a non-GET whose `Origin` isn't the
-  server), `not_found` (404), `method_not_allowed` (405, with `Allow`), `internal` (500). Later
+  server), `not_found` (404), `method_not_allowed` (405, with `Allow`), `refused` (409, F1, the UI API only: a
+  valid request that can't be done now, such as pausing a finished run), `internal` (500). Later
   commits may add codes. Every reply carries `X-Request-Id`; the server log has it on every
   refused or failed request. An enroll token that is unknown, used or expired is `unauthorized`
   too (B3).
@@ -1267,6 +1271,42 @@ phone). Load the `frontend-design` skill before F2.
   
   Every action goes through the same services as the CLI. Tests: the shape of `state` against a
   seeded DB, and each action's effect.
+
+*As built (F1)* (`Api/UiApi`, `Ui/State`, `Ui/Sync`, `Clients/ClientService`, `Releases/TargetVersion`):
+- `GET /api/ui/state?since=<etag>&tz=<IANA zone>`: 304 when nothing changed. `tz` is the browser's
+  (`Intl.DateTimeFormat().resolvedOptions().timeZone`), for "games today"; UTC without it. Every key is
+  always there; null = unknown:
+  ```
+  {server: {time, started_at, last_tick}, agent_target,
+   totals: {games_per_min, games_today, active_runs, clients_online, clients},
+   projects: [{name, title, env_allowed[]}],
+   clients: [{id, name, location, state: online|lagging|lost|offline, restarting, paused, draining, updating,
+              memory_paused, last_seen, agent_version, on_target, settings: {all of them}, metrics: {§4.3}|null,
+              games_per_min, held, running, spooled, sparkline: [{minute, mem_avail_mb, swap_used_mb, workers, games}],
+              last_event: {at, level, kind, text}|null, last_warning}],
+   runs: [{id, project, code, status, priority, weight, seeds, env, only, clients, offline_hours, origin, note,
+           created_at, started_at, finished_at, total, counts: {pass, fail, error, leased, pending, cancelled},
+           by_client: [{client, pass, fail}], rate_per_min, eta, clusters: [{id, title, status, count}]}],
+   new_clusters: [{id, project, title, status, count, new, last_seen}], last_sync: {at, clients[], export}|null}
+  ```
+  Runs are the active ones, newest first, then the last 10 that ended. `by_client.client` null = imported.
+  `metrics` of a client that is gone are its last known ones. Clusters stay empty until G1.
+- **The ETag is one counter, not the max of several.** With a max, a bump of a lower counter changes nothing.
+  `ui.changes` is raised by SQL triggers (migration 002), so no writer can forget it. The ETag also hashes what
+  time alone changes: each client's status, and the minute (rates, sparklines).
+- **Run ids are two path segments**: `POST /api/ui/runs/<project>/<time>/stop`. Bodies: `priority {priority}`,
+  `clients {clients: [names]|null}`, `runs {project, seeds?, env?, only?, clients?, priority?, weight?,
+  offline_hours?, replace?, note?}`, `settings` (only the keys to change), `command {kind, project?}` (`project` for
+  `purge_workspace`), `update {version?, mode?}` (default: the target, `drain`), `agent/target {version|null}`. The
+  rest need no body. A bad field is 400, something that doesn't apply is 409 `refused` with the CLI's message.
+- `restart-on-current` stops **all** the project's active runs, as `--replace` does, not only the one clicked.
+- `retire` gives the client's games back to the queue; its token gets 401 from then on.
+- `sync` counts only what is in the database already: what the clients upload in answer is exported by the
+  ticker seconds later. `Exporter` now reads, appends and marks each chunk in one write transaction, so Sync,
+  the ticker and `farm export` at the same moment can't write a line twice.
+- Measured: 216,500 results, 3 active runs (one of 25,000 games), 5 clients: the state takes 36 ms, the ETag 1 ms.
+- **For F4:** the worker target of `max_workers` null (auto) is computed by the agent (`MemoryGuard`) and isn't
+  in the heartbeat, so the state can't show it.
 
 **F2 · Overview page** (`/`).
 - **Top bar**: total games/min, games done today, active runs, clients online / total, and a

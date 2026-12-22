@@ -284,6 +284,18 @@ final class Jobs
         return $counts;
     }
 
+    /** @return array<int, int> jobs leased right now per client id; clients with none are left out */
+    public function leasedCountsByClient(): array
+    {
+        $counts = [];
+        foreach ($this->store->all("SELECT client_id, COUNT(*) AS n FROM jobs WHERE state = 'leased' GROUP BY client_id") as $row) {
+            $row = new Row($row, 'jobs');
+            $counts[$row->int('client_id')] = $row->int('n');
+        }
+
+        return $counts;
+    }
+
     /** @return list<int> the run's jobs in that state, by id */
     public function idsInState(string $runId, JobState $state): array
     {

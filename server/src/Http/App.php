@@ -10,8 +10,12 @@ use Botfarm\Common\SystemClock;
 use Botfarm\Server\Api\AgentApi;
 use Botfarm\Server\Api\BundleApi;
 use Botfarm\Server\Api\ReleaseApi;
+use Botfarm\Server\Api\UiApi;
 use Botfarm\Server\Bundles\BundleStore;
 use Botfarm\Server\Releases\ReleaseStore;
+use Botfarm\Server\Runs\GameLister;
+use Botfarm\Server\Runs\ProcessGameLister;
+use Botfarm\Server\Runs\RunService;
 use Botfarm\Server\Store\Clients;
 use Botfarm\Server\Store\Migrator;
 use Botfarm\Server\Store\Store;
@@ -37,15 +41,16 @@ final class App
      * The app on a given store. Later commits register their endpoints here.
      *
      * @param ?\Closure(): string $requestId a fixed id in tests
-     * @param ?BundleStore $bundles where the tarballs are; without it the download endpoints aren't there
+     * @param ?BundleStore $bundles where the tarballs are; without it the download endpoints and the UI API aren't there
      * @param ?ReleaseStore $releases the same for the agent releases
      */
-    public static function create(Store $store, Log $log, Clock $clock, string $assetsDir = self::ASSETS, ?\Closure $requestId = null, ?BundleStore $bundles = null, ?ReleaseStore $releases = null): self
+    public static function create(Store $store, Log $log, Clock $clock, string $assetsDir = self::ASSETS, ?\Closure $requestId = null, ?BundleStore $bundles = null, ?ReleaseStore $releases = null, GameLister $lister = new ProcessGameLister()): self
     {
         $router = new Router();
         AgentApi::register($router, $store, $clock);
         if ($bundles !== null) {
             BundleApi::register($router, $store, $bundles);
+            UiApi::register($router, $store, $clock, $log, RunService::on($store, $clock, $bundles, $lister));
         }
         if ($releases !== null) {
             ReleaseApi::register($router, $store, $releases);

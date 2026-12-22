@@ -5,14 +5,10 @@ declare(strict_types=1);
 namespace Botfarm\Server\Releases;
 
 use Botfarm\Common\Clock;
-use Botfarm\Common\Protocol\EventLevel;
 use Botfarm\Server\Bundles\BundleException;
 use Botfarm\Server\Bundles\Command;
 use Botfarm\Server\Bundles\Packed;
 use Botfarm\Server\Bundles\Snapshotter;
-use Botfarm\Server\Clients\Heartbeats;
-use Botfarm\Server\Store\Events;
-use Botfarm\Server\Store\Meta;
 use Botfarm\Server\Store\Record\Release;
 use Botfarm\Server\Store\Releases;
 use Botfarm\Server\Store\Store;
@@ -76,8 +72,7 @@ final class Publisher
             $release = $this->releases->get($version) ?? throw new \LogicException("Release {$version} vanished after it was registered");
         }
         if ($target) {
-            (new Meta($this->store))->set(Heartbeats::TARGET_KEY, $version);
-            (new Events($this->store))->add(null, null, EventLevel::Info, 'agent_target', "Clients should run agent {$version}", $this->clock->now());
+            (new TargetVersion($this->store, $this->clock))->set($release);
         }
 
         return [$release, $built];

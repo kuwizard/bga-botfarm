@@ -42,6 +42,18 @@ final class Events
         return array_map(Event::fromRow(...), $this->store->all($sql, $params));
     }
 
+    /** @param list<EventLevel> $levels empty = any */
+    public function last(int $clientId, array $levels = []): ?Event
+    {
+        $where = $levels === [] ? '' : ' AND level IN (' . Store::placeholders(count($levels)) . ')';
+        $row = $this->store->one(
+            "SELECT * FROM events WHERE client_id = ?{$where} ORDER BY id DESC LIMIT 1",
+            [$clientId, ...array_map(static fn(EventLevel $l): string => $l->value, $levels)],
+        );
+
+        return $row === null ? null : Event::fromRow($row);
+    }
+
     /**
      * The latest event of a client with one of these kinds, e.g. whether its last word on being
      * lost was `client_lost` or `client_back`.

@@ -1,0 +1,289 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Botfarm\Server\Ui;
+
+use Botfarm\Common\Clock;
+use Botfarm\Common\Json;
+use Botfarm\Common\Protocol\EventLevel;
+use Botfarm\Common\Time;
+use Botfarm\Server\Clients\ClientService;
+use Botfarm\Server\Clients\ClientState;
+use Botfarm\Server\Clients\ClientStatus;
+use Botfarm\Server\Clients\Heartbeats;
+use Botfarm\Server\Releases\TargetVersion;
+use Botfarm\Server\Service\Ticker;
+use Botfarm\Server\Store\Clients;
+use Botfarm\Server\Store\Clusters;
+use Botfarm\Server\Store\Codes;
+use Botfarm\Server\Store\Events;
+use Botfarm\Server\Store\Jobs;
+use Botfarm\Server\Store\Meta;
+use Botfarm\Server\Store\Metrics;
+use Botfarm\Server\Store\Projects;
+use Botfarm\Server\Store\Record\Client;
+use Botfarm\Server\Store\Record\Event;
+use Botfarm\Server\Store\Record\MetricMinute;
+use Botfarm\Server\Store\Record\Project;
+use Botfarm\Server\Store\Record\Run;
+use Botfarm\Server\Store\Results;
+use Botfarm\Server\Store\Runs;
+use Botfarm\Server\Store\RunStatus;
+use Botfarm\Server\Store\Store;
+
+/**
+ * Everything the overview page needs, in one JSON (F1; the shape is in PLAN.md §8, "As built").
+ *
+ * The page polls it every 2 s, so it has an {@see etag()} that is much cheaper than the state itself.
+ */
+final class State
+{
+    /** `server_meta`: goes up on every write shown here (the triggers of migration 002). */
+    public const string CHANGES_KEY = 'ui.changes';
+
+    public const int RATE_WINDOW_S = 600;
+    public const int SPARKLINE_MIN = 60;
+    public const int FINISHED_RUNS = 10;
+    public const int TOP_CLUSTERS = 3;
+    public const int NEW_CLUSTERS = 20;
+
+    private readonly Meta $meta;
+    private readonly Clients $clients;
+    private readonly Runs $runs;
+    private readonly Jobs $jobs;
+    private readonly Results $results;
+    private readonly Events $events;
+    private readonly Metrics $metrics;
+    private readonly Clusters $clusters;
+    private readonly Codes $codes;
+
+    public function __construct(private readonly Store $store, private readonly Clock $clock)
+    {
+        $this->meta = new Meta($store);
+        $this->clients = new Clients($store);
+        $this->runs = new Runs($store);
+        $this->jobs = new Jobs($store);
+        $this->results = new Results($store);
+        $this->events = new Events($store);
+        $this->metrics = new Metrics($store);
+        $this->clusters = new Clusters($store);
+        $this->codes = new Codes($store);
+    }
+
+    /**
+     * Changes whenever the state would: with any write to it, and with what time alone changes, which
+     * is a client going quiet (its status) and the windows of the rates and sparklines (the minute).
+     *
+     * Read it **before** {@see toArray()}: a write in between then shows up in the next poll, instead of
+     * hiding behind an ETag that already counts it.
+     */
+    public function etag(\DateTimeZone $zone): string
+    {
+        $now = $this->clock->now();
+        $startedAt = Sync::serverStart($this->meta, $now);
+        $parts = [
+            $this->meta->get(self::CHANGES_KEY),
+            Metrics::minute($now),
+            $zone->getName(),
+            $this->meta->get(Ticker::STARTED_KEY),
+            $this->meta->get(Heartbeats::TARGET_KEY),
+            $this->meta->get(Sync::LAST_KEY),
+        ];
+        foreach ($this->clients->all() as $client) {
+            $status = ClientStatus::of($client, $now, $startedAt);
+            $parts[] = [$client->id, $status->state->value, $status->restarting];
+        }
+
+        return substr(sha1(Json::encode($parts, 'state etag')), 0, 16);
+    }
+
+    /**
+     * @param \DateTimeZone $zone the viewer's, for "today"
+     * @return array<string, mixed>
+     */
+    public function toArray(\DateTimeZone $zone): array
+    {
+        $now = $this->clock->now();
+        $startedAt = Sync::serverStart($this->meta, $now);
+        $target = (new TargetVersion($this->store, $this->clock))->get()?->version;
+        $projects = [];
+        foreach ((new Projects($this->store))->all() as $project) {
+            $projects[$project->id] = $project;
+        }
+        $clients = $this->clients($now, $startedAt, $target);
+        $runs = $this->runs($now, $projects);
+        $active = array_filter($runs, static fn(array $run): bool => $run['finished_at'] === null);
+        $lastSync = $this->meta->get(Sync::LAST_KEY);
+
+        return [
+            'server' => ['time' => Time::format($now), 'started_at' => Time::format($startedAt), 'last_tick' => $this->meta->get(Ticker::LAST_TICK_KEY)],
+            'agent_target' => $target,
+            'totals' => [
+                'games_per_min' => round(array_sum(array_column($active, 'rate_per_min')), 1),
+                'games_today' => array_sum($this->results->countsSince($now->setTimezone($zone)->setTime(0, 0))),
+                'active_runs' => count($active),
+                'clients_online' => count(array_filter($clients, static fn(array $c): bool => $c['state'] === ClientState::Online->value)),
+                'clients' => count($clients),
+            ],
+            'projects' => array_map(self::project(...), array_values($projects)),
+            'clients' => $clients,
+            'runs' => $runs,
+            'new_clusters' => $this->clusters->withNewFailures($now->modify('-24 hours'), self::NEW_CLUSTERS),
+            'last_sync' => $lastSync === null ? null : self::lastSync($lastSync),
+        ];
+    }
+
+    /** @return array<string, mixed> the report as Sync answered it: no errors is `{}` there, and must not become `[]` */
+    private static function lastSync(string $json): array
+    {
+        $report = Json::decodeObject($json, 'the last sync');
+        if (is_array($report['export'] ?? null)) {
+            $report['export']['errors'] = (object) ($report['export']['errors'] ?? []);
+        }
+
+        return $report;
+    }
+
+    /** @return array{name: string, title: ?string, env_allowed: list<mixed>} what the "New run" form needs */
+    private static function project(Project $project): array
+    {
+        $bot = $project->manifest['bot'] ?? null;
+        $allowed = is_array($bot) ? ($bot['env_allowed'] ?? null) : null;
+
+        return ['name' => $project->name, 'title' => $project->title, 'env_allowed' => is_array($allowed) ? array_values($allowed) : []];
+    }
+
+    /** @return list<array<string, mixed>> by name, without the retired ones */
+    private function clients(\DateTimeImmutable $now, \DateTimeImmutable $startedAt, ?string $target): array
+    {
+        $held = $this->jobs->leasedCountsByClient();
+        $since = $now->modify('-' . self::SPARKLINE_MIN . ' minutes');
+
+        return array_map(function (Client $client) use ($now, $startedAt, $target, $held, $since): array {
+            $status = ClientStatus::of($client, $now, $startedAt);
+            $heartbeat = $client->lastHeartbeat ?? [];
+            // The last heartbeat of a client that is gone says what it did then, not what it does now
+            $isHere = in_array($status->state, [ClientState::Online, ClientState::Lagging], true);
+
+            return [
+                'id' => $client->id,
+                'name' => $client->name,
+                'location' => $client->location,
+                'state' => $status->state->value,
+                'restarting' => $status->restarting,
+                'paused' => $status->paused,
+                'draining' => $status->draining,
+                'updating' => $status->updating,
+                'memory_paused' => $status->memoryPaused,
+                'last_seen' => self::time($client->lastSeen),
+                'agent_version' => $client->agentVersion,
+                'on_target' => $target === null || $client->agentVersion === $target,
+                'settings' => ClientService::settingsOf($client),
+                'metrics' => $heartbeat['metrics'] ?? null,
+                'games_per_min' => $isHere ? round($this->clients->ratePerMinute($client) ?? 0.0, 1) : 0.0,
+                'held' => $held[$client->id] ?? 0,
+                'running' => $isHere && is_array($heartbeat['running'] ?? null) ? count($heartbeat['running']) : 0,
+                'spooled' => $heartbeat['spooled'] ?? 0,
+                'sparkline' => array_map(self::minute(...), $this->metrics->forClient($client->id, $since)),
+                'last_event' => self::event($this->events->last($client->id)),
+                'last_warning' => self::event($this->events->last($client->id, [EventLevel::Warn, EventLevel::Error])),
+            ];
+        }, $this->clients->all());
+    }
+
+    /**
+     * The active runs, newest first, then the last {@see FINISHED_RUNS} that ended.
+     *
+     * @param array<int, Project> $projects by id
+     * @return list<array<string, mixed>>
+     */
+    private function runs(\DateTimeImmutable $now, array $projects): array
+    {
+        $runs = [
+            ...$this->runs->all([RunStatus::Queued, RunStatus::Running, RunStatus::Paused, RunStatus::Stopping]),
+            ...$this->runs->recentlyFinished(self::FINISHED_RUNS),
+        ];
+        $ids = array_map(static fn(Run $run): string => $run->id, $runs);
+        $tallies = $this->results->tallies($ids);
+        $clusters = $this->clusters->ofRuns($ids);
+        $recent = $this->results->countsSince($now->modify('-' . self::RATE_WINDOW_S . ' seconds'));
+        $names = [Results::IMPORTED_CLIENT => null];
+        foreach ($this->clients->all(withRetired: true) as $client) {
+            $names[$client->id] = $client->name;
+        }
+
+        return array_map(function (Run $run) use ($now, $projects, $tallies, $clusters, $recent, $names): array {
+            $byClient = $tallies[$run->id] ?? [];
+            $states = $this->jobs->countsByState($run->id);
+            $rate = $run->finishedAt === null ? self::rate($run, $recent[$run->id] ?? 0, $now) : 0.0;
+            $left = $states['pending'] + $states['leased'];
+
+            return [
+                'id' => $run->id,
+                'project' => $projects[$run->projectId]->name,
+                'code' => $this->codes->get($run->codeId)?->code,
+                'status' => $run->status->value,
+                'priority' => $run->priority,
+                'weight' => $run->weight,
+                'seeds' => $run->seeds,
+                'env' => (object) $run->env,
+                'only' => $run->onlyFilter,
+                'clients' => $run->clients,
+                'offline_hours' => $run->offlineHours,
+                'origin' => $run->origin,
+                'note' => $run->note,
+                'created_at' => self::time($run->createdAt),
+                'started_at' => self::time($run->startedAt),
+                'finished_at' => self::time($run->finishedAt),
+                'total' => $run->total,
+                'counts' => [
+                    'pass' => array_sum(array_column($byClient, 'pass')),
+                    'fail' => array_sum(array_column($byClient, 'fail')),
+                    'error' => $states['error'],
+                    'leased' => $states['leased'],
+                    'pending' => $states['pending'],
+                    'cancelled' => $states['cancelled'],
+                ],
+                'by_client' => array_map(
+                    static fn(int $id, array $n): array => ['client' => $names[$id] ?? null, ...$n],
+                    array_keys($byClient),
+                    $byClient,
+                ),
+                'rate_per_min' => round($rate, 1),
+                'eta' => $run->status === RunStatus::Running && $rate > 0.0
+                    ? self::time($now->modify('+' . (int) ceil($left / $rate * 60) . ' seconds'))
+                    : null,
+                'clusters' => array_slice($clusters[$run->id] ?? [], 0, self::TOP_CLUSTERS),
+            ];
+        }, $runs);
+    }
+
+    /** Games a minute over the last 10 min, or since the start when that is more recent (at least a minute). */
+    private static function rate(Run $run, int $games, \DateTimeImmutable $now): float
+    {
+        $age = $run->startedAt === null ? 0 : $now->getTimestamp() - $run->startedAt->getTimestamp();
+
+        return $games * 60 / max(60, min(self::RATE_WINDOW_S, $age));
+    }
+
+    /** @return array<string, mixed> */
+    private static function minute(MetricMinute $m): array
+    {
+        return [
+            'minute' => Time::format($m->minute), 'mem_avail_mb' => $m->memAvailMb, 'swap_used_mb' => $m->swapUsedMb,
+            'workers' => $m->workers, 'games' => $m->games ?? 0,
+        ];
+    }
+
+    /** @return ?array<string, mixed> */
+    private static function event(?Event $event): ?array
+    {
+        return $event === null ? null : ['at' => Time::format($event->at), 'level' => $event->level->value, 'kind' => $event->kind, 'text' => $event->text];
+    }
+
+    private static function time(?\DateTimeImmutable $time): ?string
+    {
+        return $time === null ? null : Time::format($time);
+    }
+}

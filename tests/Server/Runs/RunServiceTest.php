@@ -351,4 +351,55 @@ final class RunServiceTest extends BundlesTestCase
         $this->expectExceptionObject(new RunError('No run nemesis/20200101-000000'));
         $this->service->stop('nemesis/20200101-000000');
     }
+
+    public function testRestartOnCurrentReplaysTheRunsGamesWithItsSettingsOnTheRepoAsItIsNow(): void
+    {
+        $this->enroll('attic-laptop');
+        $old = $this->service->create(new RunOptions(
+            'nemesis', '1-3', only: '3p', clients: ['attic-laptop'], priority: 4, weight: 2.0, offlineHours: 6.0, note: 'night',
+        ));
+        $this->write($this->repo, ['fix.php' => "<?php\n"]);
+        $this->clock->advance(60);
+
+        $new = $this->service->restartOnCurrent($old->run->id, 'ui');
+
+        self::assertSame([$old->run->id], $new->replaced);
+        self::assertSame(RunStatus::Stopped, $this->runs->get($old->run->id)?->status);
+        self::assertNotSame($old->code, $new->code);
+        $run = $new->run;
+        self::assertSame(['1-3', 3, '3p', ['attic-laptop'], 4, 2.0, 6.0, 'night', 'ui'], [
+            $run->seeds, $run->total, $run->onlyFilter, $run->clients, $run->priority, $run->weight, $run->offlineHours, $run->note, $run->origin,
+        ]);
+    }
+
+    public function testPriorityAndClientsChangeOnAnActiveRunOnly(): void
+    {
+        $this->enroll('attic-laptop');
+        $id = $this->service->create(new RunOptions('nemesis'))->run->id;
+
+        self::assertSame(-3, $this->service->setPriority($id, -3)->priority);
+        self::assertSame(['attic-laptop'], $this->service->setClients($id, ['attic-laptop'])->clients);
+        self::assertNull($this->service->setClients($id, null)->clients);
+
+        $this->service->stop($id);
+        $problems = [];
+        foreach ([
+            fn() => $this->service->setPriority($id, 1),
+            fn() => $this->service->setClients($id, null),
+            fn() => $this->service->setClients($id, []),
+            fn() => $this->service->setClients($id, ['nobody']),
+        ] as $change) {
+            try {
+                $change();
+            } catch (RunError $e) {
+                $problems[] = $e->getMessage();
+            }
+        }
+        self::assertSame([
+            "Cannot change the priority of {$id}: it is stopped",
+            "Cannot change the clients of {$id}: it is stopped",
+            '--clients is empty; leave it out to let any client play',
+            'No client named "nobody" (enrolled: attic-laptop)',
+        ], $problems);
+    }
 }

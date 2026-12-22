@@ -11,10 +11,6 @@ use Botfarm\Common\Time;
 use Botfarm\Server\Clients\Enrollment;
 use Botfarm\Server\Bundles\BundleException;
 use Botfarm\Server\Bundles\BundleStore;
-use Botfarm\Server\Bundles\Bundler;
-use Botfarm\Server\Bundles\CodeBundles;
-use Botfarm\Server\Bundles\Pruner;
-use Botfarm\Server\Bundles\Snapshotter;
 use Botfarm\Server\Export\Exporter;
 use Botfarm\Server\Http\App;
 use Botfarm\Server\Import\ImportError;
@@ -28,13 +24,8 @@ use Botfarm\Server\Runs\ProcessGameLister;
 use Botfarm\Server\Runs\RunError;
 use Botfarm\Server\Runs\RunOptions;
 use Botfarm\Server\Runs\RunService;
-use Botfarm\Server\Scheduler\RunLifecycle;
-use Botfarm\Server\Store\Clients;
-use Botfarm\Server\Store\Codes;
-use Botfarm\Server\Store\Jobs;
 use Botfarm\Server\Store\Projects;
 use Botfarm\Server\Store\Record\Project;
-use Botfarm\Server\Store\Runs;
 use Botfarm\Server\Store\Store;
 
 /**
@@ -291,22 +282,7 @@ final class Farm
 
     private function runService(): RunService
     {
-        $codes = new Codes($this->store);
-        $runs = new Runs($this->store);
-        $bundles = $this->bundleStore ?? new BundleStore(App::bundlesDir($this->env));
-
-        return new RunService(
-            $this->store,
-            $this->clock,
-            new ProjectRegistry(new Projects($this->store), $this->clock),
-            new CodeBundles(new Snapshotter(), new Bundler($bundles), $codes, $this->clock),
-            new Pruner($bundles, $codes, $runs),
-            $this->lister ?? new ProcessGameLister(),
-            new RunLifecycle($this->store),
-            $runs,
-            new Jobs($this->store),
-            new Clients($this->store),
-        );
+        return RunService::on($this->store, $this->clock, $this->bundleStore ?? new BundleStore(App::bundlesDir($this->env)), $this->lister ?? new ProcessGameLister());
     }
 
     /** Where the dashboard is: the URL clients use when it is set, this Mac's port otherwise. */

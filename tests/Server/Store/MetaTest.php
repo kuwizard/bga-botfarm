@@ -14,10 +14,10 @@ final class MetaTest extends StoreTestCase
         self::assertNull($meta->get('started_at'));
         $meta->set('started_at', '2026-12-05T12:00:00Z');
         $meta->set('started_at', '2026-12-05T13:00:00Z');
-        $meta->set('ui.theme', null);
-        $meta->set('ui_x', 'not under ui.');
+        $meta->set('look.theme', null);
+        $meta->set('look_x', 'not under look.');
         self::assertSame('2026-12-05T13:00:00Z', $meta->get('started_at'));
-        self::assertSame(['ui.theme' => null], $meta->withPrefix('ui.'));
+        self::assertSame(['look.theme' => null], $meta->withPrefix('look.'));
         $meta->delete('started_at');
         self::assertNull($meta->get('started_at'));
     }

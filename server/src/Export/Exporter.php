@@ -155,7 +155,13 @@ final class Exporter
         $files = 0;
         /** @var array<int, string> $clientNames */
         $clientNames = [];
-        while (($batch = $this->results->unexportedOf($project->id, self::CHUNK)) !== []) {
+        // Read, append and mark under the database's write lock: the ticker, `farm export` and the
+        // dashboard's Sync may run at the same moment, and each line must be written once
+        while ($this->store->transaction(function () use ($project, $directory, &$lines, &$files, &$clientNames): bool {
+            $batch = $this->results->unexportedOf($project->id, self::CHUNK);
+            if ($batch === []) {
+                return false;
+            }
             $text = '';
             $jobIds = [];
             foreach ($batch as $result) {
@@ -175,6 +181,10 @@ final class Exporter
                 throw new \RuntimeException("Cannot append to {$directory}/runs.jsonl");
             }
             $this->results->markExported($jobIds, $this->clock->now());
+
+            return true;
+        })) {
+            // the next chunk
         }
 
         return [$lines, $files];

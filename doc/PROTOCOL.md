@@ -295,6 +295,9 @@ The server's processes (B5) keep their state there too: `started_at` (when `serv
 the ticker saw the Mac wake: D-BF-11's grace counts from it), `ticker.last_tick`,
 `ticker.caffeinate_pid`, and `server.listen` (`{"<address>:<port>": <pid>}` of the running `php -S`
 listeners).
+**Migration 002** (F1) adds triggers on `runs`, `jobs` (its `state`), `clients`, `events`, `projects` and
+`clusters` that raise `ui.changes` in `server_meta` on every write (§8, the state's ETag), and the indexes
+`results_received(received_at)` and `events_client(client_id, id)`. `ui.last_sync` is the last Sync's report.
 
 ### 4.8 Wire details (fixed in A2, `common/src/Protocol`)
 
@@ -319,7 +322,8 @@ Details §4.2–§4.3 leave open, as the DTOs implement them:
   the contract; the message starts with the bad field's path), `unauthorized` (401, the bearer
   token is missing or unknown, or the client is retired), `forbidden` (403, a UI request from
   outside localhost and `100.64.0.0/10`, or a cross-site write: a non-GET whose `Origin` isn't the
-  server), `not_found` (404), `method_not_allowed` (405, with `Allow`), `internal` (500). Later
+  server), `not_found` (404), `method_not_allowed` (405, with `Allow`), `refused` (409, F1, the UI API only: a
+  valid request that can't be done now, such as pausing a finished run), `internal` (500). Later
   commits may add codes. Every reply carries `X-Request-Id`; the server log has it on every
   refused or failed request. An enroll token that is unknown, used or expired is `unauthorized`
   too (B3).

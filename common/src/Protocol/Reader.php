@@ -165,6 +165,14 @@ final class Reader
         return self::checkList($this->required($key), $this->path($key));
     }
 
+    /** @return ?list<mixed> */
+    public function listOrNull(string $key, bool $optional = false): ?array
+    {
+        $value = $this->nullable($key, $optional);
+
+        return $value === null ? null : self::checkList($value, $this->path($key));
+    }
+
     /** @return list<int> */
     public function intList(string $key, ?int $min = null): array
     {

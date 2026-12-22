@@ -96,6 +96,26 @@ final class Runs
         );
     }
 
+    public function setPriority(string $id, int $priority): void
+    {
+        $this->store->execute('UPDATE runs SET priority = ? WHERE id = ?', [$priority, $id]);
+    }
+
+    /** @param ?list<string> $clients client names; null = any */
+    public function setClients(string $id, ?array $clients): void
+    {
+        $this->store->execute('UPDATE runs SET clients = ? WHERE id = ?', [$clients === null ? null : Json::encode($clients, 'run clients'), $id]);
+    }
+
+    /** @return list<Run> the runs that ended last, newest end first */
+    public function recentlyFinished(int $limit): array
+    {
+        return array_map(Run::fromRow(...), $this->store->all(
+            "SELECT * FROM runs WHERE status IN ('done', 'stopped') ORDER BY finished_at DESC, id DESC LIMIT ?",
+            [$limit],
+        ));
+    }
+
     public function setNote(string $id, ?string $note): void
     {
         $this->store->execute('UPDATE runs SET note = ? WHERE id = ?', [$note, $id]);

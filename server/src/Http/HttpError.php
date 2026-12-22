@@ -49,6 +49,12 @@ final class HttpError extends \RuntimeException
         return new self(404, 'not_found', $message);
     }
 
+    /** A valid request that doesn't apply now: a finished run to pause, a retired client to command. */
+    public static function refused(string $message, ?\Throwable $previous = null): self
+    {
+        return new self(409, 'refused', $message, [], $previous);
+    }
+
     /** @param list<string> $allowed */
     public static function methodNotAllowed(string $method, string $path, array $allowed): self
     {

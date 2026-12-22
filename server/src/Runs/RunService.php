@@ -7,12 +7,17 @@ namespace Botfarm\Server\Runs;
 use Botfarm\Common\Clock;
 use Botfarm\Common\Seeds;
 use Botfarm\Server\Bundles\BundleException;
+use Botfarm\Server\Bundles\BundleStore;
+use Botfarm\Server\Bundles\Bundler;
 use Botfarm\Server\Bundles\CodeBundles;
 use Botfarm\Server\Bundles\Pruner;
+use Botfarm\Server\Bundles\Snapshotter;
 use Botfarm\Server\Projects\ProjectRegistry;
 use Botfarm\Server\Scheduler\RunLifecycle;
 use Botfarm\Server\Store\Clients;
+use Botfarm\Server\Store\Codes;
 use Botfarm\Server\Store\Jobs;
+use Botfarm\Server\Store\Projects;
 use Botfarm\Server\Store\Record\Client;
 use Botfarm\Server\Store\Record\Project;
 use Botfarm\Server\Store\Record\Run;
@@ -41,6 +46,26 @@ final class RunService
         private readonly Jobs $jobs,
         private readonly Clients $clients,
     ) {
+    }
+
+    /** The service on a store, with the real snapshotter and bundler: what `farm` and the dashboard use. */
+    public static function on(Store $store, Clock $clock, BundleStore $bundles, GameLister $lister = new ProcessGameLister()): self
+    {
+        $codes = new Codes($store);
+        $runs = new Runs($store);
+
+        return new self(
+            $store,
+            $clock,
+            new ProjectRegistry(new Projects($store), $clock),
+            new CodeBundles(new Snapshotter(), new Bundler($bundles), $codes, $clock),
+            new Pruner($bundles, $codes, $runs),
+            $lister,
+            new RunLifecycle($store),
+            $runs,
+            new Jobs($store),
+            new Clients($store),
+        );
     }
 
     /**
@@ -121,6 +146,56 @@ final class RunService
         return $this->change($runId, 'resume', fn(): bool => $this->lifecycle->resume($runId, $this->clock->now()));
     }
 
+    /**
+     * The same games with the same settings on the repo as it is now, instead of the project's active
+     * runs (`farm run --replace`). The games come from the run's seeds and `--only`, listed again.
+     *
+     * @throws RunError
+     * @throws \Botfarm\Server\Projects\ProjectError
+     */
+    public function restartOnCurrent(string $runId, string $origin): CreatedRun
+    {
+        $run = $this->fetch($runId);
+        $project = (new Projects($this->store))->get($run->projectId) ?? throw new \LogicException("Run {$runId} has no project"); // a foreign key
+
+        return $this->create(new RunOptions(
+            $project->name, $run->seeds, $run->env, $run->onlyFilter, $run->clients, $run->priority, $run->weight, $run->offlineHours,
+            replace: true, note: $run->note, origin: $origin,
+        ));
+    }
+
+    /** Counts from the next lease on; the games already handed out stay where they are. @throws RunError */
+    public function setPriority(string $runId, int $priority): Run
+    {
+        return $this->change($runId, 'change the priority of', fn(): bool => $this->whileActive($runId, fn() => $this->runs->setPriority($runId, $priority)));
+    }
+
+    /**
+     * Which clients may play it, from the next lease on; the games already handed out finish.
+     *
+     * @param ?list<string> $clients names; null = any
+     * @throws RunError
+     */
+    public function setClients(string $runId, ?array $clients): Run
+    {
+        $this->checkClients($clients);
+
+        return $this->change($runId, 'change the clients of', fn(): bool => $this->whileActive($runId, fn() => $this->runs->setClients($runId, $clients)));
+    }
+
+    /** @param callable(): void $apply */
+    private function whileActive(string $runId, callable $apply): bool
+    {
+        return $this->store->transaction(function () use ($runId, $apply): bool {
+            if (!in_array($this->fetch($runId)->status, [RunStatus::Queued, RunStatus::Running, RunStatus::Paused], true)) {
+                return false;
+            }
+            $apply();
+
+            return true;
+        });
+    }
+
     /** @param callable(): bool $apply */
     private function change(string $runId, string $verb, callable $apply): Run
     {
@@ -197,10 +272,19 @@ final class RunService
         if ($options->offlineHours !== null && $options->offlineHours <= 0.0) {
             throw new RunError("--offline-hours must be above 0, got {$options->offlineHours}");
         }
-        if ($options->clients === []) {
+        $this->checkClients($options->clients);
+    }
+
+    /**
+     * @param ?list<string> $clients
+     * @throws RunError
+     */
+    private function checkClients(?array $clients): void
+    {
+        if ($clients === []) {
             throw new RunError('--clients is empty; leave it out to let any client play');
         }
-        foreach ($options->clients ?? [] as $name) {
+        foreach ($clients ?? [] as $name) {
             $client = $this->clients->byName($name);
             if ($client === null || $client->retiredAt !== null) {
                 $enrolled = array_map(static fn(Client $c): string => $c->name, $this->clients->all());

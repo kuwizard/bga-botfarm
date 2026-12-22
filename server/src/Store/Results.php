@@ -93,6 +93,48 @@ final class Results
         return $hashes;
     }
 
+    /**
+     * Who played what of some runs: passes and fails per run and client ({@see IMPORTED_CLIENT} for
+     * games played before the farm).
+     *
+     * @param list<string> $runIds
+     * @return array<string, array<int, array{pass: int, fail: int}>> run id → client id → counts
+     */
+    public function tallies(array $runIds): array
+    {
+        if ($runIds === []) {
+            return [];
+        }
+        $tallies = [];
+        foreach ($this->store->all(
+            "SELECT j.run_id, r.client_id, SUM(r.status = 'pass') AS pass, SUM(r.status = 'fail') AS fail
+             FROM jobs j JOIN results r ON r.job_id = j.id WHERE j.run_id IN (" . Store::placeholders(count($runIds)) . ')
+             GROUP BY j.run_id, r.client_id ORDER BY j.run_id, r.client_id',
+            $runIds,
+        ) as $row) {
+            $row = new Row($row, 'results');
+            $tallies[$row->string('run_id')][$row->int('client_id')] = ['pass' => $row->int('pass'), 'fail' => $row->int('fail')];
+        }
+
+        return $tallies;
+    }
+
+    /** @return array<string, int> results received per run from `$since` on; runs with none are left out */
+    public function countsSince(\DateTimeImmutable $since): array
+    {
+        $counts = [];
+        foreach ($this->store->all(
+            'SELECT j.run_id, COUNT(*) AS n FROM results r JOIN jobs j ON j.id = r.job_id
+             WHERE r.received_at >= ? AND r.client_id <> ? GROUP BY j.run_id',
+            [Time::format($since), self::IMPORTED_CLIENT],
+        ) as $row) {
+            $row = new Row($row, 'results');
+            $counts[$row->string('run_id')] = $row->int('n');
+        }
+
+        return $counts;
+    }
+
     /** @param list<int> $jobIds */
     public function markExported(array $jobIds, \DateTimeImmutable $at): int
     {
