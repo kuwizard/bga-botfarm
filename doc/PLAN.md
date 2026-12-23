@@ -24,9 +24,9 @@ it updates the "Current position" line below.
 `farm project add|list|show|refresh`; §4.1 gained its validation and defaults). Before it, B5 done (`server/src/Service`: `Ticker`, `Serve` (one `php -S` per
 address), `ServerCli` (`bin/botfarm-server start|stop|status|install-launchd|uninstall-launchd|
 serve|tick`), `Caffeinate`, `Launchd`; `Notify` interface; `/` placeholder; D-BF-11 extended to
-sleep, §4.4 and §4.7 updated). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11). Q-BF-11 answered 2026-12-06. The **Milestone 1** check with Pavel (§12) was done before E5. Next: commit H1 (G5 goes with J).
+sleep, §4.4 and §4.7 updated). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11). Q-BF-11 answered 2026-12-06. The **Milestone 1** check with Pavel (§12) was done before E5. (G5 goes with J.)
 
-**Current position:** G4 is built: `farm cluster replay` and the cluster page's Replays panel (§10, *As built (G4)*; §4.7 gained `jobs.env`, migration 004; §4.9 gained `replays` and the command). Publish the agent before the first replay. Pavel's check is still to do: a real replay with an agent. Still to do from before: G3's check (notes and a merge from the page), F5's (`kill -9` of an agent) and F4's (changing max workers with a real agent). Nemesis's own `botfarm.json` still has the wrong `replay`.
+**Current position:** H1 is built, except the spike on the laptop, which Pavel runs (`doc/NETWORK.md` §5) and whose result goes into §9.1 before H2: `botfarm-server doctor`, `doc/NETWORK.md`, the heartbeat's `time` (§4.3). Next: H2, after the spike. Before it, G4 is built: `farm cluster replay` and the cluster page's Replays panel (§10, *As built (G4)*; §4.7 gained `jobs.env`, migration 004; §4.9 gained `replays` and the command). Publish the agent before the first replay. Pavel's check is still to do: a real replay with an agent. Still to do from before: G3's check (notes and a merge from the page), F5's (`kill -9` of an agent) and F4's (changing max workers with a real agent). Nemesis's own `botfarm.json` still has the wrong `replay`.
 
 ---
 
@@ -366,7 +366,7 @@ idempotency key.
 | Endpoint | Body | Reply |
 |---|---|---|
 | `POST /api/agent/enroll` (no bearer; `enroll_token` in body) | `{enroll_token, name, location, hostname, os, arch, wsl: bool, cpus, threads, mem_total_mb, php_version, php_extensions[], mysql_version, agent_version, user?}` | `{client_id, token}` (token shown once, stored hashed) |
-| `POST /api/agent/heartbeat` every 5 s, and once more on stop (the goodbye, below) | `{agent_version, state: "idle\|working\|draining\|updating\|preparing\|memory_paused\|stopping", goodbye?: {reason: "shutdown\|restart"}, metrics: {cpu_pct, load1, mem_total_mb, mem_avail_mb, swap_total_mb, swap_used_mb, disk_free_mb, php_rss_mb, mysql_rss_mb, workers, host?: {mem_avail_mb, mem_total_mb}}, held: [job ids queued or running], running: [{job, pid, rss_mb, started_at}], projects_ready: [{project, code}], events: [{time, level: "info\|warn\|error", kind, text}], spooled: n, rate_per_min?: number, info?: {…}}` | `{server_time, settings: {max_workers, projects[], paused, mem_floor_pct, offline_buffer_min, batch_size_override?, worker_budget_mb?, auto_update?: bool}, commands: [{id, kind, args}], agent_target: {version, sha256} \| null}` |
+| `POST /api/agent/heartbeat` every 5 s, and once more on stop (the goodbye, below) | `{agent_version, state: "idle\|working\|draining\|updating\|preparing\|memory_paused\|stopping", goodbye?: {reason: "shutdown\|restart"}, metrics: {cpu_pct, load1, mem_total_mb, mem_avail_mb, swap_total_mb, swap_used_mb, disk_free_mb, php_rss_mb, mysql_rss_mb, workers, host?: {mem_avail_mb, mem_total_mb}}, held: [job ids queued or running], running: [{job, pid, rss_mb, started_at}], projects_ready: [{project, code}], events: [{time, level: "info\|warn\|error", kind, text}], spooled: n, rate_per_min?: number, info?: {…}, time?}` | `{server_time, settings: {max_workers, projects[], paused, mem_floor_pct, offline_buffer_min, batch_size_override?, worker_budget_mb?, auto_update?: bool}, commands: [{id, kind, args}], agent_target: {version, sha256} \| null}` |
 | `POST /api/agent/lease` | `{want, projects_ready}` | `{jobs: [{job, run, project, code, name, data, seed, env, batch_size, job_timeout_s, attempt}], bundles: {"<project>/<code>": {src: {url, sha256, bytes}, vendor: {url, sha256, bytes}}}}` |
 | `POST /api/agent/results` | `{results: [{job, attempt, status: "pass\|fail\|error\|cancelled", entry?, failure?, error?: {kind: "crash\|timeout\|memory\|setup", text}, peak_mb?, rss_mb?, duration_ms?, finished_at}]}` (batched, up to 200) | `{accepted: [job…], duplicate: [job…], rejected: [{job, reason}]}` |
 | `POST /api/agent/ack` | `{command_ids: [...], outcome: {id: "done\|failed: …"}}` | `{}` |
@@ -383,6 +383,10 @@ php_version, php_extensions[], mysql_version, user?}`. `user` is who the agent r
 `ssh` command; left out when unknown. *(Added in F4.)* The agent sends it from each start until one heartbeat
 is accepted, and it replaces the client's stored info, so §4.5's `requires` check sees a PHP or MySQL
 installed after enroll. The server must be the newer side: one without `info` refuses the unknown key.
+
+`time` is the agent's own clock when it sent the heartbeat (UTC). *(Added in H1.)* The server decides nothing by
+it: `botfarm-server doctor` compares it with the receive time (`last_seen`) and warns over 30 s (§13.9).
+Older agents omit it, and as with `info`, the server must be the newer side.
 
 **Worker budget (E5).** `settings.worker_budget_mb` is derived by the server on every heartbeat:
 the largest `bot.worker_budget_mb` among the client's allowed projects, or 300 when none is
@@ -1516,6 +1520,18 @@ connect (`tailscale ping`), and the clock skew reported by heartbeats. **Spike b
 attic laptop, check that Tailscale inside WSL survives a Windows reboot and a WSL shutdown, and
 reconnects after Windows sleep. Write the result here.
 
+*As built (H1)* (`Service/Doctor`, `Tailscale`, `TailscaleStatus`, `TailscaleDevice`; `doc/NETWORK.md`):
+- **Free**: the Personal plan, for non-commercial use (Q-BF-3; tailscale.com/pricing, 2026-12-23).
+- Tailscale's own advice is to install it on Windows only, not in WSL 2; what breaks is having both. The plan
+  keeps WSL, for the reasons above, and the Windows app must not be installed next to it.
+- `doctor [--json]` exits 1 only for what stops a client that should be playing. Heartbeats didn't carry the
+  agent's time, though §13.9 said so: they do now (`time`, §4.3), once the agent is published. It also warns
+  about a key that expires, MagicDNS off, and a client whose name on the tailnet isn't its farm name (the
+  dashboard's `ssh` command uses the farm name).
+- `farm enroll-token` without `--server` or `BOTFARM_SERVER_URL` uses the Mac's name on the tailnet.
+- **For H2:** run `tailscale up` with `--hostname=<client name>`.
+- **Spike: to do** (Pavel, on the laptop; the steps are in `doc/NETWORK.md` §5). Result:
+
 ### 9.2 Installers
 
 **H2 · Linux / WSL client installer.** `agent/install/install.sh`, served by the server at
@@ -1733,7 +1749,7 @@ edit is listed for Pavel; Claude doesn't edit skills unasked.
 - ~~**Q-BF-3**~~ CLOSED 2026-12-05 (Pavel): Tailscale, on the condition that it's free. The
   Personal plan was free for personal use at last check (Claude's knowledge, not re-checked). H1
   confirms it on tailscale.com/pricing before anything is installed, and stops to ask Pavel if it
-  isn't.
+  isn't. *Confirmed 2026-12-23: free, for non-commercial use.*
 - ~~**Q-BF-4**~~ CLOSED 2026-12-05 (Pavel): Composer path repository
   `../bga-botfarm/packages/bot-kit`, symlinked (D-BF-6). It assumes every game repo sits next to
   `bga-botfarm` in `~/BGA/`. If it causes trouble, switch to a VCS repository; only D3/J2's

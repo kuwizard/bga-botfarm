@@ -46,6 +46,8 @@ final class ServerCli
           start              start the server and the ticker (through launchd once installed)
           stop               stop them
           status [--json]    whether they run, and whether the server answers; exit 1 if not
+          doctor [--json]    check Tailscale, the server's addresses, and each client's network and clock;
+                             exit 1 if something fails (doc/NETWORK.md)
           install-launchd    install both as LaunchAgents (start at login, restart on exit), and start them
           uninstall-launchd  stop them and remove the LaunchAgents
           serve              the HTTP server, in the foreground (what launchd and start run)
@@ -98,7 +100,7 @@ final class ServerCli
     {
         $command = array_shift($args);
         try {
-            if ($command !== 'status' && $args !== []) {
+            if (!in_array($command, ['status', 'doctor'], true) && $args !== []) {
                 throw new UsageError("Unexpected argument: {$args[0]}");
             }
 
@@ -106,6 +108,7 @@ final class ServerCli
                 'start' => $this->start(),
                 'stop' => $this->stop(),
                 'status' => $this->status(self::jsonFlag($args)),
+                'doctor' => $this->doctor(self::jsonFlag($args)),
                 'install-launchd' => $this->installLaunchd(),
                 'uninstall-launchd' => $this->uninstallLaunchd(),
                 'serve' => $this->serve()->run(),
@@ -266,6 +269,23 @@ final class ServerCli
                 $caffeinatePid === null ? 'not held' : "held (pid {$caffeinatePid})",
                 $status['managed_by'],
             ));
+        }
+
+        return $ok ? self::OK : self::FAILED;
+    }
+
+    private function doctor(bool $json): int
+    {
+        $listening = array_keys(array_filter($this->listeners(), $this->os->alive(...)));
+        $checks = (new Doctor($this->store, $this->clock, $this->os, Serve::port($this->env), (string) gethostname()))->checks($listening);
+        $ok = !in_array('fail', array_column($checks, 'level'), true);
+        if ($json) {
+            fwrite($this->out, Json::encode(['checks' => $checks, 'ok' => $ok], 'doctor') . "\n");
+        } else {
+            $width = max(array_map(static fn(array $c): int => strlen($c['check']), $checks));
+            foreach ($checks as $c) {
+                fwrite($this->out, sprintf("%-4s  %-{$width}s  %s\n", $c['level'] === 'fail' ? 'FAIL' : $c['level'], $c['check'], $c['text']));
+            }
         }
 
         return $ok ? self::OK : self::FAILED;

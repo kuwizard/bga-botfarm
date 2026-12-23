@@ -113,11 +113,37 @@ final class ServerCliTest extends StoreTestCase
         self::assertSame(ServerCli::OK, $code);
         self::assertStringContainsString('install-launchd', $out);
 
-        foreach ([['bogus', 'Unknown command: bogus'], ['start --now', 'Unexpected argument: --now'], ['status --bogus', 'Unexpected argument: --bogus']] as [$args, $message]) {
+        foreach ([['bogus', 'Unknown command: bogus'], ['start --now', 'Unexpected argument: --now'], ['status --bogus', 'Unexpected argument: --bogus'], ['doctor --bogus', 'Unexpected argument: --bogus']] as [$args, $message]) {
             [$code, , $err] = $this->cli(...explode(' ', $args));
             self::assertSame(ServerCli::USAGE, $code);
             self::assertStringStartsWith("botfarm-server: {$message}\n\nUsage:", $err);
         }
+    }
+
+    public function testDoctor(): void
+    {
+        [$code, $out] = $this->cli('doctor');
+        self::assertSame(ServerCli::FAILED, $code);
+        self::assertStringContainsString("FAIL  tailscale  not installed on this Mac", $out);
+        self::assertStringContainsString("FAIL  addresses  the server isn't running", $out);
+        self::assertStringContainsString("ok    clients    none enrolled yet", $out);
+
+        // A listener whose process is gone doesn't count
+        $this->os->alive = [71 => true];
+        $this->meta->set(Serve::LISTEN_KEY, '{"127.0.0.1:18787": 71, "100.101.102.103:18787": 72}');
+        $this->os->programs['tailscale'] = '/usr/local/bin/tailscale';
+        $this->os->runner = static fn(array $command): array => [0, (string) file_get_contents(__DIR__ . '/fixtures/tailscale-status.json')];
+        [$code, $out] = $this->cli('doctor', '--json');
+        self::assertSame(ServerCli::FAILED, $code);
+        $json = Json::decodeObject($out);
+        self::assertFalse($json['ok']);
+        self::assertIsArray($json['checks']);
+        self::assertContains(['check' => 'addresses', 'level' => 'ok', 'text' => '127.0.0.1:18787 answers'], $json['checks']);
+
+        $this->os->alive[72] = true;
+        [$code, $out] = $this->cli('doctor');
+        self::assertSame(ServerCli::OK, $code, $out);
+        self::assertStringContainsString('ok    addresses  100.101.102.103:18787 answers', $out);
     }
 
     public function testStartWithPidFiles(): void

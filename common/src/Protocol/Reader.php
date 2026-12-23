@@ -101,7 +101,18 @@ final class Reader
     /** A UTC time as {@see Time} writes it, kept as text. */
     public function time(string $key): string
     {
-        $value = $this->string($key);
+        return $this->checkTime($key, $this->string($key));
+    }
+
+    public function timeOrNull(string $key, bool $optional = false): ?string
+    {
+        $value = $this->stringOrNull($key, $optional);
+
+        return $value === null ? null : $this->checkTime($key, $value);
+    }
+
+    private function checkTime(string $key, string $value): string
+    {
         if (!Time::isValid($value)) {
             throw new ProtocolException("{$this->path($key)}: expected a UTC time like 2026-12-05T12:01:10Z, got \"{$value}\"");
         }

@@ -11,7 +11,8 @@ it all in one web page.
   games handed out by the farm.
 
 The plan, with the reasons behind every decision, is [`doc/PLAN.md`](doc/PLAN.md). The agent ↔
-server contracts are in [`doc/PROTOCOL.md`](doc/PROTOCOL.md).
+server contracts are in [`doc/PROTOCOL.md`](doc/PROTOCOL.md). How the computers reach each other
+(Tailscale), and `bin/botfarm-server doctor`, are in [`doc/NETWORK.md`](doc/NETWORK.md).
 
 ## Development
 

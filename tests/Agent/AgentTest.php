@@ -111,6 +111,7 @@ final class AgentTest extends TestCase
         self::assertArrayNotHasKey('goodbye', $beats[0]);
         self::assertSame(3.0, $this->http->calls[3]['timeout']);
         self::assertSame(10.0, $this->http->calls[0]['timeout']);
+        self::assertSame(['2026-12-06T10:00:00Z', '2026-12-06T10:00:05Z'], [$beats[0]['time'], $beats[1]['time']], 'its own clock, for doctor');
         self::assertSame([], $beats[0]['held']);
         self::assertSame(0, $beats[0]['metrics']['workers']);
         self::assertSame(0.25, $this->runtime->sleeps[0]);

@@ -71,6 +71,7 @@ final class ValidationTest extends TestCase
         ];
         yield 'float for an integer' => [HeartbeatRequest::class, array_replace($heartbeat, ['held' => [1, 2.0]]), 'heartbeat.held[1]: expected an integer, got 2'];
         yield 'below the minimum' => [HeartbeatRequest::class, array_replace($heartbeat, ['spooled' => -1]), 'heartbeat.spooled: expected at least 0, got -1'];
+        yield 'agent clock in local time' => [HeartbeatRequest::class, $heartbeat + ['time' => '2026-12-05 12:00:01'], 'heartbeat.time: expected a UTC time like 2026-12-05T12:01:10Z, got "2026-12-05 12:00:01"'];
         yield 'missing' => [HeartbeatRequest::class, array_diff_key($heartbeat, ['spooled' => 0]), 'heartbeat.spooled: missing'];
         yield 'bad enum' => [
             HeartbeatRequest::class,

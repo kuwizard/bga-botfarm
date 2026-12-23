@@ -31,7 +31,10 @@ use Botfarm\Server\Runs\ProcessGameLister;
 use Botfarm\Server\Runs\RunError;
 use Botfarm\Server\Runs\RunOptions;
 use Botfarm\Server\Runs\RunService;
+use Botfarm\Server\Service\Os;
+use Botfarm\Server\Service\Serve;
 use Botfarm\Server\Service\SystemOs;
+use Botfarm\Server\Service\Tailscale;
 use Botfarm\Server\Store\Meta;
 use Botfarm\Server\Store\Projects;
 use Botfarm\Server\Store\Record\Project;
@@ -55,7 +58,8 @@ final class Farm
           enroll-token [--ttl 24h] [--server URL] [--json]
               A one-time token for a new client, and the command that installs and enrolls it.
               --ttl     how long it stays valid: <n>s, <n>m, <n>h or <n>d (default 24h)
-              --server  the URL clients reach this server at (default $BOTFARM_SERVER_URL)
+              --server  the URL clients reach this server at (default $BOTFARM_SERVER_URL, then this Mac's
+                        name on the tailnet)
 
           project add <path> [--json]
               Register the game repo at <path>: reads and validates its botfarm.json.
@@ -142,6 +146,7 @@ final class Farm
         private readonly ?Publisher $publisher = null,
         private readonly ?Channel $alertChannel = null,
         private $in = STDIN,
+        private readonly ?Os $os = null,
     ) {
     }
 
@@ -613,9 +618,11 @@ final class Farm
         $ttl = self::seconds('ttl', self::string($options, 'ttl') ?? '24h');
         $server = self::string($options, 'server') ?? (is_string($this->env['BOTFARM_SERVER_URL'] ?? null) ? $this->env['BOTFARM_SERVER_URL'] : '');
         if ($server === '') {
-            // A client can't reach the Mac's localhost; B5/H1 learn the Tailscale name by themselves
-            $server = 'http://localhost:8787';
-            fwrite($this->err, "farm: no --server or BOTFARM_SERVER_URL; using {$server}, which only this Mac can reach\n");
+            $host = (new Tailscale($this->os ?? new SystemOs()))->status()?->host();
+            $server = 'http://' . ($host ?? 'localhost') . ':' . Serve::port($this->env);
+            if ($host === null) {
+                fwrite($this->err, "farm: no --server or BOTFARM_SERVER_URL, and Tailscale isn't up; using {$server}, which only this Mac can reach\n");
+            }
         }
         if (preg_match('#^https?://[^/\s]+/?$#', $server) !== 1) {
             throw new UsageError("--server must be like http://mac.tailnet.ts.net:8787, got \"{$server}\"");

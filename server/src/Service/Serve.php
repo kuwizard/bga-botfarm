@@ -8,7 +8,6 @@ use Botfarm\Common\Clock;
 use Botfarm\Common\Json;
 use Botfarm\Common\Log;
 use Botfarm\Common\Time;
-use Botfarm\Server\Http\Auth;
 use Botfarm\Server\Store\Meta;
 
 /**
@@ -39,10 +38,6 @@ final class Serve
     /** A listener up this long is healthy again: its next failure restarts it after 1 s. */
     private const int HEALTHY_AFTER_S = 60;
     private const int STOP_WAIT_S = 3;
-
-    /** Where the Tailscale CLI is when launchd's short PATH doesn't have it. */
-    private const array TAILSCALE_DIRS = ['/opt/homebrew/bin', '/usr/local/bin'];
-    private const string TAILSCALE_APP_DIR = '/Applications/Tailscale.app/Contents/MacOS';
 
     /** @var array<string, int> pid by address */
     private array $listeners = [];
@@ -86,18 +81,9 @@ final class Serve
         if ($bind !== '') {
             return array_values(array_filter(array_map(trim(...), explode(',', $bind)), static fn(string $a): bool => $a !== ''));
         }
-        $addresses = ['127.0.0.1'];
-        $tailscale = $this->os->find('tailscale', self::TAILSCALE_DIRS) ?? $this->os->find('Tailscale', [self::TAILSCALE_APP_DIR]);
-        if ($tailscale !== null) {
-            [$code, $output] = $this->os->run([$tailscale, 'ip', '-4']);
-            $ip = trim(explode("\n", $output)[0]);
-            // Only an address of the tailnet's range: never the LAN (D-BF-4)
-            if ($code === 0 && filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false && $ip !== '127.0.0.1' && Auth::isUiAddress($ip)) {
-                $addresses[] = $ip;
-            }
-        }
+        $tailscale = (new Tailscale($this->os))->ip();
 
-        return $addresses;
+        return $tailscale === null ? ['127.0.0.1'] : ['127.0.0.1', $tailscale];
     }
 
     /** Supervises until SIGTERM/SIGINT (or `$loops` seconds, for tests); returns the exit code. */

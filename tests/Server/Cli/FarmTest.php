@@ -12,6 +12,7 @@ use Botfarm\Server\Notify\Channel;
 use Botfarm\Server\Store\EnrollTokens;
 use Botfarm\Server\Store\Store;
 use Botfarm\Tests\Server\Projects\ManifestFixtures;
+use Botfarm\Tests\Server\Service\FakeOs;
 use Botfarm\Tests\Server\Store\StoreTestCase;
 
 final class FarmTest extends StoreTestCase
@@ -60,9 +61,9 @@ final class FarmTest extends StoreTestCase
      * @param array<string, mixed> $env
      * @return array{int, string, string} exit code, stdout, stderr
      */
-    private function farm(array $args, array $env = ['BOTFARM_SERVER_URL' => 'http://mac.tail1234.ts.net:8787']): array
+    private function farm(array $args, array $env = ['BOTFARM_SERVER_URL' => 'http://mac.tail1234.ts.net:8787'], ?FakeOs $os = null): array
     {
-        $code = (new Farm($this->store, $this->clock, $env, $this->out, $this->err))->run($args);
+        $code = (new Farm($this->store, $this->clock, $env, $this->out, $this->err, os: $os ?? new FakeOs($this->clock)))->run($args);
 
         return [$code, self::read($this->out), self::read($this->err)];
     }
@@ -127,7 +128,19 @@ final class FarmTest extends StoreTestCase
 
         self::assertSame(0, $code);
         self::assertStringContainsString("curl -fsSL 'http://localhost:8787/install.sh?token=", $out);
-        self::assertSame("farm: no --server or BOTFARM_SERVER_URL; using http://localhost:8787, which only this Mac can reach\n", $err);
+        self::assertSame("farm: no --server or BOTFARM_SERVER_URL, and Tailscale isn't up; using http://localhost:8787, which only this Mac can reach\n", $err);
+    }
+
+    public function testWithoutAServerUrlItUsesTheMacsNameOnTheTailnet(): void
+    {
+        $os = new FakeOs($this->clock);
+        $os->programs['tailscale'] = '/usr/local/bin/tailscale';
+        $os->runner = static fn(array $command): array => [0, (string) file_get_contents(__DIR__ . '/../Service/fixtures/tailscale-status.json')];
+
+        [$code, $out, $err] = $this->farm(['enroll-token'], ['BOTFARM_SERVER_PORT' => '18787'], $os);
+
+        self::assertSame([0, ''], [$code, $err]);
+        self::assertStringContainsString("curl -fsSL 'http://pavels-mac.tail1234.ts.net:18787/install.sh?token=", $out);
     }
 
     /** @return iterable<string, array{list<string>, string}> */

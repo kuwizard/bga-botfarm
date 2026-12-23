@@ -1,0 +1,31 @@
+{
+  "Version": "1.90.0",
+  "BackendState": "Running",
+  "TailscaleIPs": ["100.101.102.103", "fd7a:115c:a1e0::1"],
+  "Self": {
+    "HostName": "Pavel's Mac",
+    "DNSName": "pavels-mac.tail1234.ts.net.",
+    "OS": "macOS",
+    "TailscaleIPs": ["fd7a:115c:a1e0::1", "100.101.102.103"],
+    "Online": true
+  },
+  "Health": [],
+  "CurrentTailnet": {"Name": "someone@example.com", "MagicDNSSuffix": "tail1234.ts.net", "MagicDNSEnabled": true},
+  "Peer": {
+    "nodekey:aa": {
+      "HostName": "DESKTOP-ATTIC",
+      "DNSName": "attic-laptop.tail1234.ts.net.",
+      "OS": "linux",
+      "TailscaleIPs": ["100.64.0.7", "fd7a:115c:a1e0::7"],
+      "Online": true
+    },
+    "nodekey:bb": {
+      "HostName": "abroad-pc",
+      "DNSName": "abroad-pc.tail1234.ts.net.",
+      "OS": "linux",
+      "TailscaleIPs": ["100.64.0.8"],
+      "Online": true,
+      "KeyExpiry": "2027-06-01T10:00:00Z"
+    }
+  }
+}
