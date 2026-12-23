@@ -33,4 +33,20 @@ final class GitHistory implements History
 
         return $this->known[$key];
     }
+
+    public function resolve(string $repoPath, string $commit): ?string
+    {
+        // rev-parse would take a leading dash for an option
+        if (str_starts_with($commit, '-')) {
+            return null;
+        }
+        try {
+            $sha = Command::run(['git', 'rev-parse', '--verify', '--quiet', "{$commit}^{commit}"], $repoPath);
+        } catch (BundleException) {
+            return null;
+        }
+
+        // `^HEAD` is valid too, and means everything but HEAD
+        return preg_match('/^[0-9a-f]{40,64}$/D', $sha) === 1 ? $sha : null;
+    }
 }

@@ -272,7 +272,7 @@ CREATE INDEX failures_cluster ON failures(cluster_id, at);
 CREATE TABLE clusters   (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, signature TEXT, title TEXT NOT NULL,
                          status TEXT NOT NULL DEFAULT 'new' /* new|investigating|fix-pending|fixed|regressed|wontfix|flaky */,
                          fixed_in_commit TEXT, fixed_at TEXT, merged_into INTEGER REFERENCES clusters,
-                         first_seen TEXT, last_seen TEXT, count INTEGER NOT NULL DEFAULT 0, links TEXT /* json */);
+                         first_seen TEXT, last_seen TEXT, count INTEGER NOT NULL DEFAULT 0, links TEXT /* json: [{kind, ref}], §4.9 */);
 CREATE TABLE signatures (project_id INTEGER NOT NULL REFERENCES projects, signature TEXT NOT NULL,       -- migration 003 (G1)
                          cluster_id INTEGER NOT NULL REFERENCES clusters, PRIMARY KEY(project_id, signature));  -- many → one after merges
 CREATE TABLE cluster_notes (id INTEGER PRIMARY KEY, cluster_id INTEGER NOT NULL, author TEXT NOT NULL /* pavel|claude */,
@@ -355,6 +355,38 @@ Details §4.2–§4.3 leave open, as the DTOs implement them:
   often it is re-sent. A `cancelled` likewise. A job that would go back to `pending` in a
   `stopping` run is `cancelled` instead. A job's `finished_at` is the result's (the agent's time);
   `received_at` is the server's.
+
+### 4.9 The triage CLI's JSON (G2, `server/src/Failures/TriageReport`)
+
+`farm … --json` prints one JSON object on one line. Keys may be added, never renamed or dropped. Every key is always there;
+null means unknown or none. Times are §4.8's.
+
+**`farm failures <project> [--status a,b] [--since 7d]`**: the clusters, without those merged into another. `new` and
+`regressed` come first, then the most failures in the last 7 days, then the most of all.
+```
+{project, clusters: [{id, status, title, count, last_7_days, first_seen, last_seen, fixed_in_commit, fixed_at,
+  links: [{kind: "commit|bug|cluster", ref}],                      // ref is text: a full hash, a bug number, a cluster id
+  codes: [{code, count, first_seen, last_seen}],                    // the latest seen first
+  notes, last_note: null | {id, cluster, author: "pavel|claude", at, body}}]}      // notes: how many
+```
+`--since` picks the clusters that got a failure since then; the counts stay whole.
+
+**`farm cluster show <id> [--samples 3]`**:
+```
+{id, project, status, title, count, last_7_days, first_seen, last_seen, fixed_in_commit, fixed_at,
+ merged_into, merged_from: [id], signatures: [text], links: [as above], codes: [as above],
+ notes: [{id, cluster, author, at, body}],                          // latest first; `cluster` is where it was written
+ samples: [{id, seed, name, code, at, message, frame, check, move, text, truncated}]}        // the latest failures
+```
+A sample's `text` is the first 4000 bytes at most. **`cluster note`, `status`, `link`, `merge` and `split`** print the same
+object with `samples` empty: of the cluster changed, for `merge` the one that was merged into, for `split` the new one.
+
+**`farm failure show <id>`**:
+```
+{id, project, cluster, seed, name, code, run, client, at, source: "farm|import", duration_ms, env: {}, kind, class, message,
+ frame, check, move, signature, detail: {moves_tail, args, trace}, text}                     // the full text
+```
+Exit codes: 0 done, 1 refused (no such cluster, `fixed` without a commit), 2 wrong usage. The message is on stderr.
 
 ### D-BF-11 · The server may sleep
 

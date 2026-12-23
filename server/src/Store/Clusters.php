@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Botfarm\Server\Store;
 
+use Botfarm\Common\Json;
 use Botfarm\Common\Time;
 use Botfarm\Server\Store\Record\Cluster;
+use Botfarm\Server\Store\Record\ClusterLink;
 
 /** `clusters` and `signatures`, which says which cluster a project's signature goes to. The rules are `Failures\Clusterer`'s. */
 final class Clusters
@@ -75,15 +77,85 @@ final class Clusters
         $this->store->execute('UPDATE clusters SET status = ? WHERE id = ?', [$status->value, $id]);
     }
 
-    public function merge(int $from, int $into): void
+    /** Sets the commit of the fix with the status, which needs one to notice a regression. */
+    public function setFixed(int $id, string $commit, \DateTimeImmutable $at): void
     {
-        $this->store->execute('UPDATE clusters SET merged_into = ? WHERE id = ?', [$into, $from]);
+        $this->store->execute(
+            'UPDATE clusters SET status = ?, fixed_in_commit = ?, fixed_at = ? WHERE id = ?',
+            [ClusterStatus::Fixed->value, $commit, Time::format($at), $id],
+        );
     }
 
-    /** Whether someone worked on it: a status set, a note, or another cluster merged into it. */
+    /** @param list<ClusterLink> $links */
+    public function setLinks(int $id, array $links): void
+    {
+        $this->store->execute('UPDATE clusters SET links = ? WHERE id = ?', [
+            $links === [] ? null : Json::encode(array_map(static fn(ClusterLink $l): array => $l->toArray(), $links), 'cluster links'),
+            $id,
+        ]);
+    }
+
+    /**
+     * Moves everything of `$from` to `$into`: its failures, its signatures (so new failures go there too) and its links.
+     * Its notes stay on it, and are read through `$into` ({@see family()}).
+     */
+    public function merge(int $from, int $into): void
+    {
+        $this->store->transaction(function () use ($from, $into): void {
+            $source = $this->get($from) ?? throw new StoreException("No cluster {$from}");
+            $target = $this->get($into) ?? throw new StoreException("No cluster {$into}");
+            $this->store->execute('UPDATE failures SET cluster_id = ? WHERE cluster_id = ?', [$into, $from]);
+            $this->store->execute('UPDATE signatures SET cluster_id = ? WHERE cluster_id = ?', [$into, $from]);
+            if ($source->links !== []) {
+                $links = [];
+                foreach ([...$target->links, ...$source->links] as $link) {
+                    $links[$link->key()] = $link;
+                }
+                // A link to the cluster it is on now says nothing
+                unset($links[(new ClusterLink(LinkKind::Cluster, (string) $into))->key()]);
+                $this->setLinks($into, array_values($links));
+                $this->setLinks($from, []);
+            }
+            $this->store->execute('UPDATE clusters SET merged_into = ? WHERE id = ?', [$into, $from]);
+            $this->recount($target->projectId);
+        });
+    }
+
+    /** @return non-empty-list<int> the cluster and those merged into it, however many merges ago; itself first */
+    public function family(int $id): array
+    {
+        // UNION, not UNION ALL: it ends even if the rows were in a circle
+        $merged = array_map(static fn(array $row): int => (new Row($row, 'clusters'))->int('id'), $this->store->all(
+            'WITH RECURSIVE family(id) AS (SELECT ? UNION SELECT c.id FROM clusters c JOIN family f ON c.merged_into = f.id)
+             SELECT id FROM family WHERE id <> ? ORDER BY id',
+            [$id, $id],
+        ));
+
+        return [$id, ...$merged];
+    }
+
+    /** @return list<Cluster> a project's clusters without those merged into another, oldest first */
+    public function ofProject(int $projectId): array
+    {
+        return array_map(Cluster::fromRow(...), $this->store->all(
+            'SELECT * FROM clusters WHERE project_id = ? AND merged_into IS NULL ORDER BY id',
+            [$projectId],
+        ));
+    }
+
+    /** @return list<string> the signatures whose failures go to the cluster */
+    public function signaturesOf(int $id): array
+    {
+        return array_map(static fn(array $row): string => (new Row($row, 'signatures'))->string('signature'), $this->store->all(
+            'SELECT signature FROM signatures WHERE cluster_id = ? ORDER BY signature',
+            [$id],
+        ));
+    }
+
+    /** Whether someone worked on it: a status set, a link, a note, or another cluster merged into it. */
     public function isTriaged(Cluster $cluster): bool
     {
-        return $cluster->status !== ClusterStatus::New || $this->store->value(
+        return $cluster->status !== ClusterStatus::New || $cluster->links !== [] || $this->store->value(
             'SELECT EXISTS (SELECT 1 FROM cluster_notes WHERE cluster_id = ?) OR EXISTS (SELECT 1 FROM clusters WHERE merged_into = ?)',
             [$cluster->id, $cluster->id],
         ) === 1;

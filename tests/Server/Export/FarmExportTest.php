@@ -165,8 +165,7 @@ final class FarmExportTest extends ExportTestCase
     public function testFailuresUsage(): void
     {
         foreach ([
-            [['failures'], 'failures needs recluster'],
-            [['failures', 'bogus'], 'Unknown failures command: bogus'],
+            [['failures'], 'failures needs a project, or recluster'],
             [['failures', 'recluster', '--json'], 'failures recluster needs a project'],
         ] as [$args, $message]) {
             [$code, , $err] = $this->farm($args);

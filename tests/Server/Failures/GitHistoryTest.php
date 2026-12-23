@@ -27,6 +27,13 @@ final class GitHistoryTest extends TempDirTestCase
         self::assertNull($history->contains("{$this->dir}/missing", $later, $fix));
         self::assertNull($history->contains($repo, $later, '--all'), 'never an option');
 
+        self::assertSame($fix, $history->resolve($repo, substr($fix, 0, 10)));
+        self::assertSame($later, $history->resolve($repo, 'main'));
+        foreach (['nope', '--all', '^main', "{$fix}..main", 'main:README.md', ''] as $notACommit) {
+            self::assertNull($history->resolve($repo, $notACommit), $notACommit);
+        }
+        self::assertNull($history->resolve("{$this->dir}/missing", 'main'));
+
         $this->git($this->dir, 'init', '-q');
         rename($repo, "{$repo}-moved");
         self::assertTrue($history->contains($repo, $later, $fix), 'answered once, remembered');

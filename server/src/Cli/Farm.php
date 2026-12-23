@@ -13,6 +13,7 @@ use Botfarm\Server\Bundles\BundleException;
 use Botfarm\Server\Bundles\BundleStore;
 use Botfarm\Server\Export\Exporter;
 use Botfarm\Server\Failures\Clusterer;
+use Botfarm\Server\Failures\TriageError;
 use Botfarm\Server\Http\App;
 use Botfarm\Server\Import\ImportError;
 use Botfarm\Server\Import\Importer;
@@ -84,6 +85,23 @@ final class Farm
               `new:` and the failure clusters see the past. Safe to repeat. Needs results.import in the
               project's botfarm.json.
 
+          failures <project> [--status new,regressed] [--since 7d] [--json]
+              The project's failures in clusters: new and regressed ones first, then the most seen lately.
+              --status  only these: new, investigating, fix-pending, fixed, regressed, wontfix, flaky
+              --since   only clusters that got a failure in the last <n>m, <n>h or <n>d
+          cluster show <id> [--samples 3] [--json]
+              Notes, links, failures per code, and how its latest failures start.
+          cluster note <id> [--author pavel|claude] <markdown | -> [--json]
+              Add a note (default author pavel); - reads it from stdin. Notes aren't edited: add another.
+          cluster status <id> <status> [--fixed-in <commit>] [--json]
+              fixed needs --fixed-in, so that a failure on code with the fix reopens the cluster.
+          cluster link <id> commit:<commit>|bug:<BGA bug number>|cluster:<id> [--remove] [--json]
+          cluster merge <from> <into> [--json]
+              Move <from>'s failures, links and future failures to <into>, which keeps its status.
+          cluster split <id> --failures 1,2,3 [--json]
+              Move these failures to a new cluster, where new ones like them will go too.
+          failure show <id> [--json]
+              One failure with its full text.
           failures recluster <project> [--json]
               Sort the project's failures into clusters again, after a change to how their messages are
               compared. Statuses, notes, merges and failures moved by hand are kept.
@@ -105,6 +123,7 @@ final class Farm
      * @param resource $out
      * @param resource $err
      * @param array<string, mixed> $env `getenv()`
+     * @param resource $in what `cluster note <id> -` reads
      */
     public function __construct(
         private readonly Store $store,
@@ -116,6 +135,7 @@ final class Farm
         private readonly ?BundleStore $bundleStore = null,
         private readonly ?Publisher $publisher = null,
         private readonly ?Channel $alertChannel = null,
+        private $in = STDIN,
     ) {
     }
 
@@ -147,6 +167,8 @@ final class Farm
                 'export' => $this->export(self::options($args, [], ['json'])),
                 'import' => $this->import($args),
                 'failures' => $this->failures($args),
+                'cluster' => $this->triage(static fn(TriageCommands $t) => $t->cluster($args)),
+                'failure' => $this->triage(static fn(TriageCommands $t) => $t->failure($args)),
                 'agent' => $this->agent($args),
                 'alerts' => $this->alerts($args),
                 null, 'help', '--help', '-h' => $this->usage($command === null ? $this->err : $this->out, $command === null ? self::USAGE : self::OK),
@@ -156,7 +178,7 @@ final class Farm
             fwrite($this->err, "farm: {$e->getMessage()}\n\n" . self::USAGE_TEXT);
 
             return self::USAGE;
-        } catch (ProjectError | RunError | ImportError | BundleException $e) {
+        } catch (ProjectError | RunError | ImportError | BundleException | TriageError $e) {
             fwrite($this->err, "farm: {$e->getMessage()}\n");
 
             return self::FAILED;
@@ -280,8 +302,11 @@ final class Farm
     private function failures(array $args): int
     {
         $sub = array_shift($args);
+        if ($sub === null || str_starts_with($sub, '--')) {
+            throw new UsageError('failures needs a project, or recluster');
+        }
         if ($sub !== 'recluster') {
-            throw new UsageError($sub === null ? 'failures needs recluster' : "Unknown failures command: {$sub}");
+            return $this->triage(static fn(TriageCommands $t) => $t->failures($sub, $args));
         }
         $name = array_shift($args);
         if ($name === null || str_starts_with($name, '--')) {
@@ -302,6 +327,14 @@ final class Farm
         foreach ($report->merged as $from => $into) {
             fwrite($this->out, "  Cluster {$from} is empty now, merged into {$into}\n");
         }
+
+        return self::OK;
+    }
+
+    /** @param \Closure(TriageCommands): void $do */
+    private function triage(\Closure $do): int
+    {
+        $do(new TriageCommands($this->store, $this->clock, $this->in, $this->out));
 
         return self::OK;
     }
@@ -403,7 +436,7 @@ final class Farm
      * @param list<string> $args
      * @return list<string>
      */
-    private static function repeated(array &$args, string $name): array
+    public static function repeated(array &$args, string $name): array
     {
         $values = [];
         $rest = [];
@@ -423,7 +456,7 @@ final class Farm
     }
 
     /** @param array<string, string|true> $options */
-    private static function whole(array $options, string $name): ?int
+    public static function whole(array $options, string $name): ?int
     {
         $value = self::string($options, $name);
         if ($value === null) {
@@ -559,7 +592,7 @@ final class Farm
     /** @param array<string, string|true> $options */
     private function enrollToken(array $options): int
     {
-        $ttl = self::seconds(self::string($options, 'ttl') ?? '24h');
+        $ttl = self::seconds('ttl', self::string($options, 'ttl') ?? '24h');
         $server = self::string($options, 'server') ?? (is_string($this->env['BOTFARM_SERVER_URL'] ?? null) ? $this->env['BOTFARM_SERVER_URL'] : '');
         if ($server === '') {
             // A client can't reach the Mac's localhost; B5/H1 learn the Tailscale name by themselves
@@ -612,7 +645,7 @@ final class Farm
      * @param list<string> $flags options that don't
      * @return array<string, string|true>
      */
-    private static function options(array $args, array $valued, array $flags): array
+    public static function options(array $args, array $valued, array $flags): array
     {
         $options = [];
         while ($args !== []) {
@@ -635,7 +668,7 @@ final class Farm
     }
 
     /** @param array<string, string|true> $options */
-    private static function string(array $options, string $name): ?string
+    public static function string(array $options, string $name): ?string
     {
         $value = $options[$name] ?? null;
 
@@ -643,10 +676,10 @@ final class Farm
     }
 
     /** `90s`, `30m`, `24h`, `7d` → seconds */
-    private static function seconds(string $text): int
+    public static function seconds(string $option, string $text): int
     {
         if (preg_match('/^([1-9]\d{0,5})([smhd])$/D', $text, $m) !== 1) {
-            throw new UsageError("--ttl must be like 30m, 24h or 7d, got \"{$text}\"");
+            throw new UsageError("--{$option} must be like 30m, 24h or 7d, got \"{$text}\"");
         }
 
         return (int) $m[1] * ['s' => 1, 'm' => 60, 'h' => 3600, 'd' => 86400][$m[2]];

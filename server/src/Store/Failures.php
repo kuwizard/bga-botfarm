@@ -11,6 +11,8 @@ use Botfarm\Server\Store\Record\Failure;
 /**
  * `failures`: one row per failed game (§4.6, D-BF-8). The text is stored gzip-compressed
  * (D-BF-2). `Failures\Clusterer` sets `cluster_id` right after a failure is added.
+ *
+ * @phpstan-type SignatureFields array{id: int, signature: string, cluster_id: ?int, kind: ?string, class: ?string, message: ?string, frame: ?string, check: ?string}
  */
 final class Failures
 {
@@ -95,6 +97,55 @@ final class Failures
         $this->store->execute('UPDATE failures SET cluster_id = ? WHERE id = ?', [$clusterId, $id]);
     }
 
+    /**
+     * How many failures of a project's clusters came from each code, the latest seen first.
+     *
+     * @return array<int, list<array{code: ?string, count: int, first_seen: string, last_seen: string}>> by cluster id; a null code isn't known
+     */
+    public function codesOfClusters(int $projectId, ?int $clusterId = null): array
+    {
+        $codes = [];
+        foreach ($this->store->all(
+            'SELECT f.cluster_id, c.code, COUNT(*) AS n, MIN(f.at) AS first_at, MAX(f.at) AS last_at
+             FROM failures f LEFT JOIN codes c ON c.id = f.code_id
+             WHERE f.project_id = ? AND f.cluster_id ' . ($clusterId === null ? 'IS NOT NULL' : '= ?') . '
+             GROUP BY f.cluster_id, f.code_id ORDER BY last_at DESC, f.code_id DESC',
+            $clusterId === null ? [$projectId] : [$projectId, $clusterId],
+        ) as $row) {
+            $row = new Row($row, 'failures');
+            $codes[$row->int('cluster_id')][] = [
+                'code' => $row->stringOrNull('code'), 'count' => $row->int('n'),
+                'first_seen' => $row->string('first_at'), 'last_seen' => $row->string('last_at'),
+            ];
+        }
+
+        return $codes;
+    }
+
+    /** @return array<int, int> cluster id => failures from `$since` on; a cluster with none is left out */
+    public function countsSince(int $projectId, \DateTimeImmutable $since): array
+    {
+        $counts = [];
+        foreach ($this->store->all(
+            'SELECT cluster_id, COUNT(*) AS n FROM failures WHERE project_id = ? AND cluster_id IS NOT NULL AND at >= ? GROUP BY cluster_id',
+            [$projectId, Time::format($since)],
+        ) as $row) {
+            $row = new Row($row, 'failures');
+            $counts[$row->int('cluster_id')] = $row->int('n');
+        }
+
+        return $counts;
+    }
+
+    /** @return list<Failure> the latest first */
+    public function latestOf(int $clusterId, int $limit): array
+    {
+        return array_map(
+            Failure::fromRow(...),
+            $this->store->all('SELECT * FROM failures WHERE cluster_id = ? ORDER BY at DESC, id DESC LIMIT ?', [$clusterId, $limit]),
+        );
+    }
+
     public function setSignature(int $id, string $signature): void
     {
         $this->store->execute('UPDATE failures SET signature = ? WHERE id = ?', [$signature, $id]);
@@ -103,9 +154,24 @@ final class Failures
     /**
      * What a project's failures' signatures are made from, without their text, oldest first.
      *
-     * @return list<array{id: int, signature: string, cluster_id: ?int, kind: ?string, class: ?string, message: ?string, frame: ?string, check: ?string}>
+     * @return list<SignatureFields>
      */
     public function signatures(int $projectId): array
+    {
+        return $this->signatureFields('project_id', $projectId);
+    }
+
+    /** @return list<SignatureFields> the same of one cluster's failures */
+    public function ofCluster(int $clusterId): array
+    {
+        return $this->signatureFields('cluster_id', $clusterId);
+    }
+
+    /**
+     * @param 'project_id'|'cluster_id' $column
+     * @return list<SignatureFields>
+     */
+    private function signatureFields(string $column, int $id): array
     {
         return array_map(static function (array $row): array {
             $row = new Row($row, 'failures');
@@ -116,8 +182,8 @@ final class Failures
                 'frame' => $row->stringOrNull('frame'), 'check' => $row->stringOrNull('check_id'),
             ];
         }, $this->store->all(
-            'SELECT id, signature, cluster_id, kind, class, message, frame, check_id FROM failures WHERE project_id = ? ORDER BY id',
-            [$projectId],
+            "SELECT id, signature, cluster_id, kind, class, message, frame, check_id FROM failures WHERE {$column} = ? ORDER BY id",
+            [$id],
         ));
     }
 

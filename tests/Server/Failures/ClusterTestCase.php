@@ -17,6 +17,7 @@ abstract class ClusterTestCase extends StoreTestCase
     protected Clusters $clusters;
     protected Failures $failures;
     protected Clusterer $clusterer;
+    protected History $history;
     protected int $projectId;
     protected int $codeId;
     /** What git says about every commit. */
@@ -29,7 +30,7 @@ abstract class ClusterTestCase extends StoreTestCase
         parent::setUp();
         $this->clusters = new Clusters($this->store);
         $this->failures = new Failures($this->store);
-        $this->clusterer = new Clusterer($this->store, new class ($this->answer(...)) implements History {
+        $this->history = new class ($this->answer(...)) implements History {
             /** @param \Closure(string): ?bool $answer */
             public function __construct(private readonly \Closure $answer)
             {
@@ -39,7 +40,14 @@ abstract class ClusterTestCase extends StoreTestCase
             {
                 return ($this->answer)("{$repoPath} {$commit} {$fix}");
             }
-        });
+
+            /** The repo has every commit but `gone`. */
+            public function resolve(string $repoPath, string $commit): ?string
+            {
+                return $commit === 'gone' ? null : str_pad($commit, 40, '0');
+            }
+        };
+        $this->clusterer = new Clusterer($this->store, $this->history);
         $this->projectId = $this->project();
         $this->codeId = $this->code($this->projectId);
     }

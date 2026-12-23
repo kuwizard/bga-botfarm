@@ -18,15 +18,15 @@ next one starts.** Each instance reads §0–§4, its own block's section and th
 names. It asks the open questions its commit depends on (§11) before writing code. When it finishes,
 it updates the "Current position" line below.
 
-**Previously:** F5 done (macOS alerts and `farm alerts`: §8, *As built (F5)*; §4.7 gained two `server_meta` keys). Before it, F4 done (the client page at `/clients/<id>`: §8, *As built (F4)*). Before it, F3 done (the run page at `/runs/<id>`: §8, *As built (F3)*; §4.1 now says that a path missing from an entry reads as null in `results.splits`). Before it, F2 done (the overview page at `/`: §8, *As built (F2)*; Pavel's check with the Mac agent playing is still to do). Before it, E7 done (`farm agent publish`, the release download, the agent's self-update with `self-test`, `update_agent`/`restart_agent`, and the launcher with its rollback: §7.7, *As built*; §4.3 gained the client setting `auto_update`; `tests/Integration/SelfUpdateTest.php`; not tried yet under systemd or WSL, H2). F1 done (`Api\UiApi`: `GET /api/ui/state` and every action; `Ui\State`, `Ui\Sync`, `Clients\ClientService`, `Releases\TargetVersion`, `Store\Clusters`; `RunService::on`, `restartOnCurrent`, `setPriority`, `setClients`; migration 002; the new error code `refused` and §4.7's migration note changed §4). Before it, E6 done (durable spools, restart recovery, measured throughput, offline-hours scheduling, `flush_spool`; `tests/Integration/FarmTest.php` with two real agents and a 10 s server outage; the offline cap and `rate_per_min` changed §4). Before it, E5 done (`agent/src/Guard`: `MemoryGuard` and `Diagnostics`; memory-sized auto targets using the new optional `settings.worker_budget_mb`, pressure/swap back-off, critical worker kills with `memory` results, recovery, self-pause after 3 kills in 10 min, previous-boot OOM events, non-blocking diagnostics; §4.3 changed for the derived budget). Before it, E4 done (`agent/src/Workers`: `Pool`, `Work`, `Outbox`, `WorkerProcess`, `WorkerSpec`; `agent/src/Tasks` and `curl_multi`, so no HTTP call or bundle stops the loop; `cancel_jobs`, `drain`, `undrain`; §4.3's lease reply gained `attempt`; only the game being played is blamed for a crash; E3's `vendor` link replaced by hard links, see §7.2; checked with 5 real Nemesis games on the Mac). Before it, E3 done (`agent/src/Workspace`: `Workspaces` (`ensure`, `ready`, `gc`, `purge`, `checkDisk`) and `WorkspaceException`; `HttpClient::download` and `ServerApi::download` with `Range` resume; `Requirements` moved from `server/` to `common/`; the heartbeat's `projects_ready` is filled, `purge_workspace` works, a short disk is an event; no contract changed). Before it, E2 done (`agent/src/Mysql`: `MysqlManager` (start, stop, restart, health every 10 s with a restart after 3 misses), `MysqlLocator`, `MysqlPaths`, `MysqlBinary`, `MysqliProbe`; `botfarm-agent mysql start|status|stop|restart`; `run` starts MySQL if none answers and handles `restart_mysql`; enroll sends `mysql_version`; `System` gained `kill`, `isDir`, `isExecutable`, `ensureDir`, `deleteFile`; no contract changed). Before it, E1 done (`agent/src`: `Agent` loop with heartbeat every 5 s, backoff 1…30 s, the goodbye on SIGTERM/SIGINT; `Metrics\MetricsCollector` + `Parse` for Linux `/proc` and macOS `sysctl`/`vm_stat`/`ps`, `HostSampler` for WSL's Windows memory; `Cli\AgentCli` with `enroll|run|status`; `agent/bin/botfarm-agent`; no contract changed). Before it, D3 done (in the Nemesis repo: `botfarm.json`; `composer.json` path repo `../bga-botfarm/packages/bot-kit`; `RandomPlayTest` through `FarmCases`, `MemoryHygiene`, `FarmResults` + `FailureReport`; `BotRuns::entry`; §4.2 gained `entry.branches`, which `Exporter::lines` writes out). Before it, D2 done (`packages/bot-kit`: `FailureReport::fromThrowable` builds §4.6 from an exception and the game's context; `MemoryHygiene`: `afterMove`, `startGame`, `peakMb`). Before it, D1 done (`packages/bot-kit`: `FarmCases`, `FarmResults`, `JobFile`, `Cli`, `bin/botfarm-kit list`; its own `composer.json`, no dependency on the rest of the repo). Before it, C4 done (`server/src/Export`: `Exporter`; `server/src/Import`: `Importer`, `LegacyFailure`;
+**Previously:** G1 done (failures go into clusters as they come in and on import, regressions, `farm failures recluster`: §10, *As built (G1)*; §4.6's normalizer and §4.7's `signatures` changed, migration 003). Before it, F5 done (macOS alerts and `farm alerts`: §8, *As built (F5)*; §4.7 gained two `server_meta` keys). Before it, F4 done (the client page at `/clients/<id>`: §8, *As built (F4)*). Before it, F3 done (the run page at `/runs/<id>`: §8, *As built (F3)*; §4.1 now says that a path missing from an entry reads as null in `results.splits`). Before it, F2 done (the overview page at `/`: §8, *As built (F2)*; Pavel's check with the Mac agent playing is still to do). Before it, E7 done (`farm agent publish`, the release download, the agent's self-update with `self-test`, `update_agent`/`restart_agent`, and the launcher with its rollback: §7.7, *As built*; §4.3 gained the client setting `auto_update`; `tests/Integration/SelfUpdateTest.php`; not tried yet under systemd or WSL, H2). F1 done (`Api\UiApi`: `GET /api/ui/state` and every action; `Ui\State`, `Ui\Sync`, `Clients\ClientService`, `Releases\TargetVersion`, `Store\Clusters`; `RunService::on`, `restartOnCurrent`, `setPriority`, `setClients`; migration 002; the new error code `refused` and §4.7's migration note changed §4). Before it, E6 done (durable spools, restart recovery, measured throughput, offline-hours scheduling, `flush_spool`; `tests/Integration/FarmTest.php` with two real agents and a 10 s server outage; the offline cap and `rate_per_min` changed §4). Before it, E5 done (`agent/src/Guard`: `MemoryGuard` and `Diagnostics`; memory-sized auto targets using the new optional `settings.worker_budget_mb`, pressure/swap back-off, critical worker kills with `memory` results, recovery, self-pause after 3 kills in 10 min, previous-boot OOM events, non-blocking diagnostics; §4.3 changed for the derived budget). Before it, E4 done (`agent/src/Workers`: `Pool`, `Work`, `Outbox`, `WorkerProcess`, `WorkerSpec`; `agent/src/Tasks` and `curl_multi`, so no HTTP call or bundle stops the loop; `cancel_jobs`, `drain`, `undrain`; §4.3's lease reply gained `attempt`; only the game being played is blamed for a crash; E3's `vendor` link replaced by hard links, see §7.2; checked with 5 real Nemesis games on the Mac). Before it, E3 done (`agent/src/Workspace`: `Workspaces` (`ensure`, `ready`, `gc`, `purge`, `checkDisk`) and `WorkspaceException`; `HttpClient::download` and `ServerApi::download` with `Range` resume; `Requirements` moved from `server/` to `common/`; the heartbeat's `projects_ready` is filled, `purge_workspace` works, a short disk is an event; no contract changed). Before it, E2 done (`agent/src/Mysql`: `MysqlManager` (start, stop, restart, health every 10 s with a restart after 3 misses), `MysqlLocator`, `MysqlPaths`, `MysqlBinary`, `MysqliProbe`; `botfarm-agent mysql start|status|stop|restart`; `run` starts MySQL if none answers and handles `restart_mysql`; enroll sends `mysql_version`; `System` gained `kill`, `isDir`, `isExecutable`, `ensureDir`, `deleteFile`; no contract changed). Before it, E1 done (`agent/src`: `Agent` loop with heartbeat every 5 s, backoff 1…30 s, the goodbye on SIGTERM/SIGINT; `Metrics\MetricsCollector` + `Parse` for Linux `/proc` and macOS `sysctl`/`vm_stat`/`ps`, `HostSampler` for WSL's Windows memory; `Cli\AgentCli` with `enroll|run|status`; `agent/bin/botfarm-agent`; no contract changed). Before it, D3 done (in the Nemesis repo: `botfarm.json`; `composer.json` path repo `../bga-botfarm/packages/bot-kit`; `RandomPlayTest` through `FarmCases`, `MemoryHygiene`, `FarmResults` + `FailureReport`; `BotRuns::entry`; §4.2 gained `entry.branches`, which `Exporter::lines` writes out). Before it, D2 done (`packages/bot-kit`: `FailureReport::fromThrowable` builds §4.6 from an exception and the game's context; `MemoryHygiene`: `afterMove`, `startGame`, `peakMb`). Before it, D1 done (`packages/bot-kit`: `FarmCases`, `FarmResults`, `JobFile`, `Cli`, `bin/botfarm-kit list`; its own `composer.json`, no dependency on the rest of the repo). Before it, C4 done (`server/src/Export`: `Exporter`; `server/src/Import`: `Importer`, `LegacyFailure`;
 `farm export|import`; the ticker exports every tick; §4.1 gained `results.import`). Before it, C3 done (`server/src/Runs`: `RunService`, `GameLister`/`ProcessGameLister`, `RunOptions`; `farm run|stop|pause|resume`). Before it, C2 done (`server/src/Bundles`: `Snapshotter`, `Bundler`, `CodeBundles`, `Pruner`;
 `Api/BundleApi` serves the two download URLs). Before it, C1 done (`server/src/Projects`: `Manifest`, `SplitExpression`, `ProjectRegistry`;
 `farm project add|list|show|refresh`; §4.1 gained its validation and defaults). Before it, B5 done (`server/src/Service`: `Ticker`, `Serve` (one `php -S` per
 address), `ServerCli` (`bin/botfarm-server start|stop|status|install-launchd|uninstall-launchd|
 serve|tick`), `Caffeinate`, `Launchd`; `Notify` interface; `/` placeholder; D-BF-11 extended to
-sleep, §4.4 and §4.7 updated). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11). Q-BF-11 answered 2026-12-06. The **Milestone 1** check with Pavel (§12) was done before E5. Next: commit G2 (H1 can start too).
+sleep, §4.4 and §4.7 updated). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11). Q-BF-11 answered 2026-12-06. The **Milestone 1** check with Pavel (§12) was done before E5. Next: commit G3 (H1 can start too).
 
-**Current position:** G1 is built: failures go into clusters as they come in and on import, a fixed cluster regresses only on code that has the fix, and `farm failures recluster` (§10, *As built (G1)*; §4.6's normalizer and §4.7's `signatures` changed, migration 003). Pavel's checks of F5 (`kill -9` of an agent) and F4 (changing max workers with a real agent) are still to do.
+**Current position:** G2 is built: statuses, notes, links, merge and split, from the CLI: `farm failures <project>`, `farm cluster …`, `farm failure show` (§10, *As built (G2)*; §4.9 is new, their JSON). No page yet, that is G3. Pavel's checks of F5 (`kill -9` of an agent) and F4 (changing max workers with a real agent) are still to do.
 
 ---
 
@@ -543,7 +543,7 @@ CREATE INDEX failures_cluster ON failures(cluster_id, at);
 CREATE TABLE clusters   (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, signature TEXT, title TEXT NOT NULL,
                          status TEXT NOT NULL DEFAULT 'new' /* new|investigating|fix-pending|fixed|regressed|wontfix|flaky */,
                          fixed_in_commit TEXT, fixed_at TEXT, merged_into INTEGER REFERENCES clusters,
-                         first_seen TEXT, last_seen TEXT, count INTEGER NOT NULL DEFAULT 0, links TEXT /* json */);
+                         first_seen TEXT, last_seen TEXT, count INTEGER NOT NULL DEFAULT 0, links TEXT /* json: [{kind, ref}], §4.9 */);
 CREATE TABLE signatures (project_id INTEGER NOT NULL REFERENCES projects, signature TEXT NOT NULL,       -- migration 003 (G1)
                          cluster_id INTEGER NOT NULL REFERENCES clusters, PRIMARY KEY(project_id, signature));  -- many → one after merges
 CREATE TABLE cluster_notes (id INTEGER PRIMARY KEY, cluster_id INTEGER NOT NULL, author TEXT NOT NULL /* pavel|claude */,
@@ -626,6 +626,38 @@ Details §4.2–§4.3 leave open, as the DTOs implement them:
   often it is re-sent. A `cancelled` likewise. A job that would go back to `pending` in a
   `stopping` run is `cancelled` instead. A job's `finished_at` is the result's (the agent's time);
   `received_at` is the server's.
+
+### 4.9 The triage CLI's JSON (G2, `server/src/Failures/TriageReport`)
+
+`farm … --json` prints one JSON object on one line. Keys may be added, never renamed or dropped. Every key is always there;
+null means unknown or none. Times are §4.8's.
+
+**`farm failures <project> [--status a,b] [--since 7d]`**: the clusters, without those merged into another. `new` and
+`regressed` come first, then the most failures in the last 7 days, then the most of all.
+```
+{project, clusters: [{id, status, title, count, last_7_days, first_seen, last_seen, fixed_in_commit, fixed_at,
+  links: [{kind: "commit|bug|cluster", ref}],                      // ref is text: a full hash, a bug number, a cluster id
+  codes: [{code, count, first_seen, last_seen}],                    // the latest seen first
+  notes, last_note: null | {id, cluster, author: "pavel|claude", at, body}}]}      // notes: how many
+```
+`--since` picks the clusters that got a failure since then; the counts stay whole.
+
+**`farm cluster show <id> [--samples 3]`**:
+```
+{id, project, status, title, count, last_7_days, first_seen, last_seen, fixed_in_commit, fixed_at,
+ merged_into, merged_from: [id], signatures: [text], links: [as above], codes: [as above],
+ notes: [{id, cluster, author, at, body}],                          // latest first; `cluster` is where it was written
+ samples: [{id, seed, name, code, at, message, frame, check, move, text, truncated}]}        // the latest failures
+```
+A sample's `text` is the first 4000 bytes at most. **`cluster note`, `status`, `link`, `merge` and `split`** print the same
+object with `samples` empty: of the cluster changed, for `merge` the one that was merged into, for `split` the new one.
+
+**`farm failure show <id>`**:
+```
+{id, project, cluster, seed, name, code, run, client, at, source: "farm|import", duration_ms, env: {}, kind, class, message,
+ frame, check, move, signature, detail: {moves_tail, args, trace}, text}                     // the full text
+```
+Exit codes: 0 done, 1 refused (no such cluster, `fixed` without a commit), 2 wrong usage. The message is on stderr.
 
 ### D-BF-11 · The server may sleep
 
@@ -1576,6 +1608,21 @@ farm failure show <id> [--json]                     # full text
 ```
 `--json` output is stable and documented in `doc/PROTOCOL.md`, so Claude instances can triage
 with it. Tests for every transition and the CLI's JSON shapes.
+
+*As built (G2)* (`Failures/Triage`, `TriageReport`, `Cli/TriageCommands`, `Store/ClusterNotes`): G3's actions go through `Triage`,
+and its pages can start from `TriageReport`.
+- **Any status can follow any other**, except that `fixed` needs a commit the game's repo has (stored as its full hash, so
+  `HEAD` works), and `regressed` needs an earlier fix. By hand, `regressed` is for when git couldn't tell. The last fix stays on
+  the cluster when its status moves on.
+- **`farm cluster link <id> commit:…|bug:…|cluster:… [--remove]`** was missing from the list above.
+- **Merge** also moves the failures and the links. The target keeps its status and title: merging into a `fixed` cluster doesn't
+  make it `regressed`, even if the failures came from code with the fix. Notes stay where they were written and are shown with
+  the target's.
+- **A merged cluster can be read but not changed**; the error names the one to use.
+- **Split** pins the signature even if failures with it stay behind, so all new ones go to the new cluster. It starts as `new`,
+  so the ticker alerts about it, and has the old one's title when they share a signature. It can undo a merge. It can't take all of a cluster's failures.
+- **`cluster show` prints the first 4000 bytes** of each sample (3 by default); a whole text can be 40 KB.
+- Notes don't raise `ui.changes` (§4.7): G3 needs a trigger on `cluster_notes` if its page is to notice them.
 
 **G3 · Failures UI.**
 - `/failures?project=`: the cluster list, with status, title, count, on current code / old code,
