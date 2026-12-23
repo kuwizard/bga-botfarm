@@ -150,7 +150,7 @@ final class ResultIngest
         }
 
         $failureId = $result->failure === null ? null : $this->failures->add(
-            $run->projectId, $job->id, $run->codeId, $job->seed, $job->name, $run->env,
+            $run->projectId, $job->id, $run->codeId, $job->seed, $job->name, $job->envIn($run),
             $result->failure->kind->value, $result->failure->class, $result->failure->message, $result->failure->frame,
             $result->failure->check, $result->failure->move, Signature::of($result->failure), $result->failure->text,
             ['moves_tail' => $result->failure->movesTail, 'args' => $result->failure->args, 'trace' => $result->failure->trace],
@@ -178,7 +178,7 @@ final class ResultIngest
             . "Client {$client->id}: " . Json::encode($second->entry, 'the second entry') . "\n"
             . ($second->failure === null ? '' : "\nThe second game's failure:\n{$second->failure->text}");
         $this->clusterer->assign($this->failures->add(
-            $run->projectId, $job->id, $run->codeId, $job->seed, $job->name, $run->env,
+            $run->projectId, $job->id, $run->codeId, $job->seed, $job->name, $job->envIn($run),
             Signature::NONDETERMINISM, null, 'The same seed on the same code gave two different games', null, null, null,
             Signature::NONDETERMINISM, $text, [], Failures::SOURCE_FARM, $now,
         ), $now);

@@ -103,8 +103,8 @@ final class RunDetails
                 ], $this->results->errorsOfRun($run->id, self::ERRORS)),
             ],
             'durations' => Durations::histogram($durations),
-            // An imported run's games were chosen by nobody here, so no command makes it again
-            'command' => $run->origin === self::IMPORT ? null : RunCommand::of($run, $project->name),
+            // An imported run's games were chosen by nobody here, and a replay's were a cluster's failures at the time: no command makes them again
+            'command' => $run->origin === self::IMPORT || $run->isReplay() ? null : RunCommand::of($run, $project->name),
         ];
     }
 

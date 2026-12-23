@@ -24,7 +24,7 @@ final class Failures
     }
 
     /**
-     * @param array<string, string> $env the run's env, to replay the game with
+     * @param array<string, string> $env the game's env (its own or the run's), to replay it with
      * @param array<string, mixed> $detail the rest of the structured failure (moves, args, trace)
      */
     public function add(

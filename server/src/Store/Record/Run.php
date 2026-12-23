@@ -10,6 +10,9 @@ use Botfarm\Server\Store\RunStatus;
 /** A row of `runs`. */
 final readonly class Run
 {
+    /** The `origin` of a cluster's replay (G4), before the cluster's id. */
+    public const string REPLAY = 'replay:';
+
     /**
      * @param array<string, string> $env the run's own env (keys from the manifest's `env_allowed`)
      * @param ?list<string> $clients names of the clients allowed to play it; null = any
@@ -33,6 +36,12 @@ final readonly class Run
         public ?\DateTimeImmutable $finishedAt,
         public ?string $note,
     ) {
+    }
+
+    /** Whether its games were picked from a cluster, each with its own environment, and not by seeds. */
+    public function isReplay(): bool
+    {
+        return str_starts_with($this->origin ?? '', self::REPLAY);
     }
 
     /** @param array<string, mixed> $row */

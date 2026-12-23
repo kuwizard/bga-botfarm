@@ -211,6 +211,11 @@ final class RunDetailsTest extends SchedulerTestCase
         self::assertSame(["Pavel's \$HOME; night", '--note'], [array_pop($words), array_pop($words)], 'a shell reads it back');
     }
 
+    public function testAReplayHasNoCommand(): void
+    {
+        self::assertNull($this->read($this->makeRun('nemesis', 1, ['origin' => 'replay:3']))['command']);
+    }
+
     public function testTheEtagChangesWithThisRunOnly(): void
     {
         $laptop = $this->agent('attic-laptop');

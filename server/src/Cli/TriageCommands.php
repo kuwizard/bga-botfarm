@@ -6,10 +6,12 @@ namespace Botfarm\Server\Cli;
 
 use Botfarm\Common\Clock;
 use Botfarm\Common\Json;
+use Botfarm\Server\Failures\Replays;
 use Botfarm\Server\Failures\Triage;
 use Botfarm\Server\Failures\TriageError;
 use Botfarm\Server\Failures\TriageReport;
 use Botfarm\Server\Projects\ProjectRegistry;
+use Botfarm\Server\Runs\RunService;
 use Botfarm\Server\Store\ClusterStatus;
 use Botfarm\Server\Store\LinkKind;
 use Botfarm\Server\Store\NoteAuthor;
@@ -34,12 +36,15 @@ final class TriageCommands
     /**
      * @param resource $in where a note given as `-` is read from
      * @param resource $out
+     * @param \Closure(): RunService $runs asked for by `cluster replay` only: it needs the server's directories
      */
     public function __construct(
         private readonly Store $store,
         private readonly Clock $clock,
         private $in,
         private $out,
+        private readonly \Closure $runs,
+        private readonly string $dashboardUrl,
     ) {
         $this->triage = new Triage($store, $clock);
         $this->report = new TriageReport($store, $clock);
@@ -91,7 +96,8 @@ final class TriageCommands
             'link' => $this->link($args),
             'merge' => $this->merge($args),
             'split' => $this->split($args),
-            default => throw new UsageError($sub === null ? 'cluster needs show, note, status, link, merge or split' : "Unknown cluster command: {$sub}"),
+            'replay' => $this->replay($args),
+            default => throw new UsageError($sub === null ? 'cluster needs show, note, status, link, merge, split or replay' : "Unknown cluster command: {$sub}"),
         };
     }
 
@@ -196,9 +202,31 @@ final class TriageCommands
         $id = self::id(array_shift($args), 'cluster split needs a cluster id');
         $options = Farm::options($args, ['failures'], ['json']);
         $list = Farm::string($options, 'failures') ?? throw new UsageError('cluster split needs --failures 1,2,3');
-        $ids = array_map(static fn(string $one): int => self::id(trim($one), '--failures needs failure ids like 1,2,3'), explode(',', $list));
-        $cluster = $this->triage->split($id, $ids);
+        $cluster = $this->triage->split($id, self::failureIds($list));
         $this->changed($cluster, isset($options['json']), "is new, with {$cluster->count} of cluster {$id}'s failures; new ones like them go there");
+    }
+
+    /** @param list<string> $args */
+    private function replay(array $args): void
+    {
+        $id = self::id(array_shift($args), 'cluster replay needs a cluster id');
+        $options = Farm::options($args, ['code', 'failures', 'clients'], ['json']);
+        $code = Farm::string($options, 'code');
+        $failures = Farm::string($options, 'failures');
+        $clients = Farm::string($options, 'clients');
+        $created = (new Replays($this->store, ($this->runs)()))->create(
+            $id,
+            $failures === null ? null : self::failureIds($failures),
+            $code === 'current' ? null : $code,
+            $clients === null ? null : Farm::names($clients),
+        );
+        Farm::printCreated($this->out, $created, $this->dashboardUrl, isset($options['json']));
+    }
+
+    /** @return list<int> */
+    private static function failureIds(string $list): array
+    {
+        return array_map(static fn(string $one): int => self::id(trim($one), '--failures needs failure ids like 1,2,3'), explode(',', $list));
     }
 
     private function changed(Cluster $cluster, bool $json, string $what): void
@@ -230,6 +258,11 @@ final class TriageCommands
             . ($c['first_seen'] === null ? '' : "; first {$c['first_seen']}, last {$c['last_seen']}"));
         foreach ($c['codes'] as $code) {
             $this->line(sprintf('  %6d on %s, last %s', $code['count'], $code['code'] ?? 'unknown code', $code['last_seen']));
+        }
+        foreach ($c['replays'] as $r) {
+            $elsewhere = array_map(static fn(array $o): string => "{$o['count']} in cluster {$o['id']}", $r['elsewhere']);
+            $this->line("  Replay {$r['run']} on {$r['code']}, {$r['status']}: {$r['played']} of {$r['total']} played, {$r['failed']} failed like this"
+                . ($elsewhere === [] ? '' : '; failed otherwise: ' . implode(', ', $elsewhere)));
         }
         foreach ($c['notes'] as $note) {
             $this->line("\nNote by {$note['author']}, {$note['at']}" . ($note['cluster'] === $c['id'] ? '' : " (on cluster {$note['cluster']})") . "\n{$note['body']}");

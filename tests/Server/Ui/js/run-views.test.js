@@ -93,6 +93,10 @@ test('settings and the command', () => {
   imported.run.env = {};
   assert.match(text(views.settings(imported)), /None set .* imported/);
   assert.doesNotMatch(String(views.settings(imported)), /data-action="copy"/);
+  const replay = data({ command: null });
+  replay.run.origin = 'replay:12';
+  assert.match(text(views.settings(replay)), /^Replay of cluster 12 Seeds 1-20 Environment Each game’s own, .* “Restart on current code” plays the same games again\.$/);
+  assert.match(String(views.settings(replay)), /href="\/clusters\/12"/);
 });
 
 test('what the farm’s data says is text, never HTML', () => {

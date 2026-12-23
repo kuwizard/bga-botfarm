@@ -25,6 +25,7 @@ use Botfarm\Server\Projects\ProjectError;
 use Botfarm\Server\Projects\ProjectRegistry;
 use Botfarm\Server\Releases\Publisher;
 use Botfarm\Server\Releases\ReleaseStore;
+use Botfarm\Server\Runs\CreatedRun;
 use Botfarm\Server\Runs\GameLister;
 use Botfarm\Server\Runs\ProcessGameLister;
 use Botfarm\Server\Runs\RunError;
@@ -98,6 +99,11 @@ final class Farm
           cluster link <id> commit:<commit>|bug:<BGA bug number>|cluster:<id> [--remove] [--json]
           cluster merge <from> <into> [--json]
               Move <from>'s failures, links and future failures to <into>, which keeps its status.
+          cluster replay <id> [--code current|<code>] [--failures 1,2,3] [--clients a,b] [--json]
+              Play its failed games again, each once and as it was played then, before any other run.
+              --code      the repo as it is now (the default), or a code of a recent run
+              --failures  only these of its failures
+              cluster show then says how many failed again.
           cluster split <id> --failures 1,2,3 [--json]
               Move these failures to a new cluster, where new ones like them will go too.
           failure show <id> [--json]
@@ -210,28 +216,40 @@ final class Farm
             self::string($options, 'seeds') ?? '1',
             $env,
             self::string($options, 'only'),
-            $clients === null ? null : array_values(array_filter(array_map('trim', explode(',', $clients)), static fn(string $c): bool => $c !== '')),
+            $clients === null ? null : self::names($clients),
             self::whole($options, 'priority') ?? 0,
             self::decimal($options, 'weight') ?? 1.0,
             self::decimal($options, 'offline-hours'),
             isset($options['replace']),
             self::string($options, 'note'),
         ));
+        self::printCreated($this->out, $created, $this->dashboardUrl(), isset($options['json']));
+
+        return self::OK;
+    }
+
+    /** @return list<string> the names in `a,b` */
+    public static function names(string $list): array
+    {
+        return array_values(array_filter(array_map('trim', explode(',', $list)), static fn(string $c): bool => $c !== ''));
+    }
+
+    /** @param resource $out */
+    public static function printCreated($out, CreatedRun $created, string $dashboardUrl, bool $json): void
+    {
         $run = $created->run;
-        $url = $this->dashboardUrl() . '/runs/' . $run->id;
-        if (isset($options['json'])) {
-            fwrite($this->out, Json::encode([
+        $url = "{$dashboardUrl}/runs/{$run->id}";
+        if ($json) {
+            fwrite($out, Json::encode([
                 'run' => $run->id, 'games' => $run->total, 'seeds' => $run->seeds, 'code' => $created->code,
                 'replaced' => $created->replaced, 'url' => $url,
             ], 'run') . "\n");
         } else {
             foreach ($created->replaced as $id) {
-                fwrite($this->out, "Stopped {$id}\n");
+                fwrite($out, "Stopped {$id}\n");
             }
-            fwrite($this->out, "Run {$run->id}: {$run->total} games, seeds {$run->seeds}, code {$created->code}\n  {$url}\n");
+            fwrite($out, "Run {$run->id}: {$run->total} games, seeds {$run->seeds}, code {$created->code}\n  {$url}\n");
         }
-
-        return self::OK;
     }
 
     /** @param list<string> $args after `stop`, `pause` or `resume` */
@@ -334,7 +352,7 @@ final class Farm
     /** @param \Closure(TriageCommands): void $do */
     private function triage(\Closure $do): int
     {
-        $do(new TriageCommands($this->store, $this->clock, $this->in, $this->out));
+        $do(new TriageCommands($this->store, $this->clock, $this->in, $this->out, $this->runService(...), $this->dashboardUrl()));
 
         return self::OK;
     }

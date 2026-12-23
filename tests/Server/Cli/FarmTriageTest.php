@@ -152,6 +152,7 @@ final class FarmTriageTest extends ClusterTestCase
             'first_seen' => $at, 'last_seen' => $at, 'fixed_in_commit' => 'abc', 'fixed_at' => $at, 'merged_into' => null, 'merged_from' => [$other],
             'signatures' => $signatures, 'links' => [['kind' => 'bug', 'ref' => '12']],
             'codes' => [['code' => '0123456789', 'count' => 2, 'first_seen' => $at, 'last_seen' => $at]],
+            'replays' => [],
             'notes' => [['id' => 1, 'cluster' => $other, 'author' => 'pavel', 'at' => $at, 'body' => 'moved']],
             'samples' => [
                 [
@@ -216,7 +217,7 @@ final class FarmTriageTest extends ClusterTestCase
     {
         [$a, $b] = [$this->assigned('a'), $this->assigned('b')];
         $keys = ['id', 'project', 'status', 'title', 'count', 'last_7_days', 'first_seen', 'last_seen', 'fixed_in_commit', 'fixed_at', 'merged_into',
-            'merged_from', 'signatures', 'links', 'codes', 'notes', 'samples'];
+            'merged_from', 'signatures', 'links', 'codes', 'replays', 'notes', 'samples'];
         $noted = $this->json(['cluster', 'note', (string) $a, '--author=claude', '-'], "- from\n- stdin\n");
         $status = $this->json(['cluster', 'status', (string) $a, 'fix-pending']);
         $linked = $this->json(['cluster', 'link', (string) $a, "cluster:{$b}"]);
@@ -288,7 +289,7 @@ final class FarmTriageTest extends ClusterTestCase
         yield 'failures alone' => [['failures'], 'failures needs a project, or recluster'];
         yield 'bad status filter' => [['failures', 'nemesis', '--status', 'open'], 'Unknown status "open": it is one of new, investigating, fix-pending, fixed, regressed, wontfix, flaky'];
         yield 'bad since' => [['failures', 'nemesis', '--since', 'monday'], '--since must be like 30m, 24h or 7d, got "monday"'];
-        yield 'cluster alone' => [['cluster'], 'cluster needs show, note, status, link, merge or split'];
+        yield 'cluster alone' => [['cluster'], 'cluster needs show, note, status, link, merge, split or replay'];
         yield 'unknown cluster command' => [['cluster', 'burn'], 'Unknown cluster command: burn'];
         yield 'bad id' => [['cluster', 'show', 'x'], 'cluster show needs a cluster id, got "x"'];
         yield 'no id' => [['cluster', 'show'], "cluster show needs a cluster id\n"];

@@ -12,6 +12,7 @@ use Botfarm\Common\Protocol\Reader;
 use Botfarm\Server\Bundles\BundleException;
 use Botfarm\Server\Clients\ClientError;
 use Botfarm\Server\Clients\ClientService;
+use Botfarm\Server\Failures\TriageError;
 use Botfarm\Server\Http\Access;
 use Botfarm\Server\Http\HttpError;
 use Botfarm\Server\Http\Request;
@@ -216,7 +217,7 @@ final class UiApi
     }
 
     /** @return ?list<string> client names; null = any client */
-    private static function names(Reader $r, string $key, bool $optional): ?array
+    public static function names(Reader $r, string $key, bool $optional): ?array
     {
         return $r->listOrNull($key, $optional) === null ? null : $r->stringList($key);
     }
@@ -243,7 +244,7 @@ final class UiApi
         return $clients->get($id) ?? throw HttpError::notFound("No client {$params['id']}");
     }
 
-    private static function created(CreatedRun $created): Response
+    public static function created(CreatedRun $created): Response
     {
         return Response::json([
             'run' => $created->run->id, 'games' => $created->run->total, 'seeds' => $created->run->seeds,
@@ -257,11 +258,11 @@ final class UiApi
      * @return T
      * @throws HttpError 409 with the service's own message
      */
-    private static function orRefused(\Closure $do): mixed
+    public static function orRefused(\Closure $do): mixed
     {
         try {
             return $do();
-        } catch (RunError | ProjectError | ClientError | BundleException $e) {
+        } catch (RunError | ProjectError | ClientError | BundleException | TriageError $e) {
             throw HttpError::refused($e->getMessage(), $e);
         }
     }

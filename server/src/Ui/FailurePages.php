@@ -26,7 +26,7 @@ use Botfarm\Server\Store\Store;
  *
  * The ETags don't use `ui.changes`, which every heartbeat raises: with a client online these pages would be read
  * again every poll. They hash the clusters' rows, which every new, moved or triaged failure changes, and the
- * notes' ids, times and lengths.
+ * notes' ids, times and lengths; a cluster's page also what came of its replays.
  */
 final class FailurePages
 {
@@ -72,7 +72,7 @@ final class FailurePages
 
     public function clusterEtag(Cluster $cluster, int $members): string
     {
-        return $this->etag($cluster->projectId, [$cluster->id, $members, $this->runs->latestCode($cluster->projectId)]);
+        return $this->etag($cluster->projectId, [$cluster->id, $members, $this->runs->latestCode($cluster->projectId), $this->report->replays($cluster->id)]);
     }
 
     /**

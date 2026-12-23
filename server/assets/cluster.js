@@ -2,7 +2,7 @@
 import { fetchCluster, post } from './api.js';
 import { plural } from './format.js';
 import { markdown } from './markdown.js';
-import { $, confirmed, draw, drawList, poll, start, toast } from './page.js';
+import { $, confirmed, created, draw, drawList, poll, start, toast } from './page.js';
 import * as parts from './triage-views.js';
 
 const MEMBERS = 200;
@@ -25,10 +25,12 @@ function render(fresh) {
   if (!$('merge').elements.into?.value) draw($('merge'), parts.mergeForm(data.others));
   draw($('links'), parts.links(c));
   drawList($('notes'), parts.notes(c, at));
+  draw($('replays'), parts.replays(c, at));
   draw($('codes'), parts.codeBars(data));
   drawMembers(at);
   for (const form of [$('status'), $('link'), $('merge'), $('note')]) form.hidden = !isOpen;
   $('split').hidden = !isOpen || c.count < 2;
+  $('replay').hidden = !isOpen || c.count === 0;
   $('details').hidden = false;
 }
 
@@ -85,6 +87,45 @@ $('status').addEventListener('submit', async (event) => {
   draw($('status'), ''); // what was picked is no part of the text draw() compares
   await poll();
   if (shown === null) drawStatus(); // the poll got no answer
+});
+
+// ---- Replays
+
+/** @param failures the ids to replay, or null for all */
+async function replay(failures) {
+  const buttons = [$('replay'), $('replay-picked')];
+  for (const button of buttons) button.disabled = true;
+  toast(`Bundling ${data.cluster.project}’s current code…`);
+  const answer = await send('replay', { failures }, null);
+  if (answer !== null) {
+    toast(created(answer));
+    if (failures !== null) picked.clear();
+  }
+  await poll();
+  drawMembers(Date.parse(data.server.time)); // the picks, if the poll got no answer
+  for (const button of buttons) button.disabled = false;
+}
+
+async function markFixed(button) {
+  const [newest] = data.cluster.replays;
+  if (newest.commit === null) {
+    $('fixed').innerHTML = String(parts.fixedDialog(newest));
+    $('fixed').showModal();
+    return;
+  }
+  button.disabled = true;
+  if ((await send('status', { status: 'fixed', fixed_in: newest.commit }, null)) !== null) toast(`Cluster ${id} is fixed`);
+  await poll();
+  button.disabled = false;
+}
+
+$('fixed').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = event.target;
+  if ((await send('status', { status: 'fixed', fixed_in: form.elements.fixed_in.value.trim() }, form)) === null) return;
+  $('fixed').close();
+  toast(`Cluster ${id} is fixed`);
+  await poll();
 });
 
 // ---- Links, merge
@@ -151,6 +192,8 @@ function drawMembers(at) {
 
 function drawSplit() {
   $('split').disabled = picked.size === 0;
+  $('replay-picked').hidden = picked.size === 0;
+  $('replay-picked').textContent = `Replay ${plural(picked.size, 'failure')}`;
   $('split').textContent = picked.size === 0 ? 'Split: pick failures below' : `Split off ${plural(picked.size, 'failure')}`;
 }
 
@@ -174,6 +217,10 @@ document.addEventListener('click', (event) => {
   if (action === 'unlink') unlink(button);
   else if (action === 'delete-note') deleteNote(Number(button.dataset.note));
   else if (action === 'split') split();
+  else if (action === 'replay') replay(null);
+  else if (action === 'replay-picked') replay([...picked]);
+  else if (action === 'mark-fixed') markFixed(button);
+  else if (action === 'close-fixed') $('fixed').close();
   else if (action === 'more') {
     asked = Math.min(asked * 5, MAX_MEMBERS);
     poll();

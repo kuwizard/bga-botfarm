@@ -15,7 +15,7 @@ use Botfarm\Server\Runs\RunCommand;
  */
 final class ReplayCommand
 {
-    /** @param array<string, mixed> $env the run's, when the game failed */
+    /** @param array<string, mixed> $env the game's, when it failed */
     public static function of(string $template, int $seed, string $name, array $env): string
     {
         $set = [];

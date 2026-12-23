@@ -22,7 +22,7 @@ final class Jobs
      * Inserts a run's games as `pending`, in one transaction, {@see INSERT_CHUNK} rows per
      * statement. Ids follow the order given, so seed order is id order (§4.5 step 3).
      *
-     * @param iterable<array{name: string, data: list<mixed>, seed: int}> $games
+     * @param iterable<array{name: string, data: list<mixed>, seed: int, env?: ?array<string, string>}> $games `env` instead of the run's, if any
      * @return int how many were inserted
      */
     public function insertMany(string $runId, iterable $games): int
@@ -45,16 +45,20 @@ final class Jobs
         });
     }
 
-    /** @param non-empty-list<array{name: string, data: list<mixed>, seed: int}> $chunk */
+    /** @param non-empty-list<array{name: string, data: list<mixed>, seed: int, env?: ?array<string, string>}> $chunk */
     private function insertChunk(Store $store, string $runId, array $chunk): int
     {
         $params = [];
         foreach ($chunk as $game) {
-            array_push($params, $runId, $game['name'], Json::encode($game['data'], "job data of {$game['name']}"), $game['seed']);
+            $env = $game['env'] ?? null;
+            array_push(
+                $params, $runId, $game['name'], Json::encode($game['data'], "job data of {$game['name']}"), $game['seed'],
+                $env === null ? null : Store::jsonObject($env, "job env of {$game['name']}"),
+            );
         }
-        $values = implode(', ', array_fill(0, count($chunk), "(?, ?, ?, ?, 'pending')"));
+        $values = implode(', ', array_fill(0, count($chunk), "(?, ?, ?, ?, ?, 'pending')"));
 
-        return $store->execute("INSERT INTO jobs (run_id, name, data, seed, state) VALUES {$values}", $params);
+        return $store->execute("INSERT INTO jobs (run_id, name, data, seed, env, state) VALUES {$values}", $params);
     }
 
     /**
@@ -86,6 +90,16 @@ final class Jobs
         );
 
         return ['seeds' => $seeds, 'total' => $row->int('total'), 'first' => $row->stringOrNull('first'), 'last' => $row->stringOrNull('last')];
+    }
+
+    /** @return list<array{name: string, data: list<mixed>, seed: int, env: ?array<string, string>}> a run's games as {@see insertMany()} takes them */
+    public function games(string $runId): array
+    {
+        return array_map(static function (array $row): array {
+            $job = Job::fromRow($row);
+
+            return ['name' => $job->name, 'data' => $job->data, 'seed' => $job->seed, 'env' => $job->env];
+        }, $this->store->all('SELECT * FROM jobs WHERE run_id = ? ORDER BY id', [$runId]));
     }
 
     public function get(int $id): ?Job

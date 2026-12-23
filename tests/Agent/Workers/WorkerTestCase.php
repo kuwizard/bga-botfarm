@@ -92,9 +92,10 @@ abstract class WorkerTestCase extends TestCase
         return $dir;
     }
 
-    protected static function job(int $id, string $how = 'pass', int $batchSize = 10, int $attempt = 1, int $timeout = 60, string $code = self::CODE, string $run = 'nemesis/20261206-100000'): LeasedJob
+    /** @param array<string, string> $env */
+    protected static function job(int $id, string $how = 'pass', int $batchSize = 10, int $attempt = 1, int $timeout = 60, string $code = self::CODE, string $run = 'nemesis/20261206-100000', array $env = ['BOT_CANT_LOSE' => '0.5']): LeasedJob
     {
-        return new LeasedJob($id, $run, 'nemesis', $code, "game {$id}", [$how, $id], $id, ['BOT_CANT_LOSE' => '0.5'], $batchSize, $timeout, $attempt);
+        return new LeasedJob($id, $run, 'nemesis', $code, "game {$id}", [$how, $id], $id, $env, $batchSize, $timeout, $attempt);
     }
 
     /** @param list<LeasedJob> $jobs */

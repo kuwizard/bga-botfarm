@@ -49,6 +49,28 @@ final class CodeBundles
         return $this->codes->get($id) ?? throw new \LogicException("Code {$code} vanished after it was bundled");
     }
 
+    /**
+     * A code that was bundled before, to play it again. It can't be packed anew: the repo has moved on, and a dirty
+     * code was never a commit.
+     *
+     * @throws BundleException when it has no bundle (any more)
+     */
+    public function existing(Project $project, string $code): Code
+    {
+        $bundled = [];
+        foreach ($this->codes->bundled($project->id) as $known) {
+            if ($known->code === $code) {
+                return $known;
+            }
+            $bundled[] = $known->code;
+        }
+
+        throw new BundleException(
+            "{$project->name} has no bundle of code {$code}; only the codes of its last " . Pruner::KEEP_RUNS . ' runs are kept'
+            . ($bundled === [] ? '' : ' (' . implode(', ', $bundled) . ')'),
+        );
+    }
+
     /** @return list<string> */
     private static function exclude(Project $project): array
     {

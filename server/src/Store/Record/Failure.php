@@ -11,7 +11,7 @@ use Botfarm\Server\Store\StoreException;
 final readonly class Failure
 {
     /**
-     * @param ?array<string, mixed> $env the run's env when the game failed
+     * @param ?array<string, mixed> $env the game's env when it failed
      * @param ?array<string, mixed> $detail moves_tail, args, trace (§4.6)
      */
     public function __construct(

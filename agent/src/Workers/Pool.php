@@ -422,8 +422,9 @@ final class Pool
         if ($first === false) {
             return false;
         }
+        // One process has one environment, and the games of a replay run have their own (G4)
         $jobs = array_slice(
-            array_filter($waiting, static fn(LeasedJob $job): bool => $job->run === $first->run && $job->code === $first->code),
+            array_filter($waiting, static fn(LeasedJob $job): bool => $job->run === $first->run && $job->code === $first->code && $job->env === $first->env),
             0,
             $this->batchSize(count($waiting), $target, $first->batchSize),
             preserve_keys: true,

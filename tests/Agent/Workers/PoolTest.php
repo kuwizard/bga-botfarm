@@ -112,6 +112,23 @@ final class PoolTest extends WorkerTestCase
         self::assertSame([1, 3, 2], $this->pool->held());
     }
 
+    /** A replay run (G4): its games have their own environments, and a process has one. */
+    public function testEveryGameIsPlayedWithItsOwnEnvironment(): void
+    {
+        $this->hold([self::job(1, env: ['BOT_CANT_LOSE' => '1']), self::job(2, env: ['BOT_CANT_LOSE' => '0']), self::job(3, env: ['BOT_CANT_LOSE' => '1'])]);
+
+        $this->until(fn() => $this->pool->held() === []);
+
+        $played = [];
+        foreach ([1, 2, 3] as $id) {
+            $env = $this->resultOf($id)->entry['env'] ?? null;
+            self::assertIsArray($env);
+            $played[$id] = $env['BOT_CANT_LOSE'];
+        }
+        self::assertSame([1 => '1', 2 => '0', 3 => '1'], $played);
+        self::assertCount(2, $this->files('logs/*.log'), 'the two alike shared a process');
+    }
+
     public function testResultsArriveWhileTheWorkerStillRuns(): void
     {
         $this->hold([self::job(1), self::job(2, 'hang')]);

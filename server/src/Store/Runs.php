@@ -71,6 +71,20 @@ final class Runs
         return array_map(Run::fromRow(...), $rows);
     }
 
+    /**
+     * The replays of some clusters (G4).
+     *
+     * @param non-empty-list<int> $clusterIds
+     * @return list<Run> newest first
+     */
+    public function replaysOf(array $clusterIds): array
+    {
+        return array_map(Run::fromRow(...), $this->store->all(
+            'SELECT * FROM runs WHERE origin IN (' . Store::placeholders(count($clusterIds)) . ') ORDER BY created_at DESC, id DESC',
+            array_map(static fn(int $id): string => Run::REPLAY . $id, $clusterIds),
+        ));
+    }
+
     public function setStatus(string $id, RunStatus $status): void
     {
         $this->store->execute('UPDATE runs SET status = ? WHERE id = ?', [$status->value, $id]);

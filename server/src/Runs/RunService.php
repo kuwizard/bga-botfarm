@@ -93,10 +93,40 @@ final class RunService
             );
         }
 
+        return $this->start($project, $options, $env, $games);
+    }
+
+    /**
+     * A run of exactly these games, each with its own environment: a cluster's replay (G4). The options' seeds, env and
+     * `only` count for nothing.
+     *
+     * @param non-empty-list<array{name: string, data: list<mixed>, seed: int, env: array<string, string>}> $games
+     * @param ?string $code one bundled before; null = the repo as it is now
+     * @throws RunError
+     * @throws \Botfarm\Server\Projects\ProjectError when the project isn't registered
+     */
+    public function createOf(array $games, RunOptions $options, ?string $code = null): CreatedRun
+    {
+        $project = $this->projects->get($options->project);
+        foreach ($games as $game) {
+            $this->checkEnv($project, $game['env']);
+        }
+        $this->checkSettings($options);
+
+        return $this->start($project, $options, [], $games, $code);
+    }
+
+    /**
+     * @param array<string, string> $env
+     * @param non-empty-list<array{name: string, data: list<mixed>, seed: int, env?: ?array<string, string>}> $games
+     * @throws RunError
+     */
+    private function start(Project $project, RunOptions $options, array $env, array $games, ?string $bundled = null): CreatedRun
+    {
         try {
-            $code = $this->bundles->prepare($project);
+            $code = $bundled === null ? $this->bundles->prepare($project) : $this->bundles->existing($project, $bundled);
         } catch (BundleException $e) {
-            throw new RunError("Cannot bundle {$project->name}: {$e->getMessage()}", 0, $e);
+            throw new RunError($bundled === null ? "Cannot bundle {$project->name}: {$e->getMessage()}" : $e->getMessage(), 0, $e);
         }
 
         $replaced = [];
@@ -148,7 +178,8 @@ final class RunService
 
     /**
      * The same games with the same settings on the repo as it is now, instead of the project's active
-     * runs (`farm run --replace`). The games come from the run's seeds and `--only`, listed again.
+     * runs (`farm run --replace`). The games come from the run's seeds and `--only`, listed again; a replay's are taken
+     * over as they are, and it stays its cluster's replay.
      *
      * @throws RunError
      * @throws \Botfarm\Server\Projects\ProjectError
@@ -158,10 +189,16 @@ final class RunService
         $run = $this->fetch($runId);
         $project = (new Projects($this->store))->get($run->projectId) ?? throw new \LogicException("Run {$runId} has no project"); // a foreign key
 
-        return $this->create(new RunOptions(
+        $options = new RunOptions(
             $project->name, $run->seeds, $run->env, $run->onlyFilter, $run->clients, $run->priority, $run->weight, $run->offlineHours,
-            replace: true, note: $run->note, origin: $origin,
-        ));
+            replace: true, note: $run->note, origin: $run->isReplay() ? (string) $run->origin : $origin,
+        );
+        if (!$run->isReplay()) {
+            return $this->create($options);
+        }
+        $games = array_map(static fn(array $game): array => [...$game, 'env' => $game['env'] ?? []], $this->jobs->games($runId));
+
+        return $this->createOf($games === [] ? throw new RunError("{$runId} has no games") : $games, $options);
     }
 
     /** Counts from the next lease on; the games already handed out stay where they are. @throws RunError */

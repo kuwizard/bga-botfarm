@@ -15,6 +15,7 @@ use Botfarm\Server\Api\UiApi;
 use Botfarm\Server\Bundles\BundleStore;
 use Botfarm\Server\Failures\GitHistory;
 use Botfarm\Server\Failures\History;
+use Botfarm\Server\Failures\Replays;
 use Botfarm\Server\Releases\ReleaseStore;
 use Botfarm\Server\Runs\GameLister;
 use Botfarm\Server\Runs\ProcessGameLister;
@@ -53,7 +54,9 @@ final class App
         AgentApi::register($router, $store, $clock);
         if ($bundles !== null) {
             BundleApi::register($router, $store, $bundles);
-            UiApi::register($router, $store, $clock, $log, RunService::on($store, $clock, $bundles, $lister));
+            $runs = RunService::on($store, $clock, $bundles, $lister);
+            UiApi::register($router, $store, $clock, $log, $runs);
+            TriageApi::registerReplay($router, $store, new Replays($store, $runs));
         }
         if ($releases !== null) {
             ReleaseApi::register($router, $store, $releases);

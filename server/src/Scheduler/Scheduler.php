@@ -312,7 +312,7 @@ final class Scheduler
                 }
                 $jobs[] = new LeasedJob(
                     $job->id, $runId, $candidate->project, $candidate->code, $job->name, $job->data, $job->seed,
-                    $candidate->run->env, $candidate->batchSize, $candidate->rules->jobTimeoutS, $job->attempt,
+                    $job->envIn($candidate->run), $candidate->batchSize, $candidate->rules->jobTimeoutS, $job->attempt,
                 );
             }
         }

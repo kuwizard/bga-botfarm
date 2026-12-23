@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Botfarm\Server\Failures;
 
 use Botfarm\Common\Clock;
+use Botfarm\Common\CodeId;
 use Botfarm\Common\Time;
 use Botfarm\Server\Store\Clients;
 use Botfarm\Server\Store\ClusterNotes;
@@ -20,6 +21,7 @@ use Botfarm\Server\Store\Record\ClusterNote;
 use Botfarm\Server\Store\Record\Failure;
 use Botfarm\Server\Store\Record\Project;
 use Botfarm\Server\Store\Results;
+use Botfarm\Server\Store\Runs;
 use Botfarm\Server\Store\Store;
 
 /**
@@ -32,9 +34,11 @@ use Botfarm\Server\Store\Store;
  *     fixed_in_commit: ?string, fixed_at: ?string, links: list<array{kind: string, ref: string}>, codes: list<CodeCount>, notes: int, last_note: ?Note}
  * @phpstan-type Sample array{id: int, seed: int, name: string, code: ?string, at: string, message: ?string, frame: ?string, check: ?string,
  *     move: ?int, text: string, truncated: bool}
+ * @phpstan-type Replay array{run: string, code: string, commit: ?string, status: string, created_at: string, finished_at: ?string, total: int, played: int,
+ *     failed: int, elsewhere: list<array{id: int, status: string, title: string, count: int}>}
  * @phpstan-type Details array{id: int, project: string, status: string, title: string, count: int, last_7_days: int, first_seen: ?string,
  *     last_seen: ?string, fixed_in_commit: ?string, fixed_at: ?string, merged_into: ?int, merged_from: list<int>, signatures: list<string>,
- *     links: list<array{kind: string, ref: string}>, codes: list<CodeCount>, notes: list<Note>, samples: list<Sample>}
+ *     links: list<array{kind: string, ref: string}>, codes: list<CodeCount>, replays: list<Replay>, notes: list<Note>, samples: list<Sample>}
  * @phpstan-type Whole array{id: int, project: string, cluster: ?int, seed: int, name: string, code: ?string, run: ?string, client: ?string,
  *     at: string, source: string, duration_ms: ?int, env: array<string, mixed>|\stdClass|null, kind: ?string, class: ?string, message: ?string,
  *     frame: ?string, check: ?string, move: ?int, signature: string, detail: array<string, mixed>|\stdClass|null, text: string}
@@ -123,9 +127,41 @@ final class TriageReport
             'merged_into' => $cluster->mergedInto, 'merged_from' => array_slice($family, 1),
             'signatures' => $this->clusters->signaturesOf($id), 'links' => self::links($cluster),
             'codes' => $this->failures->codesOfClusters($cluster->projectId, $id)[$id] ?? [],
+            'replays' => $this->replays($id),
             'notes' => array_map(self::note(...), $this->notes->of($family)),
             'samples' => array_map($this->sample(...), $this->failures->latestOf($id, $samples)),
         ];
+    }
+
+    /**
+     * What came of the cluster's replays (G4), the newest first, those of the clusters merged into it too. `failed` is how
+     * many games failed in this cluster again, `elsewhere` the clusters the others failed in: a game that dies of something
+     * else first says nothing about the fix. `commit` is what the cluster is fixed in if none failed; null when the code
+     * wasn't committed as it was.
+     *
+     * @return list<Replay>
+     */
+    public function replays(int $id): array
+    {
+        $runs = (new Runs($this->store))->replaysOf($this->clusters->family($id));
+        $ids = array_column($runs, 'id');
+        $tallies = (new Results($this->store))->tallies($ids);
+        $clusters = $this->clusters->ofRuns($ids, resultsOnly: true);
+        $replays = [];
+        foreach ($runs as $run) {
+            $code = (new Codes($this->store))->get($run->codeId) ?? throw new \LogicException("Run {$run->id} has no code"); // a foreign key
+            $byClient = $tallies[$run->id] ?? [];
+            $failedIn = $clusters[$run->id] ?? [];
+            $replays[] = [
+                'run' => $run->id, 'code' => $code->code, 'commit' => CodeId::parse($code->code)->isClean() ? $code->commitSha : null,
+                'status' => $run->status->value, 'created_at' => Time::format($run->createdAt), 'finished_at' => self::time($run->finishedAt),
+                'total' => $run->total, 'played' => array_sum(array_column($byClient, 'pass')) + array_sum(array_column($byClient, 'fail')),
+                'failed' => array_column($failedIn, 'count', 'id')[$id] ?? 0,
+                'elsewhere' => array_values(array_filter($failedIn, static fn(array $c): bool => $c['id'] !== $id)),
+            ];
+        }
+
+        return $replays;
     }
 
     /**

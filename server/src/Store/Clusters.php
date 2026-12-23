@@ -177,9 +177,10 @@ final class Clusters
      * The clusters some runs' failures fell into, the biggest first.
      *
      * @param list<string> $runIds
+     * @param bool $resultsOnly leave out the failures that aren't a game's result: those of `nondeterminism` (§4.4)
      * @return array<string, list<array{id: int, title: string, status: string, count: int}>> by run id; `count` is the run's own
      */
-    public function ofRuns(array $runIds): array
+    public function ofRuns(array $runIds, bool $resultsOnly = false): array
     {
         if ($runIds === []) {
             return [];
@@ -188,7 +189,7 @@ final class Clusters
         foreach ($this->store->all(
             'SELECT j.run_id, c.id, c.title, c.status, COUNT(*) AS n
              FROM failures f JOIN jobs j ON j.id = f.job_id JOIN clusters c ON c.id = f.cluster_id
-             WHERE j.run_id IN (' . Store::placeholders(count($runIds)) . ') GROUP BY j.run_id, c.id ORDER BY n DESC, c.id',
+             ' . ($resultsOnly ? 'JOIN results r ON r.failure_id = f.id ' : '') . 'WHERE j.run_id IN (' . Store::placeholders(count($runIds)) . ') GROUP BY j.run_id, c.id ORDER BY n DESC, c.id',
             $runIds,
         ) as $row) {
             $row = new Row($row, 'clusters');

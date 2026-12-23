@@ -254,7 +254,8 @@ CREATE TABLE runs       (id TEXT PRIMARY KEY /* nemesis/20261205-120110 */, proj
 CREATE TABLE jobs       (id INTEGER PRIMARY KEY, run_id TEXT NOT NULL REFERENCES runs, name TEXT NOT NULL,
                          data TEXT NOT NULL /* json */, seed INTEGER NOT NULL, state TEXT NOT NULL,
                          client_id INTEGER REFERENCES clients, attempt INTEGER NOT NULL DEFAULT 0,
-                         lease_until TEXT, started_at TEXT, finished_at TEXT);
+                         lease_until TEXT, started_at TEXT, finished_at TEXT,
+                         env TEXT /* json; null = the run's */);                       -- env: migration 004 (G4)
 CREATE INDEX jobs_run_state ON jobs(run_id, state, id);
 CREATE INDEX jobs_lease     ON jobs(state, lease_until);
 CREATE TABLE results    (job_id INTEGER PRIMARY KEY REFERENCES jobs, client_id INTEGER NOT NULL, status TEXT NOT NULL,
@@ -306,6 +307,9 @@ listeners).
 `results_received(received_at)` and `events_client(client_id, id)`. `ui.last_sync` is the last Sync's report.
 **Migration 003** (G1) makes `signatures` per project: the games share their harness, so two projects can have the same
 signature.
+**Migration 004** (G4) adds `jobs.env`: a replay run's games have each their own environment, which counts instead of the
+run's. The lease's `env` (§4.3) and a failure's `env` are then the job's, and one worker process gets only games of one
+environment.
 F5 adds `alerts.state` (`{event, cluster, lost, sent}`: the last ids handled, the clients reported lost, when each alert was
 last sent) and `alerts.off` (a JSON list of the kinds turned off).
 
@@ -377,11 +381,18 @@ null means unknown or none. Times are §4.8's.
 ```
 {id, project, status, title, count, last_7_days, first_seen, last_seen, fixed_in_commit, fixed_at,
  merged_into, merged_from: [id], signatures: [text], links: [as above], codes: [as above],
+ replays: [{run, code, commit, status, created_at, finished_at, total, played, failed,     // newest first (G4)
+            elsewhere: [{id, title, status, count}]}],
  notes: [{id, cluster, author, at, body}],                          // latest first; `cluster` is where it was written
  samples: [{id, seed, name, code, at, message, frame, check, move, text, truncated}]}        // the latest failures
 ```
+A replay's `failed` counts its games that failed in this cluster again, `elsewhere` the clusters the others failed in. `commit` is
+the full hash of its code, null when the code had uncommitted changes.
 A sample's `text` is the first 4000 bytes at most. **`cluster note`, `status`, `link`, `merge` and `split`** print the same
 object with `samples` empty: of the cluster changed, for `merge` the one that was merged into, for `split` the new one.
+
+**`farm cluster replay <id> [--code current|<code>] [--failures 1,2] [--clients a,b]`** *(G4)* prints what `farm run` does:
+`{run, games, seeds, code, replaced: [], url}`.
 
 **`farm failure show <id>`**:
 ```

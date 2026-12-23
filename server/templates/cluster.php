@@ -53,18 +53,29 @@ use Botfarm\Server\Ui\Template;
         <div id="notes" class="notes"></div>
       </section>
     </div>
+    <section aria-labelledby="replays-title">
+      <div class="section-head">
+        <h2 id="replays-title">Replays</h2>
+        <button type="button" id="replay" class="primary" data-action="replay">Replay on current code</button>
+      </div>
+      <div id="replays"></div>
+    </section>
     <section aria-labelledby="codes-title">
-      <h2 id="codes-title">Failures per code</h2>
+      <h2 id="codes-title">Games per code</h2>
       <div id="codes" class="panel"></div>
     </section>
     <section aria-labelledby="members-title">
       <div class="section-head">
         <h2 id="members-title">Failures</h2>
-        <button type="button" id="split" data-action="split" disabled></button>
+        <div class="buttons">
+          <button type="button" id="replay-picked" data-action="replay-picked" hidden></button>
+          <button type="button" id="split" data-action="split" disabled></button>
+        </div>
       </div>
       <div id="members"></div>
     </section>
   </div>
 </main>
 <dialog id="confirm" class="dialog" aria-labelledby="confirm-title"></dialog>
+<dialog id="fixed" class="dialog" aria-labelledby="fixed-title"></dialog>
 <div id="toast" class="toast" role="status" hidden></div>

@@ -91,6 +91,22 @@ final class ResultIngestTest extends SchedulerTestCase
         self::assertSame(JobState::Done, $this->job(2)->state);
     }
 
+    /** A replay's job has its own environment (G4), an empty one included; every other job has the run's. */
+    public function testAJobsOwnEnvironmentIsLeasedAndKeptWithItsFailure(): void
+    {
+        $run = $this->makeRun('nemesis', 1, ['env' => ['BOT_BRANCH' => '1']]);
+        $this->jobs->insertMany($run, [
+            ['name' => 'own', 'data' => [], 'seed' => 2, 'env' => ['BOT_CANT_LOSE' => '0']],
+            ['name' => 'none', 'data' => [], 'seed' => 3, 'env' => []],
+        ]);
+        $laptop = $this->agent('attic-laptop');
+        $envs = [['BOT_BRANCH' => '1'], ['BOT_CANT_LOSE' => '0'], []];
+
+        self::assertSame($envs, array_map(static fn($job): array => $job->env, $this->lease($laptop, 3)->jobs));
+        $this->send($laptop, $this->wire(1, 'fail'), $this->wire(2, 'fail'), $this->wire(3, 'fail'));
+        self::assertSame($envs, array_map(fn(int $id): ?array => (new Failures($this->store))->forJob($id)[0]->env, [1, 2, 3]));
+    }
+
     public function testALateResultAfterARelease(): void
     {
         $this->makeRun('nemesis', 1);

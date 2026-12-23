@@ -105,12 +105,14 @@ export function settings(data) {
   const r = data.run;
   const env = Object.entries(r.env);
   const row = (label, value) => html`<div><dt>${label}</dt><dd>${value}</dd></div>`;
+  const cluster = r.origin?.startsWith('replay:') ? r.origin.slice('replay:'.length) : null;
   return html`<dl class="settings">
+    ${cluster !== null && row('Replay of', html`<a href="/clusters/${cluster}">cluster ${cluster}</a>`)}
     ${row('Seeds', html`<code class="seeds">${r.seeds}</code>`)}
-    ${row('Environment', env.length === 0 ? 'None set' : env.map(([key, value]) => html`<code>${key}=${value}</code> `))}
+    ${row('Environment', cluster !== null ? 'Each game’s own, as when it failed' : env.length === 0 ? 'None set' : env.map(([key, value]) => html`<code>${key}=${value}</code> `))}
     ${row('Code', html`<code>${r.code}</code>`)}
   </dl>
-  ${data.command === null ? html`<p class="hint">These games were imported, so there is no command that makes the run again.</p>` : html`
+  ${data.command === null ? html`<p class="hint">${cluster !== null ? '“Restart on current code” plays the same games again.' : 'These games were imported, so there is no command that makes the run again.'}</p>` : html`
   <div class="command"><code id="command">${data.command}</code><button type="button" data-action="copy">Copy command</button></div>
   <p class="hint">Run it in the botfarm repo. It plays the same games on the code ${r.project}’s repo has then, not on ${r.code}.</p>`}`;
 }

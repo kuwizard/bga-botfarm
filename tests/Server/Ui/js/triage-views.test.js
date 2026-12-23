@@ -11,7 +11,7 @@ const code = (name, count) => ({ code: name, count, first_seen: '2026-12-01T00:0
 const cluster = (change = {}) => ({
   id: 3, project: 'nemesis', status: 'new', title: 'LogicException: <nothing>', count: 1200, last_7_days: 40, on_current: 5,
   first_seen: '2026-12-05T09:00:00Z', last_seen: '2026-12-05T11:00:00Z', fixed_in_commit: null, fixed_at: null, merged_into: null, merged_from: [],
-  links: [], codes: [code('0123456789', 5)], notes: 0, last_note: null, ...change,
+  links: [], codes: [code('0123456789', 5)], replays: [], notes: 0, last_note: null, ...change,
 });
 const list = (clusters) => ({
   projects: [{ name: 'nemesis', title: 'Nemesis', current_code: '0123456789' }, { name: 'robinson', title: null, current_code: null }], clusters,
@@ -103,6 +103,42 @@ test('a bar per code', () => {
   assert.doesNotMatch(some, /details/);
   assert.match(text(views.codeBars(page({ codes: Array.from({ length: 14 }, (_, i) => code(`c${i}`, 1)) }))), /2 older codes c12/);
   assert.match(text(views.codeBars(page({ codes: [] }))), /^No failures/);
+});
+
+const replay = (change = {}) => ({
+  run: 'nemesis/20261205-113000', code: 'abcdef0123', commit: FIX, status: 'done', created_at: '2026-12-05T11:30:00Z', finished_at: '2026-12-05T11:40:00Z',
+  total: 4, played: 4, failed: 0, elsewhere: [], ...change,
+});
+
+test('replays, and when one settles the cluster', () => {
+  const show = (replays, change = {}) => String(views.replays(cluster({ replays, ...change }), NOW));
+  const button = /data-action="mark-fixed"/;
+  assert.match(text(show([])), /^No replays yet/);
+  const clean = show([replay()]);
+  assert.match(text(clean), /^Done \d\d:\d\d on abcdef0123 4 of 4 games played, none failed like this\. Mark fixed in abcdef0123$/);
+  assert.match(clean, /href="\/runs\/nemesis\/20261205-113000"/);
+  assert.match(text(show([replay({ commit: null, code: 'abcdef0123+01234567' })])), /Mark fixed…$/);
+
+  const failed = show([replay({ failed: 1, elsewhere: [{ id: 4, status: 'new', title: '<b>', count: 2 }] })]);
+  assert.match(text(failed), /4 of 4 games played, 1 failed like this , 2 failed in cluster 4 \.$/);
+  assert.match(failed, /href="\/clusters\/4" title="&lt;b&gt;"/);
+  assert.match(text(show([replay({ played: 3 })])), /1 game got no result\.$/);
+  assert.doesNotMatch(text(show([replay({ status: 'running', played: 3 })])), /no result/);
+  for (const html of [failed, show([replay({ played: 3 })]), show([replay({ status: 'running' })]), show([replay({ status: 'stopped' })]), show([replay({ total: 0, played: 0 })]),
+    show([replay()], { status: 'fixed' }), show([replay()], { merged_into: 9 }), show([replay({ failed: 1 }), replay()])]) {
+    assert.doesNotMatch(html, button);
+  }
+  assert.match(show([replay({ elsewhere: [{ id: 4, status: 'new', title: 't', count: 2 }] }), replay({ failed: 1 })]), button);
+  assert.match(text(views.fixedDialog(replay({ code: 'abcdef0123+01234567' }))), /ran on abcdef0123\+01234567 , which had changes/);
+});
+
+test('the bars count the replayed games too', () => {
+  const both = String(views.codeBars(page({
+    codes: [code('0123456789', 5), code('old', 10)], replays: [replay(), replay({ code: '0123456789', played: 6, failed: 1 }), replay({ code: 'none', played: 1, failed: 1 })],
+  })));
+  assert.match(text(both), /^abcdef0123 0 \+ 4 ok 0123456789 5 \+ 5 ok current old 10 “ok” games/);
+  assert.match(both, /class="fail" style="flex:0 0 50\.0%"><\/i><i class="pass" style="flex:0 0 50\.0%"/);
+  assert.doesNotMatch(String(views.codeBars(page())), /ok/);
 });
 
 test('the failures of a cluster', () => {

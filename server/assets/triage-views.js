@@ -135,18 +135,67 @@ export const deleteNoteQuestion = (note) => ({
   text: `“${firstLine(note.body)}” is deleted for good. This can’t be undone.`,
 });
 
+// ---- Replays
+
+const ENDED = ['done', 'stopped'];
+
+/** Whether the fix is shown to work: every game was played to its end, and none failed in this cluster. */
+const isClean = (r) => r.status === 'done' && r.total > 0 && r.played === r.total && r.failed === 0;
+
+function outcome(r) {
+  const missing = r.total - r.played;
+  return html`${count(r.played)} of ${plural(r.total, 'game')} played, ${r.failed === 0 ? 'none failed like this' : html`<b class="error">${count(r.failed)} failed like this</b>`}${
+    r.elsewhere.map((c) => html`, ${count(c.count)} failed in <a href="/clusters/${c.id}" title="${c.title}">cluster ${c.id}</a>`)}${
+    // A crash or a timeout may be the bug too
+    ENDED.includes(r.status) && missing > 0 && `. ${plural(missing, 'game')} got no result`}.`;
+}
+
+/** Only the newest replay can settle the cluster: an older one may have passed on code that was changed since. */
+export function replays(c, now) {
+  if (c.replays.length === 0) return html`<p class="empty">No replays yet. A replay plays each failed game again on the project’s repo as it is now, to check a fix.</p>`;
+  return html`<ul class="replays">${c.replays.map((r, i) => html`<li>
+    <div><b class="state ${r.status}">${sentence(r.status)}</b> <a href="/runs/${r.run}">${clock(r.created_at, now)}</a> on <code>${r.code}</code><br>${outcome(r)}</div>
+    ${i === 0 && isClean(r) && c.merged_into === null && c.status !== 'fixed' && html`<button type="button" data-action="mark-fixed">${
+      r.commit === null ? 'Mark fixed…' : html`Mark fixed in ${r.commit.slice(0, 10)}`}</button>`}</li>`)}</ul>`;
+}
+
+/** Asks for the commit of a fix that was replayed before it was committed. */
+export const fixedDialog = (r) => html`<form>
+  <h2 id="fixed-title">Mark as fixed</h2>
+  <p>The replay ran on <code>${r.code}</code>, which had changes that weren’t committed. Commit the fix, then name its commit here.</p>
+  <label>Fixed in commit<input name="fixed_in" required autocomplete="off" spellcheck="false">
+    <small>A hash, a branch or <code>HEAD</code>.</small></label>
+  <p class="error" role="alert" hidden></p>
+  <div class="buttons"><button type="button" data-action="close-fixed">Cancel</button><button class="primary">Mark fixed</button></div>
+</form>`;
+
+// ---- Codes
+
 const BARS_SHOWN = 12;
+
+/** The codes of the failures and those only replayed, with how many replayed games didn't fail like this. */
+function perCode(c) {
+  const passed = new Map();
+  for (const r of c.replays) passed.set(r.code, (passed.get(r.code) ?? 0) + r.played - r.failed);
+  const failed = new Set(c.codes.map((code) => code.code));
+  return [
+    ...[...passed].filter(([code, n]) => n > 0 && !failed.has(code)).map(([code, n]) => ({ code, count: 0, passed: n })),
+    ...c.codes.map((code) => ({ ...code, passed: passed.get(code.code) ?? 0 })),
+  ];
+}
 
 /** A bar per code, the latest first. */
 export function codeBars(data) {
-  const all = data.cluster.codes;
+  const all = perCode(data.cluster);
   if (all.length === 0) return html`<p class="empty">No failures here.</p>`;
-  const top = Math.max(...all.map((c) => c.count));
-  const row = (c) => html`<li><code>${c.code ?? 'unknown'}</code><span class="bar"><i class="fail" style="flex:0 0 ${((100 * c.count) / top).toFixed(1)}%"></i></span>
-    <span class="number">${count(c.count)}</span><small>${c.code !== null && c.code === data.current_code && 'current'}</small></li>`;
+  const top = Math.max(...all.map((c) => c.count + c.passed));
+  const part = (kind, n) => n > 0 && html`<i class="${kind}" style="flex:0 0 ${((100 * n) / top).toFixed(1)}%"></i>`;
+  const row = (c) => html`<li><code>${c.code ?? 'unknown'}</code><span class="bar">${part('fail', c.count)}${part('pass', c.passed)}</span>
+    <span class="number">${count(c.count)}${c.passed > 0 && html` <small>+ ${count(c.passed)} ok</small>`}</span><small>${c.code !== null && c.code === data.current_code && 'current'}</small></li>`;
   const older = all.slice(BARS_SHOWN);
   return html`<ol class="code-bars">${all.slice(0, BARS_SHOWN).map(row)}</ol>${older.length > 0 && html`
-  <details><summary>${plural(older.length, 'older code')}</summary><ol class="code-bars">${older.map(row)}</ol></details>`}`;
+  <details><summary>${plural(older.length, 'older code')}</summary><ol class="code-bars">${older.map(row)}</ol></details>`}${
+    all.some((c) => c.passed > 0) && html`<p class="hint">“ok” games are replayed ones that didn’t fail like this.</p>`}`;
 }
 
 export function members(data, now) {

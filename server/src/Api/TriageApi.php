@@ -7,6 +7,7 @@ namespace Botfarm\Server\Api;
 use Botfarm\Common\Clock;
 use Botfarm\Common\Protocol\Reader;
 use Botfarm\Server\Failures\History;
+use Botfarm\Server\Failures\Replays;
 use Botfarm\Server\Failures\Triage;
 use Botfarm\Server\Failures\TriageError;
 use Botfarm\Server\Http\Access;
@@ -14,6 +15,7 @@ use Botfarm\Server\Http\HttpError;
 use Botfarm\Server\Http\Request;
 use Botfarm\Server\Http\Response;
 use Botfarm\Server\Http\Router;
+use Botfarm\Server\Runs\CreatedRun;
 use Botfarm\Server\Store\Clusters;
 use Botfarm\Server\Store\ClusterStatus;
 use Botfarm\Server\Store\Failures;
@@ -54,6 +56,21 @@ final class TriageApi
             return UiApi::unlessKnown($r, $pages->failureEtag($failure), static fn(): array => $pages->failure($failure));
         });
         self::actions($router, $clusters, new Triage($store, $clock, $history));
+    }
+
+    /** The replay (G4) makes a run, so its reply is that of `POST /api/ui/runs`. */
+    public static function registerReplay(Router $router, Store $store, Replays $replays): void
+    {
+        $clusters = new Clusters($store);
+        $router->post(self::CLUSTER . '/replay', Access::Ui, static function (Request $r, array $params) use ($clusters, $replays): Response {
+            $id = self::findCluster($clusters, $params)->id;
+            $body = Reader::of($r->json(), 'replay', ['failures', 'code', 'clients'], strict: true);
+            $failures = $body->listOrNull('failures', optional: true) === null ? null : $body->intList('failures', 1);
+            $code = $body->stringOrNull('code', optional: true);
+            $names = UiApi::names($body, 'clients', optional: true);
+
+            return UiApi::created(UiApi::orRefused(static fn(): CreatedRun => $replays->create($id, $failures, $code, $names)));
+        });
     }
 
     private static function actions(Router $router, Clusters $clusters, Triage $triage): void
