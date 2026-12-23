@@ -18,15 +18,15 @@ next one starts.** Each instance reads §0–§4, its own block's section and th
 names. It asks the open questions its commit depends on (§11) before writing code. When it finishes,
 it updates the "Current position" line below.
 
-**Previously:** G1 done (failures go into clusters as they come in and on import, regressions, `farm failures recluster`: §10, *As built (G1)*; §4.6's normalizer and §4.7's `signatures` changed, migration 003). Before it, F5 done (macOS alerts and `farm alerts`: §8, *As built (F5)*; §4.7 gained two `server_meta` keys). Before it, F4 done (the client page at `/clients/<id>`: §8, *As built (F4)*). Before it, F3 done (the run page at `/runs/<id>`: §8, *As built (F3)*; §4.1 now says that a path missing from an entry reads as null in `results.splits`). Before it, F2 done (the overview page at `/`: §8, *As built (F2)*; Pavel's check with the Mac agent playing is still to do). Before it, E7 done (`farm agent publish`, the release download, the agent's self-update with `self-test`, `update_agent`/`restart_agent`, and the launcher with its rollback: §7.7, *As built*; §4.3 gained the client setting `auto_update`; `tests/Integration/SelfUpdateTest.php`; not tried yet under systemd or WSL, H2). F1 done (`Api\UiApi`: `GET /api/ui/state` and every action; `Ui\State`, `Ui\Sync`, `Clients\ClientService`, `Releases\TargetVersion`, `Store\Clusters`; `RunService::on`, `restartOnCurrent`, `setPriority`, `setClients`; migration 002; the new error code `refused` and §4.7's migration note changed §4). Before it, E6 done (durable spools, restart recovery, measured throughput, offline-hours scheduling, `flush_spool`; `tests/Integration/FarmTest.php` with two real agents and a 10 s server outage; the offline cap and `rate_per_min` changed §4). Before it, E5 done (`agent/src/Guard`: `MemoryGuard` and `Diagnostics`; memory-sized auto targets using the new optional `settings.worker_budget_mb`, pressure/swap back-off, critical worker kills with `memory` results, recovery, self-pause after 3 kills in 10 min, previous-boot OOM events, non-blocking diagnostics; §4.3 changed for the derived budget). Before it, E4 done (`agent/src/Workers`: `Pool`, `Work`, `Outbox`, `WorkerProcess`, `WorkerSpec`; `agent/src/Tasks` and `curl_multi`, so no HTTP call or bundle stops the loop; `cancel_jobs`, `drain`, `undrain`; §4.3's lease reply gained `attempt`; only the game being played is blamed for a crash; E3's `vendor` link replaced by hard links, see §7.2; checked with 5 real Nemesis games on the Mac). Before it, E3 done (`agent/src/Workspace`: `Workspaces` (`ensure`, `ready`, `gc`, `purge`, `checkDisk`) and `WorkspaceException`; `HttpClient::download` and `ServerApi::download` with `Range` resume; `Requirements` moved from `server/` to `common/`; the heartbeat's `projects_ready` is filled, `purge_workspace` works, a short disk is an event; no contract changed). Before it, E2 done (`agent/src/Mysql`: `MysqlManager` (start, stop, restart, health every 10 s with a restart after 3 misses), `MysqlLocator`, `MysqlPaths`, `MysqlBinary`, `MysqliProbe`; `botfarm-agent mysql start|status|stop|restart`; `run` starts MySQL if none answers and handles `restart_mysql`; enroll sends `mysql_version`; `System` gained `kill`, `isDir`, `isExecutable`, `ensureDir`, `deleteFile`; no contract changed). Before it, E1 done (`agent/src`: `Agent` loop with heartbeat every 5 s, backoff 1…30 s, the goodbye on SIGTERM/SIGINT; `Metrics\MetricsCollector` + `Parse` for Linux `/proc` and macOS `sysctl`/`vm_stat`/`ps`, `HostSampler` for WSL's Windows memory; `Cli\AgentCli` with `enroll|run|status`; `agent/bin/botfarm-agent`; no contract changed). Before it, D3 done (in the Nemesis repo: `botfarm.json`; `composer.json` path repo `../bga-botfarm/packages/bot-kit`; `RandomPlayTest` through `FarmCases`, `MemoryHygiene`, `FarmResults` + `FailureReport`; `BotRuns::entry`; §4.2 gained `entry.branches`, which `Exporter::lines` writes out). Before it, D2 done (`packages/bot-kit`: `FailureReport::fromThrowable` builds §4.6 from an exception and the game's context; `MemoryHygiene`: `afterMove`, `startGame`, `peakMb`). Before it, D1 done (`packages/bot-kit`: `FarmCases`, `FarmResults`, `JobFile`, `Cli`, `bin/botfarm-kit list`; its own `composer.json`, no dependency on the rest of the repo). Before it, C4 done (`server/src/Export`: `Exporter`; `server/src/Import`: `Importer`, `LegacyFailure`;
+**Previously:** G2 done (statuses, notes, links, merge and split, from the CLI: `farm failures <project>`, `farm cluster …`, `farm failure show`: §10, *As built (G2)*; §4.9 is new, their JSON). Before it, G1 done (failures go into clusters as they come in and on import, regressions, `farm failures recluster`: §10, *As built (G1)*; §4.6's normalizer and §4.7's `signatures` changed, migration 003). Before it, F5 done (macOS alerts and `farm alerts`: §8, *As built (F5)*; §4.7 gained two `server_meta` keys). Before it, F4 done (the client page at `/clients/<id>`: §8, *As built (F4)*). Before it, F3 done (the run page at `/runs/<id>`: §8, *As built (F3)*; §4.1 now says that a path missing from an entry reads as null in `results.splits`). Before it, F2 done (the overview page at `/`: §8, *As built (F2)*; Pavel's check with the Mac agent playing is still to do). Before it, E7 done (`farm agent publish`, the release download, the agent's self-update with `self-test`, `update_agent`/`restart_agent`, and the launcher with its rollback: §7.7, *As built*; §4.3 gained the client setting `auto_update`; `tests/Integration/SelfUpdateTest.php`; not tried yet under systemd or WSL, H2). F1 done (`Api\UiApi`: `GET /api/ui/state` and every action; `Ui\State`, `Ui\Sync`, `Clients\ClientService`, `Releases\TargetVersion`, `Store\Clusters`; `RunService::on`, `restartOnCurrent`, `setPriority`, `setClients`; migration 002; the new error code `refused` and §4.7's migration note changed §4). Before it, E6 done (durable spools, restart recovery, measured throughput, offline-hours scheduling, `flush_spool`; `tests/Integration/FarmTest.php` with two real agents and a 10 s server outage; the offline cap and `rate_per_min` changed §4). Before it, E5 done (`agent/src/Guard`: `MemoryGuard` and `Diagnostics`; memory-sized auto targets using the new optional `settings.worker_budget_mb`, pressure/swap back-off, critical worker kills with `memory` results, recovery, self-pause after 3 kills in 10 min, previous-boot OOM events, non-blocking diagnostics; §4.3 changed for the derived budget). Before it, E4 done (`agent/src/Workers`: `Pool`, `Work`, `Outbox`, `WorkerProcess`, `WorkerSpec`; `agent/src/Tasks` and `curl_multi`, so no HTTP call or bundle stops the loop; `cancel_jobs`, `drain`, `undrain`; §4.3's lease reply gained `attempt`; only the game being played is blamed for a crash; E3's `vendor` link replaced by hard links, see §7.2; checked with 5 real Nemesis games on the Mac). Before it, E3 done (`agent/src/Workspace`: `Workspaces` (`ensure`, `ready`, `gc`, `purge`, `checkDisk`) and `WorkspaceException`; `HttpClient::download` and `ServerApi::download` with `Range` resume; `Requirements` moved from `server/` to `common/`; the heartbeat's `projects_ready` is filled, `purge_workspace` works, a short disk is an event; no contract changed). Before it, E2 done (`agent/src/Mysql`: `MysqlManager` (start, stop, restart, health every 10 s with a restart after 3 misses), `MysqlLocator`, `MysqlPaths`, `MysqlBinary`, `MysqliProbe`; `botfarm-agent mysql start|status|stop|restart`; `run` starts MySQL if none answers and handles `restart_mysql`; enroll sends `mysql_version`; `System` gained `kill`, `isDir`, `isExecutable`, `ensureDir`, `deleteFile`; no contract changed). Before it, E1 done (`agent/src`: `Agent` loop with heartbeat every 5 s, backoff 1…30 s, the goodbye on SIGTERM/SIGINT; `Metrics\MetricsCollector` + `Parse` for Linux `/proc` and macOS `sysctl`/`vm_stat`/`ps`, `HostSampler` for WSL's Windows memory; `Cli\AgentCli` with `enroll|run|status`; `agent/bin/botfarm-agent`; no contract changed). Before it, D3 done (in the Nemesis repo: `botfarm.json`; `composer.json` path repo `../bga-botfarm/packages/bot-kit`; `RandomPlayTest` through `FarmCases`, `MemoryHygiene`, `FarmResults` + `FailureReport`; `BotRuns::entry`; §4.2 gained `entry.branches`, which `Exporter::lines` writes out). Before it, D2 done (`packages/bot-kit`: `FailureReport::fromThrowable` builds §4.6 from an exception and the game's context; `MemoryHygiene`: `afterMove`, `startGame`, `peakMb`). Before it, D1 done (`packages/bot-kit`: `FarmCases`, `FarmResults`, `JobFile`, `Cli`, `bin/botfarm-kit list`; its own `composer.json`, no dependency on the rest of the repo). Before it, C4 done (`server/src/Export`: `Exporter`; `server/src/Import`: `Importer`, `LegacyFailure`;
 `farm export|import`; the ticker exports every tick; §4.1 gained `results.import`). Before it, C3 done (`server/src/Runs`: `RunService`, `GameLister`/`ProcessGameLister`, `RunOptions`; `farm run|stop|pause|resume`). Before it, C2 done (`server/src/Bundles`: `Snapshotter`, `Bundler`, `CodeBundles`, `Pruner`;
 `Api/BundleApi` serves the two download URLs). Before it, C1 done (`server/src/Projects`: `Manifest`, `SplitExpression`, `ProjectRegistry`;
 `farm project add|list|show|refresh`; §4.1 gained its validation and defaults). Before it, B5 done (`server/src/Service`: `Ticker`, `Serve` (one `php -S` per
 address), `ServerCli` (`bin/botfarm-server start|stop|status|install-launchd|uninstall-launchd|
 serve|tick`), `Caffeinate`, `Launchd`; `Notify` interface; `/` placeholder; D-BF-11 extended to
-sleep, §4.4 and §4.7 updated). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11). Q-BF-11 answered 2026-12-06. The **Milestone 1** check with Pavel (§12) was done before E5. Next: commit G3 (H1 can start too).
+sleep, §4.4 and §4.7 updated). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11). Q-BF-11 answered 2026-12-06. The **Milestone 1** check with Pavel (§12) was done before E5. Next: commit G4 (H1 can start too).
 
-**Current position:** G2 is built: statuses, notes, links, merge and split, from the CLI: `farm failures <project>`, `farm cluster …`, `farm failure show` (§10, *As built (G2)*; §4.9 is new, their JSON). No page yet, that is G3. Pavel's checks of F5 (`kill -9` of an agent) and F4 (changing max workers with a real agent) are still to do.
+**Current position:** G3 is built: the failure pages `/failures`, `/clusters/<id>` and `/failures/<id>` (§10, *As built (G3)*; §4.1's `replay` example was wrong and is fixed). Pavel's check is still to do: notes and a merge from the page. Nemesis's own `botfarm.json` still has the wrong `replay`. Pavel's checks of F5 (`kill -9` of an agent) and F4 (changing max workers with a real agent) are still to do.
 
 ---
 
@@ -310,7 +310,7 @@ kit must never pull the server into a game's vendor.
     "import": { "name": "{players}p {variant}, seed {seed}", "data": ["players", "variant", "seed"] }
   },
   // How to play one game again locally; {seed} {name} {env} come from the result
-  "replay": "BOT_SEEDS={seed} {env} composer bot -- --filter '{name},'"
+  "replay": "BOT_SEEDS={seed} {env} composer bot -- --filter '{name}'"
 }
 ```
 
@@ -329,6 +329,8 @@ imported), `replay` null. `bot.list` and `bot.worker` are argv
 lists, never shell strings. Paths (`bundle.exclude`, `results.export_dir`) are relative, inside the
 repo, with no `..`. `bot.schema_prefix` is `[A-Za-z0-9_]{1,40}`, env keys `[A-Z_][A-Z0-9_]*`.
 `results.import.name` must contain at least one `{key}`; keys are `[A-Za-z_][A-Za-z0-9_]*`. *(Added in C4.)*
+`{name}` in `replay` must stand in single quotes (a quote in the name is escaped for there); `{env}` is the run's environment. *(Fixed in G3: the
+example's filter ended in a comma, `'{name},'`, which matches no test.)*
 
 ### 4.2 The kit's files
 
@@ -1379,7 +1381,7 @@ phone). Load the `frontend-design` skill before F2.
   and F4 to reuse. Lists are redrawn per item, by `data-key`, so focus stays where it was.
 - **JS tests** are in `tests/Server/Ui/js`, run by Node's own test runner from PHPUnit (`AssetsTest`), and skipped
   without Node. `app.js` has no test: it needs a browser.
-- `/clients/{id}` and `/clusters/{id}` are placeholders (`Pages::LATER`) until F4 and G3.
+- `/clients/{id}` and `/clusters/{id}` were placeholders until F4 and G3.
 - The marker of a client is a meeple: standing (here), leaning (lagging), on its side (lost, offline).
 - "Running" counts leased games, those queued on a client included. An idle client shows "idle", not the speed
   its agent last measured. With `max_workers` null the target reads "auto" (F1's note for F4).
@@ -1413,7 +1415,7 @@ phone). Load the `frontend-design` skill before F2.
   Nemesis history, with all six of its splits written as expressions: 183 of 202 runs are identical, the other 19
   only have an extra "Not stacked", as their games were logged before `stacked` was (a missing key reads as null).
 - The page shows the splits the manifest names. Nemesis's `botfarm.json` now names all six of `bot.php`'s.
-- Failures without a cluster (all, until G1) are grouped by signature. `/failures/{id}` is a placeholder until G3.
+- Failures without a cluster (all, until G1) are grouped by signature. `/failures/{id}` was a placeholder until G3.
 - A client's games/min is over the last 10 min while the run is active, then from its first game handed out to its
   last one finished, pauses included. Its errors are attempts, not games.
 - The histogram's last bar takes the longest 1 % of games when they would flatten the rest.
@@ -1590,7 +1592,7 @@ written there: that file is the ground truth for the normalizer.
 
 **G2 · Triage model.**
 - Statuses: `new → investigating → fix-pending → fixed`, plus `regressed`, `wontfix`, `flaky`.
-- **Notes**: Markdown, append-only with author and time; the latest is shown first. Editing writes
+- **Notes**: Markdown, with author and time, never edited (deleted since G3); the latest is shown first. Editing writes
   a new note.
 - **Links**: commits, BGA bug ids, other clusters.
 - `fixed_in_commit` is set when marking fixed (required).
@@ -1622,7 +1624,7 @@ and its pages can start from `TriageReport`.
 - **Split** pins the signature even if failures with it stay behind, so all new ones go to the new cluster. It starts as `new`,
   so the ticker alerts about it, and has the old one's title when they share a signature. It can undo a merge. It can't take all of a cluster's failures.
 - **`cluster show` prints the first 4000 bytes** of each sample (3 by default); a whole text can be 40 KB.
-- Notes don't raise `ui.changes` (§4.7): G3 needs a trigger on `cluster_notes` if its page is to notice them.
+- Notes don't raise `ui.changes` (§4.7). G3's pages don't use it.
 
 **G3 · Failures UI.**
 - `/failures?project=`: the cluster list, with status, title, count, on current code / old code,
@@ -1638,6 +1640,35 @@ and its pages can start from `TriageReport`.
 - `/failures/{id}`: the viewer. `text` is shown with its sections collapsible (message, moves,
   args, traces), long lines wrapped, and search inside. It also shows the copyable local replay
   command from the manifest's `replay` template and the run, client and duration.
+
+*As built (G3)* (`Api/TriageApi`, `Ui/FailurePages`, `Failures/ReplayCommand`, `templates/failures|cluster|failure.php`,
+`assets/failures.js`, `cluster.js`, `failure.js`, `triage-views.js`, `markdown.js`, `failure-text.js`):
+- `GET /api/ui/failures?since=<etag>`: every project's clusters; the page filters them itself, and keeps the filter in its
+  address (`/failures?project=nemesis&status=new,regressed`). `…§4.9's` stands for the keys listed there:
+  ```
+  {server: {time}, projects: [{name, title, current_code}], clusters: [{project, …§4.9's list, on_current}]}
+  ```
+- `GET /api/ui/clusters/<id>?members=200&since=<etag>` (`members`: how many failures to list, up to 10,000):
+  ```
+  {server: {time}, cluster: {§4.9's `cluster show` without samples}, current_code, on_current,
+   members: [{id, seed, name, code, client, at}], others: [{id, status, title}]}     // others: what it can be merged into
+  ```
+- `GET /api/ui/failures/<id>`: `{server: {time}, failure: {§4.9's `failure show`}, cluster: {id, status, title}|null, replay: text|null}`.
+- `POST /api/ui/clusters/<id>/…`: `status {status, fixed_in?}`, `note {body}`, `delete-note {note}`, `link {kind, ref}`, `unlink {kind, ref}`,
+  `merge {into}`, `split {failures: [ids]}`. The reply is `{cluster, status, count}` of the cluster G2 returns. 409 `refused` has the
+  CLI's message. A note from the page is Pavel's.
+- **"Current code" is the code of the project's newest run**, imported ones included, not the repo's working tree. Everything else
+  is old code.
+- **A note can be deleted from the page** (Pavel, 2026-12-23), after a question and for good, Claude's too. It still can't be
+  edited, and the CLI has no command for it.
+- **Their ETags hash the clusters' rows and the notes' ids, times and lengths**, not `ui.changes`, which every heartbeat raises. So there is no
+  migration.
+- The bar per code has only the failed games. The replayed ones come with G4, as does the Replay panel.
+- The Markdown is rendered in the browser, with every value escaped; a link goes only to `http(s)` or to a page of the dashboard.
+- The viewer cuts the text at the headings Nemesis and Robinson write (`── Moves`, `── The args`, `── The last N requests`). A text
+  without them gets its moves, args and requests from the failure's `detail`.
+- The replay command has the run's environment. An imported failure has none stored, and the page says so.
+- Measured on the imported Nemesis history (1,102 failures): the list takes 67 ms, a cluster 6 ms, an unchanged page 3 ms.
 
 **G4 · Replay a cluster.** `farm cluster replay <id> [--code current|<code>] [--failures …] [--clients …]`
 and the Replay button create a run (`origin=replay:<cluster>`, priority 10) whose jobs are exactly

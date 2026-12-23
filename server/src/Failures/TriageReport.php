@@ -84,11 +84,23 @@ final class TriageReport
                 'notes' => count($notes), 'last_note' => $notes === [] ? null : self::note($notes[0]),
             ];
         }
-        $urgent = [ClusterStatus::New->value, ClusterStatus::Regressed->value];
-        usort($list, static fn(array $a, array $b): int => [in_array($b['status'], $urgent, true), $b['last_7_days'], $b['count'], $a['id']]
-            <=> [in_array($a['status'], $urgent, true), $a['last_7_days'], $a['count'], $b['id']]);
+        usort($list, self::byUrgency(...));
 
         return ['project' => $project->name, 'clusters' => $list];
+    }
+
+    /**
+     * The order of {@see clusters()}.
+     *
+     * @param array{id: int, status: string, count: int, last_7_days: int, ...} $a
+     * @param array{id: int, status: string, count: int, last_7_days: int, ...} $b
+     */
+    public static function byUrgency(array $a, array $b): int
+    {
+        $urgent = [ClusterStatus::New->value, ClusterStatus::Regressed->value];
+
+        return [in_array($b['status'], $urgent, true), $b['last_7_days'], $b['count'], $a['id']]
+            <=> [in_array($a['status'], $urgent, true), $a['last_7_days'], $a['count'], $b['id']];
     }
 
     /**

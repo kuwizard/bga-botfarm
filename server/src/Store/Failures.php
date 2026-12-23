@@ -146,6 +146,30 @@ final class Failures
         );
     }
 
+    /**
+     * A cluster's failures as its page lists them, the latest first. The client is the one whose result it is: a game
+     * that ended differently when played again (§4.4) has none, and neither has an imported one.
+     *
+     * @return list<array{id: int, seed: int, name: string, code: ?string, client: ?string, at: string}>
+     */
+    public function members(int $clusterId, int $limit): array
+    {
+        return array_map(static function (array $row): array {
+            $row = new Row($row, 'failures');
+
+            return [
+                'id' => $row->int('id'), 'seed' => $row->int('seed'), 'name' => $row->string('name'), 'code' => $row->stringOrNull('code'),
+                'client' => $row->stringOrNull('client'), 'at' => $row->string('at'),
+            ];
+        }, $this->store->all(
+            'SELECT f.id, f.seed, f.name, c.code, l.name AS client, f.at
+             FROM failures f LEFT JOIN codes c ON c.id = f.code_id
+             LEFT JOIN results r ON r.job_id = f.job_id AND r.failure_id = f.id LEFT JOIN clients l ON l.id = r.client_id
+             WHERE f.cluster_id = ? ORDER BY f.at DESC, f.id DESC LIMIT ?',
+            [$clusterId, $limit],
+        ));
+    }
+
     public function setSignature(int $id, string $signature): void
     {
         $this->store->execute('UPDATE failures SET signature = ? WHERE id = ?', [$signature, $id]);

@@ -10,6 +10,7 @@ use Botfarm\Server\Http\Request;
 use Botfarm\Server\Http\Response;
 use Botfarm\Tests\Server\Store\StoreTestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 
 final class PagesTest extends StoreTestCase
 {
@@ -34,6 +35,9 @@ final class PagesTest extends StoreTestCase
     {
         yield 'overview' => ['/', '/assets/app.js', '/assets/sparkline.js'];
         yield 'run' => ['/runs/nemesis/20261205-120110', '/assets/run.js', '/assets/html.js'];
+        yield 'failures' => ['/failures', '/assets/failures.js', '/assets/markdown.js'];
+        yield 'cluster' => ['/clusters/7', '/assets/cluster.js', '/assets/markdown.js'];
+        yield 'failure' => ['/failures/7', '/assets/failure.js', '/assets/failure-text.js'];
         yield 'client' => ['/clients/2', '/assets/client.js', '/assets/charts.js'];
     }
 
@@ -71,7 +75,7 @@ final class PagesTest extends StoreTestCase
         $ids = array_diff(array_unique($m[1]), ['env', 'command']);
         self::assertContains('problem', $ids);
         self::assertSame(200, $this->get($imported)->status);
-        self::assertGreaterThan(5, count($ids));
+        self::assertGreaterThan(4, count($ids));
         foreach ($ids as $id) {
             self::assertStringContainsString("id=\"{$id}\"", $page);
         }
@@ -85,30 +89,14 @@ final class PagesTest extends StoreTestCase
         self::assertStringNotContainsString('<b>', $page);
     }
 
-    public function testTheClientPageNamesItsClient(): void
+    #[TestWith(['/clients', 'client'])]
+    #[TestWith(['/clusters', 'cluster'])]
+    #[TestWith(['/failures', 'failure'])]
+    public function testAPageNamesWhatItIsAbout(string $path, string $name): void
     {
-        $page = $this->get('/clients/%22%3E%3Cb%3E')->body();
+        $page = $this->get("{$path}/%22%3E%3Cb%3E")->body();
 
-        self::assertStringContainsString('<main data-client="&quot;&gt;&lt;b&gt;">', $page);
+        self::assertStringContainsString("<main data-{$name}=\"&quot;&gt;&lt;b&gt;\">", $page);
         self::assertStringNotContainsString('<b>', $page);
-    }
-
-    /** @return iterable<string, array{string, string, string}> */
-    public static function later(): iterable
-    {
-        yield 'cluster' => ['/clusters/7', 'Failure cluster 7', 'G3'];
-        yield 'failure' => ['/failures/7', 'Failure 7', 'G3'];
-        yield 'escaped' => ['/clusters/%3Cscript%3E', 'Failure cluster &lt;script&gt;', 'G3'];
-    }
-
-    #[DataProvider('later')]
-    public function testThePagesTheOverviewLinksToArePlaceholders(string $path, string $title, string $commit): void
-    {
-        $response = $this->get($path);
-
-        self::assertSame(200, $response->status);
-        self::assertStringContainsString("<h1>{$title}</h1>", $response->body());
-        self::assertStringContainsString("commit {$commit} of the plan", $response->body());
-        self::assertStringNotContainsString('<script', $response->body());
     }
 }

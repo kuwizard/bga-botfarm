@@ -12,17 +12,10 @@ use Botfarm\Server\Http\Router;
 /**
  * The dashboard's pages (§8): shells only. `server/assets/*.js` fills them from the UI API.
  *
- * `botfarm-server status` probes `/`. The overview links to pages of later commits, which are
- * placeholders until then.
+ * `botfarm-server status` probes `/`.
  */
 final class Pages
 {
-    /** Path → what is there one day, and the commit that builds it. */
-    private const array LATER = [
-        '/clusters/{id}' => ['Failure cluster', 'G3'],
-        '/failures/{id}' => ['Failure', 'G3'],
-    ];
-
     public static function register(Router $router): void
     {
         $router->get('/', Access::Ui, static fn(): Response => Response::html(Template::page('overview', 'Botfarm', script: 'app.js')));
@@ -32,15 +25,11 @@ final class Pages
 
             return Response::html(Template::page('run', "{$id}, Botfarm", ['id' => $id], 'run.js'));
         });
-        $router->get('/clients/{id}', Access::Ui, static fn(Request $r, array $params): Response => Response::html(
-            Template::page('client', "Client {$params['id']}, Botfarm", ['id' => $params['id']], 'client.js'),
-        ));
-        foreach (self::LATER as $path => [$what, $commit]) {
-            $router->get($path, Access::Ui, static function (Request $r, array $params) use ($what, $commit): Response {
-                $name = "{$what} " . implode('/', $params);
-
-                return Response::html(Template::page('later', "{$name}, Botfarm", ['name' => $name, 'commit' => $commit]));
-            });
+        $router->get('/failures', Access::Ui, static fn(): Response => Response::html(Template::page('failures', 'Failures, Botfarm', script: 'failures.js')));
+        foreach (['clients' => ['client', 'Client'], 'clusters' => ['cluster', 'Cluster'], 'failures' => ['failure', 'Failure']] as $path => [$name, $title]) {
+            $router->get("/{$path}/{id}", Access::Ui, static fn(Request $r, array $params): Response => Response::html(
+                Template::page($name, "{$title} {$params['id']}, Botfarm", ['id' => $params['id']], "{$name}.js"),
+            ));
         }
     }
 }

@@ -74,7 +74,7 @@ final class Triage
     }
 
     /**
-     * Adds a note. There is no editing: a correction is another note.
+     * Adds a note. There is no editing: a correction is another note ({@see deleteNote()} for a mistaken one).
      *
      * @throws TriageError
      */
@@ -89,6 +89,20 @@ final class Triage
         }
 
         return $this->change($id, fn() => $this->notes->add($id, $author, $body, $this->clock->now()));
+    }
+
+    /**
+     * Deletes a note for good: one of the cluster's own, or of a cluster merged into it, as its page shows both.
+     *
+     * @throws TriageError
+     */
+    public function deleteNote(int $id, int $noteId): Cluster
+    {
+        return $this->change($id, function () use ($id, $noteId): void {
+            if (!$this->notes->delete($noteId, ...$this->clusters->family($id))) {
+                throw new TriageError("Cluster {$id} has no note {$noteId}");
+            }
+        });
     }
 
     /**

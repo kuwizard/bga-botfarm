@@ -14,6 +14,15 @@ export const fetchClient = (id, level, etag) => read(`clients/${id}`, { level, s
 /** The last 24 h of a client, for its charts. */
 export const fetchMetrics = (id) => read(`clients/${id}/metrics`, {});
 
+/** Every project's clusters. */
+export const fetchFailures = (etag) => read('failures', { since: etag });
+
+/** One cluster. @param members how many of its failures to list */
+export const fetchCluster = (id, members, etag) => read(`clusters/${id}`, { members, since: etag });
+
+/** One failure with its whole text. */
+export const fetchFailure = (id, etag) => read(`failures/${id}`, { since: etag });
+
 /** @throws Error with the server's own message, and its HTTP status as `status` */
 async function read(path, query) {
   const reply = await fetch(`/api/ui/${path}?${new URLSearchParams(query)}`, { cache: 'no-store', signal: AbortSignal.timeout(STATE_TIMEOUT_MS) });

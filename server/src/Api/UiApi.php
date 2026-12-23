@@ -94,7 +94,7 @@ final class UiApi
      *
      * @param \Closure(): array<string, mixed> $read called after the ETag was read, so a write in between shows up in the next poll
      */
-    private static function unlessKnown(Request $r, string $etag, \Closure $read): Response
+    public static function unlessKnown(Request $r, string $etag, \Closure $read): Response
     {
         if (in_array($etag, [trim($r->queryString('since') ?? '', '"'), trim($r->header('If-None-Match') ?? '', '"')], true)) {
             $response = Response::text('', 304);

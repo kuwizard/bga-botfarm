@@ -121,6 +121,17 @@ final class Runs
         $this->store->execute('UPDATE runs SET note = ? WHERE id = ?', [$note, $id]);
     }
 
+    /** The code of a project's newest run, which is what "current" means to the failure pages; null before its first run. */
+    public function latestCode(int $projectId): ?string
+    {
+        $code = $this->store->value(
+            'SELECT c.code FROM runs r JOIN codes c ON c.id = r.code_id WHERE r.project_id = ? ORDER BY r.created_at DESC, r.id DESC LIMIT 1',
+            [$projectId],
+        );
+
+        return is_string($code) ? $code : null;
+    }
+
     /**
      * The codes of a project's newest runs, for the bundles worth keeping (C2).
      *

@@ -6,8 +6,8 @@ import { sparkline } from './sparkline.js';
 const SPARKLINE_MIN = 60;
 export const ACTIVE = ['queued', 'running', 'paused', 'stopping'];
 
-/** A time that app.js keeps counting between two states. */
-const agoTag = (iso, now) => html`<time datetime="${iso}" data-ago title="${clock(iso, now)}">${ago(iso, now)}</time>`;
+/** A time that page.js keeps counting between two states. */
+export const agoTag = (iso, now) => html`<time datetime="${iso}" data-ago title="${clock(iso, now)}">${ago(iso, now)}</time>`;
 
 // ---- Top bar
 

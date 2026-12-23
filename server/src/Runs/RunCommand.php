@@ -33,7 +33,7 @@ final class RunCommand
     }
 
     /** Quotes only what a shell would read as more than text, so the usual command stays easy to read. */
-    private static function quote(string $arg): string
+    public static function quote(string $arg): string
     {
         return preg_match('#^[A-Za-z0-9_./:,=+-]+$#D', $arg) === 1 ? $arg : "'" . str_replace("'", "'\\''", $arg) . "'";
     }

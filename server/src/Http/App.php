@@ -10,8 +10,11 @@ use Botfarm\Common\SystemClock;
 use Botfarm\Server\Api\AgentApi;
 use Botfarm\Server\Api\BundleApi;
 use Botfarm\Server\Api\ReleaseApi;
+use Botfarm\Server\Api\TriageApi;
 use Botfarm\Server\Api\UiApi;
 use Botfarm\Server\Bundles\BundleStore;
+use Botfarm\Server\Failures\GitHistory;
+use Botfarm\Server\Failures\History;
 use Botfarm\Server\Releases\ReleaseStore;
 use Botfarm\Server\Runs\GameLister;
 use Botfarm\Server\Runs\ProcessGameLister;
@@ -44,7 +47,7 @@ final class App
      * @param ?BundleStore $bundles where the tarballs are; without it the download endpoints and the UI API aren't there
      * @param ?ReleaseStore $releases the same for the agent releases
      */
-    public static function create(Store $store, Log $log, Clock $clock, string $assetsDir = self::ASSETS, ?\Closure $requestId = null, ?BundleStore $bundles = null, ?ReleaseStore $releases = null, GameLister $lister = new ProcessGameLister()): self
+    public static function create(Store $store, Log $log, Clock $clock, string $assetsDir = self::ASSETS, ?\Closure $requestId = null, ?BundleStore $bundles = null, ?ReleaseStore $releases = null, GameLister $lister = new ProcessGameLister(), History $history = new GitHistory()): self
     {
         $router = new Router();
         AgentApi::register($router, $store, $clock);
@@ -55,6 +58,7 @@ final class App
         if ($releases !== null) {
             ReleaseApi::register($router, $store, $releases);
         }
+        TriageApi::register($router, $store, $clock, $history);
         Pages::register($router);
 
         return new self(new Kernel($router, new Auth(new Clients($store)), $log, $requestId), new StaticFiles($assetsDir));

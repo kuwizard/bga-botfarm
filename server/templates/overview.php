@@ -26,7 +26,10 @@
     <div id="runs" class="runs"></div>
   </section>
   <section aria-labelledby="clusters-title">
-    <h2 id="clusters-title">New failures, last 24 hours</h2>
+    <div class="section-head">
+      <h2 id="clusters-title">New failures, last 24 hours</h2>
+      <a href="/failures">All failures</a>
+    </div>
     <div id="clusters"></div>
   </section>
 </main>
