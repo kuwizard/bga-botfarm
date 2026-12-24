@@ -8,18 +8,19 @@ kit's files), §4.6 (failures).
 
 | The game | Do |
 |---|---|
-| Pavel's own, with the old scripts (Bomb Busters) | steps 1 to 10 |
+| Pavel's own, with the old scripts (as Bomb Busters had) | steps 1 to 10 |
 | Pavel's own, with no bot yet (new, from kw-boilerplate) | the bot first (*Before you start*), then steps 1 to 9. Skip what only removes or imports old things |
 | With other developers (Trickerion, Andromeda's Edge) | *Games with other developers* below, which changes some steps |
 
 **Copy from** `bga-fiftyfirststate` (commit `2fa1629`: the whole move in one commit, one log line per game, `Validate` without
 rule ids). For branched games or rule ids copy from `bga-nemesisretaliation` (`e5c9cd1`, then `c560969`) or `bga-robinsoncrusoe`.
 
-**Tried on Bomb Busters** (2026-12-24, in a scratch clone with a farm database of its own): steps 1 to 5 and the import, then a
-batch played from the unpacked bundle. Its values are the examples here. Its repository has not been changed.
+**Bomb Busters** was moved by this list (2026-12-24). Its values are the examples here.
 
 ## Before you start
 
+- **`botfarm.json` is on PhpStorm's upload exclusions** (`.idea/deployment.xml`; Settings → Deployment → Options → *Exclude items by name*), before step 4
+  creates it: with automatic upload on, it goes to BGA at once. `vendor`, `tools`, `composer.json` and `composer.lock` must be there too.
 - The repository sits next to `bga-botfarm` in `~/BGA/`.
 - `tools/tests/Game/RandomPlayTest.php` exists, in PHPUnit group `bot`. Its static data provider yields
   `name => [arguments]`, one game per seed, reads `BOT_SEEDS`, and has the seed at a fixed index. A game's name is unique and the
@@ -124,7 +125,7 @@ What to change for another game:
 | `requires` | what the game code and the harness need; a client that lacks it isn't given this game |
 | `bundle.exclude` | big folders the server code doesn't read. Git-ignored files are never sent; untracked ones are |
 | `bot.list` | the test class, its provider, and the index of the seed in the data set, from 0 |
-| `bot.schema_prefix` | the one `tools/bot.php` used (`HARNESS_DB_SCHEMA`), different from the tests' own. **No other game may have it, and the farm doesn't check**: `grep schema_prefix ~/BGA/*/botfarm.json`. Taken: `bga_harness_nemesis_bot`, `bga_harness_fs_bot`, `bga_harness_robinson_bot`. Meant for: `bga_harness_bb_bot` (Bomb Busters), `bga_harness_tr_bot` (Trickerion), `bga_harness_ae_bot` (Andromeda's Edge) |
+| `bot.schema_prefix` | the one `tools/bot.php` used (`HARNESS_DB_SCHEMA`), different from the tests' own. **No other game may have it, and the farm doesn't check**: `grep schema_prefix ~/BGA/*/botfarm.json`. Taken: `bga_harness_nemesis_bot`, `bga_harness_fs_bot`, `bga_harness_robinson_bot`, `bga_harness_bb_bot` (Bomb Busters). Meant for: `bga_harness_tr_bot` (Trickerion), `bga_harness_ae_bot` (Andromeda's Edge) |
 | `bot.env_allowed` | every variable the bot reads, `BOT_SEEDS` aside. **One that stands in a failure's `Replay:` line and is missing here makes `farm cluster replay` refuse the cluster** |
 | `results.tally`, `splits` | keys of the log line counted on the run page. Splits know `==`, `!=` and `&&` (§4.1) |
 | `results.import` | how `bot.list` names a game, from the fields of an old log line. `labels` and `[…]` for values that read differently in the name (51st State, Robinson) |
@@ -168,8 +169,6 @@ BOTFARM_JOBS=/tmp/jobs.jsonl BOTFARM_RESULTS=/tmp/results.jsonl BOT_RUN=try BOT_
   count new files too.
 - `.idea/runConfigurations/` (local, not in git): `Bot_farm.xml` (`tools/bot.php --farm`, `BOT_SEEDS=new:100`) and `Bot_coverage.xml` replace
   `Bot_local`, `Bot_remote`, `Bot_sync_remote`, `Bot_stop_remote` and `Bot_coverage_remote`.
-- `.idea/deployment.xml` (PhpStorm: Settings → Deployment → Options → *Exclude items by name*): add `botfarm.json`, and check that `vendor`, `tools`,
-  `composer.json` and `composer.lock` are there. With automatic upload on, the manifest goes to BGA otherwise.
 
 ### 8. Git
 
