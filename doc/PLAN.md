@@ -26,7 +26,7 @@ address), `ServerCli` (`bin/botfarm-server start|stop|status|install-launchd|uni
 serve|tick`), `Caffeinate`, `Launchd`; `Notify` interface; `/` placeholder; D-BF-11 extended to
 sleep, §4.4 and §4.7 updated). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11). Q-BF-11 answered 2026-12-06. The **Milestone 1** check with Pavel (§12) was done before E5. (G5 goes with J.)
 
-**Current position:** H2 is built: `agent/install/install.sh`, the systemd user unit, `GET /install.sh` and `/install/release/…` (§9.2, *As built (H2)*; §4.3 gained the second). It works on `dell` (WSL, not a clean distro); clients use the Mac's Tailscale address now, not its name. H3 is postponed (Pavel, 2026-12-24): `dell` gets Ubuntu Server of its own instead of WSL (`doc/NETWORK.md` §6). H4 is postponed too (Pavel, 2026-12-24): he doesn't want the bot to run on the Mac. J1 is built (§10, *As built (J1)*), and waits for Pavel's checks: a night run from the dashboard on `dell`, and the mapped notes. J1b (51st State) is built too. J2 (Robinson) is built (§10, *As built (J2)*), and waits for Pavel: a push of this repo before Robinson's (its CI clones the kit from here), and the mapped notes. Next: J3 and J3b (Trickerion and Andromeda's Edge keep the scripts next to the farm). The last step of BF is J5: the bot goes into kw-boilerplate. Before H2, H1 is built; its spike passed (a WSL restart, a Windows reboot, 11 min and a night of sleep) (§9.1, `doc/NETWORK.md` §5): `botfarm-server doctor`, `doc/NETWORK.md`, the heartbeat's `time` (§4.3). Before it, G4 is built: `farm cluster replay` and the cluster page's Replays panel (§10, *As built (G4)*; §4.7 gained `jobs.env`, migration 004; §4.9 gained `replays` and the command). Publish the agent before the first replay. Pavel's check is still to do: a real replay with an agent. Still to do from before: G3's check (notes and a merge from the page), F5's (`kill -9` of an agent) and F4's (changing max workers with a real agent). Nemesis's own `botfarm.json` still has the wrong `replay`.
+**Current position:** H2 is built: `agent/install/install.sh`, the systemd user unit, `GET /install.sh` and `/install/release/…` (§9.2, *As built (H2)*; §4.3 gained the second). It works on `dell` (WSL, not a clean distro); clients use the Mac's Tailscale address now, not its name. H3 is postponed (Pavel, 2026-12-24): `dell` gets Ubuntu Server of its own instead of WSL (`doc/NETWORK.md` §6). H4 is postponed too (Pavel, 2026-12-24): he doesn't want the bot to run on the Mac. J1 is built (§10, *As built (J1)*), and waits for Pavel's checks: a night run from the dashboard on `dell`, and the mapped notes. J1b (51st State) is built too. J2 (Robinson) is built (§10, *As built (J2)*), and waits for Pavel: a push of this repo before Robinson's (its CI clones the kit from here), and the mapped notes. J3 is built: `doc/ADDING_A_PROJECT.md` (§10, *As built (J3)*), and waits for Pavel to read it. Next: J3c (Bomb Busters). J3b (Trickerion and Andromeda's Edge: the latest bot updates, their scripts stay) is done by Pavel with Claude in those repositories, not from here. The last step of BF is J5: the bot goes into kw-boilerplate. Before H2, H1 is built; its spike passed (a WSL restart, a Windows reboot, 11 min and a night of sleep) (§9.1, `doc/NETWORK.md` §5): `botfarm-server doctor`, `doc/NETWORK.md`, the heartbeat's `time` (§4.3). Before it, G4 is built: `farm cluster replay` and the cluster page's Replays panel (§10, *As built (G4)*; §4.7 gained `jobs.env`, migration 004; §4.9 gained `replays` and the command). Publish the agent before the first replay. Pavel's check is still to do: a real replay with an agent. Still to do from before: G3's check (notes and a merge from the page), F5's (`kill -9` of an agent) and F4's (changing max workers with a real agent). Nemesis's own `botfarm.json` still has the wrong `replay`.
 
 ---
 
@@ -1644,6 +1644,48 @@ the harness), the agent under `~/.botfarm/agent`, and a launchd agent `dev.botfa
 default it is paused (`settings.paused = true`), so the Mac only plays when Pavel un-pauses it on
 the dashboard; it is his work machine.
 
+### 9.3 Saving electricity: off when idle, on by the clock
+
+*Added 2026-12-24 (Pavel). Off by default, chosen per client. `oracle` is a rented server: never.*
+
+**What was tried on `lenovo`** (ThinkPad X230, Wi-Fi only, kernel 7.0.0-48, 2026-12-24), one test each:
+
+| Tried | Result |
+|---|---|
+| Sleep (S3), woken by a magic packet over Wi-Fi | 12 packets did nothing; the clock woke it after 10 min. The Wi-Fi card was reset during the sleep and its driver failed (`Failed to load firmware chunk!`): awake, but off the network until a restart by hand |
+| Sleep with the Wi-Fi driver unloaded | The kernel crashed on the way to sleep (`kernel BUG at mm/slub.c:548`) and the computer restarted. The cause isn't known; the unloading is only a suspect |
+| **Off, `rtcwake -m off -s 600`** | **Passed.** Off at 18:15:05, clock set for 18:25:01, kernel up at 18:26:24, online in the farm at 18:26:53, nobody touched it |
+
+So: **no sleep, no wake over the network; off, and on by the clock.** Each start is a normal boot, which already brings
+Wi-Fi, the agent and MySQL back. The price: a client that is off can't be called back early. A run started at 15:00
+gets it at its next start, or when somebody presses the button. `dell`'s Wi-Fi card (Intel 7260) uses another driver,
+so waking it by a packet can be tried once it has Ubuntu; only then is it worth planning.
+
+**H5 · Before anything is built: a goodbye that arrives, and a night off.**
+- When the computer shuts down, the network stops before the agent, so its goodbye isn't delivered (`goodbye_failed:
+  unreachable`, seen in the test above). The server then takes a normal shutdown or restart for a lost client. The
+  agent runs in a *user* service, which can't be ordered after system units itself; the likely place is a drop-in for
+  `user@.service` with `After=` the network's services, written by `install.sh`. Check it with a real restart.
+- `lenovo` off for a whole night (`sudo rtcwake -m off -t <time>`), then again on another night. The BIOS clock, not a
+  10 min test, is what the rest stands on.
+
+**H6 · Off until a time, by hand.** A command `power_off {until}` and a button on the client page: the agent finishes its
+games (as `drain`), uploads everything, says goodbye with a new reason and the time it will be back, sets the clock and
+switches off. The dashboard shows *off until 22:00*, not *offline*; no "lost" alert. If it isn't back 10 min after that
+time, one alert. Setting the clock and switching off need root: the installer allows the agent exactly that and nothing
+more, in a root-owned script that checks its one argument. The agent tells the server whether its computer can do it
+(no on WSL, macOS and rented servers), and the button is there only then.
+
+**H7 · By itself.** Client settings: the start times (`22:00`, or every N hours), and off after N idle minutes (default 15; empty:
+never). The server decides, since it knows what is queued: no job this client may play, nothing held or spooled, no
+update under way, not `paused` by hand. Rules so that it can't go wrong quietly:
+- never off without a next start set and read back from the clock;
+- at least 30 min on after each start, so that a wrong setting can be changed from the dashboard;
+- somebody logged in on that computer keeps it on;
+- creating a run says which allowed clients are off, and until when.
+
+H6 and H7 change §4.3 (the command, the goodbye, the settings, `info`) and §4.7 if the state is stored.
+
 ---
 
 ## 10. Block G · Failures database (replaces `doc/test-failures.md`)
@@ -1837,7 +1879,16 @@ edit is listed for Pavel; Claude doesn't edit skills unasked.
 - **Robinson has CI**, and `composer install` there needs the kit: a step clones this repo, which is public, next to it. **Push this
   repo before Robinson** when the kit has changed.
 
-**J3b · Games that play both ways.** Leaving the scripts for the farm is only for the games Pavel develops alone. Trickerion
+*As built (J3)* (`doc/ADDING_A_PROJECT.md`; `tests/Server/Projects/AddingAProjectTest` keeps its example manifest valid):
+- **Tried on Bomb Busters** in a scratch clone, with a farm database of its own: kit, `BotRuns`, `RandomPlayTest`, manifest, import (5,307 games,
+  177 failures), a run created, its bundle unpacked and a batch played from it, passing and failing. Not tried: `tools/bot.php`, a real agent.
+  Bomb Busters itself is unchanged; moving it is J3c.
+- Trickerion and Andromeda's Edge have a bot by now (Q-BF-2 says otherwise). Checked on paper, plus `botfarm-kit list` on both.
+- **`botfarm.json` was missing from PhpStorm's upload exclusions** in Nemesis, 51st State and Robinson, whose automatic upload is on.
+- **Nothing refuses a `schema_prefix` another project has** (§13, 2); the checklist says to look.
+
+**J3b · Games that play both ways.** *Pavel does this one himself, with Claude in those repositories (2026-12-24): both have a bot
+already and are to get the latest updates.* Leaving the scripts for the farm is only for the games Pavel develops alone. Trickerion
 and Andromeda's Edge have other developers, who have no farm:
 - Nothing of the old way is removed or changes its behaviour, and nothing they run may need `bga-botfarm`: not `composer install`,
   not the autoloader, not a test. Without `BOTFARM_JOBS` and `BOTFARM_RESULTS`, a game is logged by `BotRuns::record` as now.
@@ -1894,7 +1945,7 @@ A1 ─ A2 ─┬─ B1 ─ B2 ─ B3 ─ B4 ─ B5
          └─ E1 ─ E2 ─ E3 (needs C2) ─ E4 (needs B4, D1) ─ E5 ─ E6 (needs C3) ─ E7
  F1 (needs B4, C3) ─ F2 ─ F3 ─ F4 ─ F5
  G1 (needs B4, C4) ─ G2 ─ G3 (needs F2) ─ G4 (needs C3) ─ G5 (with J)
- H1 ─ H2 (needs E7)   (H3, H4 postponed)
+ H1 ─ H2 (needs E7) ─ H5 ─ H6 ─ H7   (H3, H4 postponed; H5–H7 block nothing)
  J1 … J5 (needs everything above, except what is postponed)
  K, L later
 ```
@@ -1938,11 +1989,15 @@ checks it before F and H start.
 | H2 | Linux/WSL installer, systemd user unit (§9.2) | Nemesis `tools/harness/setup-bot-linux.sh` | Pavel: a fresh WSL distro to enrolled agent in one command |
 | H3 | *Postponed 2026-12-24.* Windows host script (§9.2) | BotRemote's WSL keep-alive comment | Pavel: reboot without login, the client is back within 2 min |
 | H4 | *Postponed 2026-12-24.* Mac client mode (§9.2) | | Pavel: the Mac appears paused; un-pause plays |
+| H5 | The agent's goodbye arrives at a shutdown; `lenovo` off for a night (§9.3) | §9.3 | a restart of `lenovo` gives no "lost"; Pavel: it is back by itself after two nights off |
+| H6 | Off until a time, from the client page (§9.3) | §4.3, H5's result | every state and refusal tested; Pavel: switch `lenovo` off for an hour from the dashboard |
+| H7 | Off when idle, on at set times (§9.3) | H6 | each rule in §9.3 tested; Pavel: a week without going to the attic |
 | J1 | **Nemesis**: `composer bot-farm`, remove BotRemote and `bot-remote`, README, PhpStorm run configs, import history, G5 for Nemesis | Nemesis README "The bot on another computer" | a night run from the dashboard on the laptop; Pavel's morning report |
 | J1b | **51st State** (`bga-fiftyfirststate`; Pavel, 2026-12-24): as J1. `results.import` gained `labels` and optional parts (§4.1) | Nemesis after J1 | games played on the farm under the names the imported ones have; Pavel: a night run |
 | J2 | **Robinson**: kit adapter (its `RandomPlayTest`/`BotRuns` differ), manifest, import, G5 | Robinson `tools/tests/Game/*`, `doc/test-failures.md` | a Robinson run and a Nemesis run share the laptop fairly |
 | J3 | `doc/ADDING_A_PROJECT.md`: the checklist for a game joining the farm (manifest, kit wiring, schema prefix, import, G5), for Bomb Busters, and for games with other developers (J3b) | `~/BGA/bga-trickerion` layout, Bomb Busters `tools/` | Pavel reads it; every step names the file it touches |
-| J3b | **Trickerion and Andromeda's Edge: both ways** (§10, *J3b*; Pavel, 2026-12-24). Other developers run their bots without a farm, so the scripts stay (`composer bot`, `bot-remote`, `BotRemote.php`, `replay-failures.sh`, `setup-bot-linux.sh`) and `composer bot-farm` comes next to them | Q-BF-12; Nemesis and 51st State after J1 and J1b; both games' `RandomPlayTest`, `BotRuns`, `bot.php` | in a clone with no `bga-botfarm` next to it, `composer install`, `composer test` and `composer bot` work as before; on Pavel's Mac `composer bot-farm` plays |
+| J3b | **Trickerion and Andromeda's Edge: both ways** (§10, *J3b*; Pavel, 2026-12-24; he does it himself, in those repositories). Other developers run their bots without a farm, so the scripts stay (`composer bot`, `bot-remote`, `BotRemote.php`, `replay-failures.sh`, `setup-bot-linux.sh`) and `composer bot-farm` comes next to them | Q-BF-12; Nemesis and 51st State after J1 and J1b; both games' `RandomPlayTest`, `BotRuns`, `bot.php` | in a clone with no `bga-botfarm` next to it, `composer install`, `composer test` and `composer bot` work as before; on Pavel's Mac `composer bot-farm` plays |
+| J3c | **Bomb Busters** (`bga-bombbusters`; Pavel, 2026-12-24): as J1b, by the checklist: kit, manifest, `composer bot-farm`, the scripts removed, README, PhpStorm run configs, import, G5 | `doc/ADDING_A_PROJECT.md`; 51st State's commit `2fa1629`; Bomb Busters `tools/README.md`, `doc/test-failures.md` | `composer test` green there; games played by an agent under the names the imported ones have; Pavel: a night run |
 | J4 | The laptop moved over: old clones, `~/rss.sh`, `~/.rc-test-mysql` cleaned up after a week of farm use | | Pavel's go |
 | J5 | **Last step of BF (Pavel, 2026-12-24): the bot goes into kw-boilerplate**, as code and as knowledge. New games start from kw-boilerplate, with a bot, and are tested by it. Code: what every game's bot shares (`RandomPlayTest`'s frame, `BotRuns`, `Branching`, `CantLose`, stacked decks, a `RandomPlayer` to fill in, `bot.php`, `botfarm.json`, the kit's wiring). Knowledge: its `tools/README.md` and `CLAUDE.md` ("no bot yet" goes), `tools/CHANGELOG.md`'s Bot entries. Both kinds of game: farm only, and both ways (J3b). Planned in detail when started | `~/BGA/kw-boilerplate/tools/README.md` and `CHANGELOG.md` (*Bot*), J3's checklist, Nemesis's and Robinson's bots after J1 and J2 | a new game made from kw-boilerplate plays its first farm run by following its README only |
 
@@ -1974,7 +2029,7 @@ until then.
    the bundle of that code, never a newer workspace. E3 keys workspaces by code. The duplicate
    check (§4.4) catches drift.
 2. **Two projects, one MySQL, same schema names.** Each manifest's `schema_prefix` must be
-   distinct. C1 refuses a prefix used by another project.
+   distinct. C1 was to refuse a prefix used by another project, but it doesn't (found in J3): check by hand.
 3. **Exported lines in a different order or shape than `BotRuns::record`**, which breaks
    `composer bot-report`. C4's byte-identical test is the guard.
 4. **A memory kill counted as a game failure**, polluting clusters. Memory and crash errors are

@@ -115,7 +115,8 @@ it is off the farm.
    `dell` has an old BIOS and MBR disks, and **Windows starts from the hard disk** (WDC, its small active partition `D:`),
    not from the SSD. So choose the SSD as Ubuntu's boot device, leave the WDC disk alone, and put the SSD first in the
    BIOS's boot order. The hard disk in the BIOS's boot menu should then still start Windows (not tried yet).
-4. **It must not sleep**, with the lid closed either:
+4. **It must not sleep**, with the lid closed either (sleep broke `lenovo` twice, PLAN.md §9.3; to save electricity it
+   will switch off instead):
    ```sh
    sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target
    sudo mkdir -p /etc/systemd/logind.conf.d
