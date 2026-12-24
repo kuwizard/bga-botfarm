@@ -144,8 +144,8 @@ final class Manifest
      * `results.import` (C4): how to name a game from a `runs.jsonl` line, as `bot.list` names it.
      * `name` is a template whose `{key}` parts are the line's fields; `data` lists the fields that
      * make the PHPUnit data set, in order. A part in `[…]` is left out when a field in it is null or
-     * missing in the line. `labels` says how a field's values read in the name. Null: the project can't
-     * import its history.
+     * missing in the line. `labels` says how a field's values read in the name, an empty
+     * one that the value isn't named. Null: the project can't import its history.
      *
      * @return ?array{name: string, data: list<string>, labels: array<string, array<string, string>>}
      */
@@ -166,7 +166,7 @@ final class Manifest
             if (!str_contains($name, "{{$field}}")) {
                 throw new ProtocolException("{$fields->path($field)}: the name has no {{$field}}");
             }
-            $labels[$field] = $fields->mapOf($field, fn(mixed $v, string $p) => self::nonEmpty($v, $p));
+            $labels[$field] = $fields->mapOf($field, fn(mixed $v, string $p) => Reader::checkString($v, $p, null));
         }
 
         return [

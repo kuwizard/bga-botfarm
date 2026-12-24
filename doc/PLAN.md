@@ -26,7 +26,7 @@ address), `ServerCli` (`bin/botfarm-server start|stop|status|install-launchd|uni
 serve|tick`), `Caffeinate`, `Launchd`; `Notify` interface; `/` placeholder; D-BF-11 extended to
 sleep, §4.4 and §4.7 updated). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11). Q-BF-11 answered 2026-12-06. The **Milestone 1** check with Pavel (§12) was done before E5. (G5 goes with J.)
 
-**Current position:** H2 is built: `agent/install/install.sh`, the systemd user unit, `GET /install.sh` and `/install/release/…` (§9.2, *As built (H2)*; §4.3 gained the second). It works on `dell` (WSL, not a clean distro); clients use the Mac's Tailscale address now, not its name. H3 is postponed (Pavel, 2026-12-24): `dell` gets Ubuntu Server of its own instead of WSL (`doc/NETWORK.md` §6). H4 is postponed too (Pavel, 2026-12-24): he doesn't want the bot to run on the Mac. J1 is built (§10, *As built (J1)*), and waits for Pavel's checks: a night run from the dashboard on `dell`, and the mapped notes. J1b (51st State) is built too. Next: J2, then J3 and J3b (Trickerion and Andromeda's Edge keep the scripts next to the farm). The last step of BF is J5: the bot goes into kw-boilerplate. Before H2, H1 is built; its spike passed (a WSL restart, a Windows reboot, 11 min and a night of sleep) (§9.1, `doc/NETWORK.md` §5): `botfarm-server doctor`, `doc/NETWORK.md`, the heartbeat's `time` (§4.3). Before it, G4 is built: `farm cluster replay` and the cluster page's Replays panel (§10, *As built (G4)*; §4.7 gained `jobs.env`, migration 004; §4.9 gained `replays` and the command). Publish the agent before the first replay. Pavel's check is still to do: a real replay with an agent. Still to do from before: G3's check (notes and a merge from the page), F5's (`kill -9` of an agent) and F4's (changing max workers with a real agent). Nemesis's own `botfarm.json` still has the wrong `replay`.
+**Current position:** H2 is built: `agent/install/install.sh`, the systemd user unit, `GET /install.sh` and `/install/release/…` (§9.2, *As built (H2)*; §4.3 gained the second). It works on `dell` (WSL, not a clean distro); clients use the Mac's Tailscale address now, not its name. H3 is postponed (Pavel, 2026-12-24): `dell` gets Ubuntu Server of its own instead of WSL (`doc/NETWORK.md` §6). H4 is postponed too (Pavel, 2026-12-24): he doesn't want the bot to run on the Mac. J1 is built (§10, *As built (J1)*), and waits for Pavel's checks: a night run from the dashboard on `dell`, and the mapped notes. J1b (51st State) is built too. J2 (Robinson) is built (§10, *As built (J2)*), and waits for Pavel: a push of this repo before Robinson's (its CI clones the kit from here), and the mapped notes. Next: J3 and J3b (Trickerion and Andromeda's Edge keep the scripts next to the farm). The last step of BF is J5: the bot goes into kw-boilerplate. Before H2, H1 is built; its spike passed (a WSL restart, a Windows reboot, 11 min and a night of sleep) (§9.1, `doc/NETWORK.md` §5): `botfarm-server doctor`, `doc/NETWORK.md`, the heartbeat's `time` (§4.3). Before it, G4 is built: `farm cluster replay` and the cluster page's Replays panel (§10, *As built (G4)*; §4.7 gained `jobs.env`, migration 004; §4.9 gained `replays` and the command). Publish the agent before the first replay. Pavel's check is still to do: a real replay with an agent. Still to do from before: G3's check (notes and a merge from the page), F5's (`kill -9` of an agent) and F4's (changing max workers with a real agent). Nemesis's own `botfarm.json` still has the wrong `replay`.
 
 ---
 
@@ -332,6 +332,8 @@ repo, with no `..`. `bot.schema_prefix` is `[A-Za-z0-9_]{1,40}`, env keys `[A-Z_
 A part of it in `[…]` is left out when a field in it is null or missing, and such a field is null in the data set.
 `results.import.labels` (optional) says how a field's values read in the name: 51st State's log has `"option": 1012`, so
 `"name": "{option}, {players}p[ against {opponent}], seed {seed}"` with `"labels": {"option": {"1012": "New Era"}}`. *(Added with fiftyfirststate, 2026-12-24.)*
+An empty label leaves the value unnamed: Robinson's `"{players}p[{characters}]"` with `"labels": {"characters": {"1": "", "2": "×2"}}` is
+`1p` or `1p×2`, and `1p` for a line without the field. *(Added in J2.)*
 `{name}` in `replay` must stand in single quotes (a quote in the name is escaped for there); `{env}` is the run's environment. *(Fixed in G3: the
 example's filter ended in a comma, `'{name},'`, which matches no test.)*
 
@@ -1811,6 +1813,22 @@ edit is listed for Pavel; Claude doesn't edit skills unasked.
 - **51st State (J1b)** went the same way. The Oracle computer's 10,010 games were synced first, then its scripts removed. Its
   `Validate` has no rule ids, so the first thing it found goes into the failure's message, which tells the clusters apart. For
   coverage, `tools/bot-runs/stop` still ends a run early.
+
+*As built (J2)* (Robinson, as J1; here: `Import/LegacyFailure`, `Projects/Manifest`):
+- **Names**: `scenario 7, 1p×2, seed 5`. `1p` stands for 1 character, so an import label may now be empty (§4.1). Lines older than
+  the `characters` field import with a null there, which the test reads as 1, so they can be replayed.
+- **Rule ids** like `E8.4.3`, `6` and `CP` are read from old failures too; without that, every Validate failure was one cluster. No
+  Nemesis or 51st State failure changed its id (checked on all 1,250 imported ones).
+- **Imported**: 274,353 games and 485 failures, in 13 s and 47 MB. 10 failures have no file any more, only their first line.
+- **A failure's file may have `×` in its name** (`s1-1p×4-…`): the export and the import refused such paths. The ticker takes the fix
+  only after a restart of the server.
+- **Checked on `lenovo`**: 70 Robinson and 20 Nemesis games. They did not take turns: `lenovo` had leased all 90 at once, and an agent
+  plays what it holds in the order it came. The server's fair share (§4.5) only acts on leases, so a run started while a client
+  holds an hour of another (`offline_buffer_min`) waits for it. Two night runs still have to show the sharing.
+- **G5**: the tracker's findings are notes on 39 clusters (two of them only say that nobody has looked yet). Statuses were not changed. The file is a single line now; the old text
+  is kept in Robinson's `tools/bot-runs/test-failures-until-2026-12-24.md`, as its `doc/` is not in git.
+- **Robinson has CI**, and `composer install` there needs the kit: a step clones this repo, which is public, next to it. **Push this
+  repo before Robinson** when the kit has changed.
 
 **J3b · Games that play both ways.** Leaving the scripts for the farm is only for the games Pavel develops alone. Trickerion
 and Andromeda's Edge have other developers, who have no farm:

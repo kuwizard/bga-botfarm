@@ -107,10 +107,14 @@ it is off the farm.
 1. **Copy off what can't be replaced.** The installer changes the disk that Windows is on.
 2. **In Windows**, make room with its own Disk Management: shrink `C:` by 60 GB (`61440` MB) and leave the space
    unallocated. It offers only 2.8 GB if a restore point sits near the end of the disk (seen on `dell`): delete the
-   restore points, or turn the page file off for the time, and look again. Turn Fast Startup off.
+   restore points and turn hibernation off (`powercfg /h off`, Fast Startup goes with it), then look again; after that,
+   the page file. *Done on `dell` (2026-12-24): 60 GB are unallocated on the Samsung SSD, after `C:`.*
 3. **Install Ubuntu Server 24.04** from a USB stick, with a network cable. Choose the custom storage layout: one ext4
    `/` in the free space. The default erases the whole disk. Tick *Install OpenSSH server*. The installer can be
    continued over SSH: its Help menu shows the address and the password.
+   `dell` has an old BIOS and MBR disks, and **Windows starts from the hard disk** (WDC, its small active partition `D:`),
+   not from the SSD. So choose the SSD as Ubuntu's boot device, leave the WDC disk alone, and put the SSD first in the
+   BIOS's boot order. The hard disk in the BIOS's boot menu should then still start Windows (not tried yet).
 4. **It must not sleep**, with the lid closed either:
    ```sh
    sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target

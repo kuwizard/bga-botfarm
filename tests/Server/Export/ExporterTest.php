@@ -133,6 +133,8 @@ final class ExporterTest extends ExportTestCase
     public static function paths(): iterable
     {
         yield 'as the kit writes it' => ['tools/bot-runs/failures/5p-coop-seed8-90afa1ff3a+22d8e3a3.txt', 'tools/bot-runs/failures/5p-coop-seed8-90afa1ff3a+22d8e3a3.txt'];
+        yield 'of a Robinson game with 4 characters' => ['tools/bot-runs/failures/s1-1p×4-seed3-d54b1ade82+14f82a36.txt', 'tools/bot-runs/failures/s1-1p×4-seed3-d54b1ade82+14f82a36.txt'];
+        yield 'not UTF-8' => ["tools/\xD7.txt", null];
         yield 'null' => [null, null];
         yield 'a number' => [5, null];
         yield 'absolute' => ['/etc/passwd', null];

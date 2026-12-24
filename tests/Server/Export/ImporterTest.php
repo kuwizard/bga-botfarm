@@ -275,6 +275,33 @@ final class ImporterTest extends ExportTestCase
         self::assertSame([$name, $data], [$job->name, $job->data]);
     }
 
+    /**
+     * Robinson's: 1 character goes without saying, as in the older lines that don't have the field.
+     *
+     * @param list<mixed> $data
+     */
+    #[\PHPUnit\Framework\Attributes\TestWith(['"players":1,"characters":2', 'scenario 7, 1p×2, seed 5', [7, 1, 5, 2]])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['"players":1,"characters":1', 'scenario 7, 1p, seed 5', [7, 1, 5, 1]])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['"players":4', 'scenario 7, 4p, seed 5', [7, 4, 5, null]])]
+    public function testAnEmptyLabelLeavesTheValueUnnamed(string $fields, string $name, array $data): void
+    {
+        $this->installFixtures();
+        $this->store->execute('DELETE FROM projects');
+        $project = $this->register(['import' => [
+            'name' => 'scenario {scenario}, {players}p[{characters}], seed {seed}',
+            'data' => ['scenario', 'players', 'seed', 'characters'],
+            'labels' => ['characters' => ['1' => '', '2' => '×2']],
+        ]]);
+        file_put_contents("{$this->repo}/tools/bot-runs/runs.jsonl", '{"time":"2026-12-19T14:10:36+00:00","run":"r","code":"b95bc6b3b5","scenario":7,' . $fields . ',"seed":5,"result":"pass"}' . "\n");
+
+        $report = $this->importer()->import($project);
+
+        self::assertSame([1, []], [$report->imported, $report->skipped]);
+        $jobs = new Jobs($this->store);
+        $job = $jobs->get($jobs->idsInState('nemesis/r@b95bc6b3b5', JobState::Done)[0]) ?? throw new \LogicException('no job');
+        self::assertSame([$name, $data], [$job->name, $job->data]);
+    }
+
     public function testLinesThatCantBeReadAreReportedWithTheirNumbers(): void
     {
         $good = self::fixtureLines()[1];

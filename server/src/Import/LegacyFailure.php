@@ -28,6 +28,9 @@ final class LegacyFailure
     /** Where the game's code is: the kit's `FailureReport::DEFAULT_GAME_DIR`. */
     private const string GAME_DIR = '/modules/php/';
 
+    /** `'C2: …'` as Nemesis writes a broken rule; `E8.4.3`, `E4.7b`, `6` and `CP` as Robinson does. */
+    private const string RULE_ID = "/['\"]([A-Z]{1,2}|[A-Z]?\\d+(?:\\.\\d+)*[a-z]?): /";
+
     /**
      * @param string $firstLine the log line's `failure`
      * @param string $text the failure file's text, or the first line when the file is gone
@@ -48,7 +51,7 @@ final class LegacyFailure
         $check = null;
         if (str_starts_with($what, 'Validate')) {
             $kind = FailureKind::Validate;
-            $check = preg_match("/['\"]([A-Z]\\d+): /", $text, $c) === 1 ? $c[1] : null;
+            $check = preg_match(self::RULE_ID, $text, $c) === 1 ? $c[1] : null;
         } elseif (preg_match('/^([A-Za-z_][A-Za-z0-9_\\\\]*): (.*?)(?: in (\/\S+?):(\d+))?$/Ds', $what, $m) === 1 && preg_match('/(?:exception|error)$/iD', $m[1]) === 1) {
             $kind = FailureKind::Exception;
             $class = $m[1];

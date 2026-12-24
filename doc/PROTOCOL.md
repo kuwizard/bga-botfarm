@@ -61,6 +61,8 @@ repo, with no `..`. `bot.schema_prefix` is `[A-Za-z0-9_]{1,40}`, env keys `[A-Z_
 A part of it in `[…]` is left out when a field in it is null or missing, and such a field is null in the data set.
 `results.import.labels` (optional) says how a field's values read in the name: 51st State's log has `"option": 1012`, so
 `"name": "{option}, {players}p[ against {opponent}], seed {seed}"` with `"labels": {"option": {"1012": "New Era"}}`. *(Added with fiftyfirststate, 2026-12-24.)*
+An empty label leaves the value unnamed: Robinson's `"{players}p[{characters}]"` with `"labels": {"characters": {"1": "", "2": "×2"}}` is
+`1p` or `1p×2`, and `1p` for a line without the field. *(Added in J2.)*
 `{name}` in `replay` must stand in single quotes (a quote in the name is escaped for there); `{env}` is the run's environment. *(Fixed in G3: the
 example's filter ended in a comma, `'{name},'`, which matches no test.)*
 

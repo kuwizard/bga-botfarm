@@ -20,6 +20,18 @@ final class LegacyFailureTest extends TestCase
             "Failed asserting that two arrays are identical.\n+    0 => 'C2: Intruder models {\"intruder-queen\":1}, expected {}',\n",
             ['kind' => 'validate', 'class' => null, 'message' => 'Validate after actTakeAtomicAction', 'frame' => null, 'check' => 'C2', 'move' => 112],
         ];
+        foreach (['E8.4.3', 'E4.7b', '6', 'CP'] as $id) {
+            yield "a Validate failure of Robinson's rule {$id}" => [
+                'Scenario 4, 4p, seed 11529, move 215: Validate after actContinue',
+                "+Array &0 [\n+    0 => '{$id}: the camp is on a face-down tile: the game goes on',\n+]",
+                ['kind' => 'validate', 'check' => $id, 'move' => 215],
+            ];
+        }
+        yield 'a quoted word before a colon is no rule id' => [
+            'Scenario 4, 4p, seed 1, move 2: Validate after actContinue',
+            "+    0 => 'Rope: missing',\n",
+            ['kind' => 'validate', 'check' => null],
+        ];
         yield 'a Validate failure with no rule id' => [
             '1 players first, seed 100, move 3: Validate after actConfirmTurn',
             'nothing to see',
