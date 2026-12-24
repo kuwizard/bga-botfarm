@@ -33,6 +33,16 @@ or GitHub account: a login on a domain of one's own counts as a business and get
    It prints a link: open it and log in with the same account. If the farm's name for the client and
    the tailnet's differ, the dashboard's `ssh` command doesn't work, and `doctor` says so.
 
+   If the install script stops at `apt-get update` because `ppa:ondrej/php` changed its label: that PPA is
+   frozen, and our installer removes it too. `sudo rm /etc/apt/sources.list.d/*ondrej*php*`, then run it again.
+3. The rest is one command. On the Mac, `bin/farm agent publish` once, then `bin/farm enroll-token`: it prints the
+   `curl … | bash` line to run on the client. It installs PHP, MySQL and the agent, enrolls it and starts it as a
+   service (PLAN.md §9.2). It is safe to run again. Afterwards, on the client:
+   ```sh
+   systemctl --user status botfarm-agent
+   journalctl --user -u botfarm-agent -f
+   ```
+
 **Don't install the Windows app on the same computer.** Tailscale's own advice is the opposite of
 ours: Windows only, not WSL (<https://tailscale.com/kb/1295/install-windows-wsl2>). Both at once is what
 breaks, because the packets of one don't fit into the other's. We choose WSL, because the agent and SSH

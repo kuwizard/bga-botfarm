@@ -102,6 +102,12 @@ idempotency key.
 | `GET /api/agent/bundle/{project}/{code}/src.tar.gz`, `GET /api/agent/bundle/vendor/{key}.tar.gz` (the lease reply's `url`s, relative to the server) | | the file; `ETag` = sha256 |
 | `GET /api/agent/release/{version}.tar.gz` | | the agent release |
 | `GET /install.sh`, `/install-windows.ps1` (no bearer; enroll token in the query) | | installers (§9.2) |
+| `GET /install/release/{version}.tar.gz` (no bearer; enroll token in the query) | | the agent release, for the installer: it has no client token yet *(added in H2)* |
+
+**The installer's downloads (H2)** take `?token=<enroll token>`: a known one that hasn't expired. A used one still
+works until then, so the same command finishes an install that broke off after enrolling; it can't enroll twice.
+`/install.sh` always answers 200: `curl -f … | bash` shows nothing of an error reply, so a refusal (a bad token, no
+agent published) is a script that prints the reason and exits 1.
 
 `rate_per_min` is the agent's rolling games-per-minute estimate over up to 10 minutes, persisted
 across restarts and including pass, fail, error, and cancelled results. Older agents may omit it;

@@ -14,6 +14,7 @@ use Botfarm\Server\Http\HttpError;
 use Botfarm\Server\Store\Clients;
 use Botfarm\Server\Store\EnrollTokens;
 use Botfarm\Server\Store\Events;
+use Botfarm\Server\Store\Record\EnrollToken;
 use Botfarm\Server\Store\Store;
 
 /**
@@ -65,6 +66,20 @@ final class Enrollment
     }
 
     /**
+     * Whether an enroll token lets its bearer download the installer and the agent (H2). A used one still
+     * does until it expires, so an install that broke off after enrolling is finished by the same command.
+     *
+     * @throws HttpError 401 when it is unknown or expired
+     */
+    public function checkInstaller(string $token): void
+    {
+        $record = $this->tokens->get(Auth::hashToken($token)) ?? throw self::unknownToken();
+        if ($record->expiresAt <= $this->clock->now()) {
+            throw self::expiredToken($record);
+        }
+    }
+
+    /**
      * Creates the client, or, for a name that exists, gives it a new token and the new machine's
      * info (a reinstall, a new disk). The old token stops working.
      *
@@ -75,12 +90,12 @@ final class Enrollment
         return $this->store->transaction(function () use ($request): EnrollResponse {
             $now = $this->clock->now();
             $hash = Auth::hashToken($request->enrollToken);
-            $token = $this->tokens->get($hash) ?? throw HttpError::unauthorized('Unknown enroll token; make one with `farm enroll-token`');
+            $token = $this->tokens->get($hash) ?? throw self::unknownToken();
             if ($token->usedBy !== null) {
                 throw HttpError::unauthorized('This enroll token was used already; make a new one with `farm enroll-token`');
             }
             if ($token->expiresAt <= $now) {
-                throw HttpError::unauthorized('This enroll token expired at ' . Time::format($token->expiresAt) . '; make a new one with `farm enroll-token`');
+                throw self::expiredToken($token);
             }
 
             $clientToken = bin2hex(random_bytes(32));
@@ -101,5 +116,15 @@ final class Enrollment
 
             return new EnrollResponse($id, $clientToken);
         });
+    }
+
+    private static function unknownToken(): HttpError
+    {
+        return HttpError::unauthorized('Unknown enroll token; make one with `farm enroll-token`');
+    }
+
+    private static function expiredToken(EnrollToken $token): HttpError
+    {
+        return HttpError::unauthorized('This enroll token expired at ' . Time::format($token->expiresAt) . '; make a new one with `farm enroll-token`');
     }
 }

@@ -9,6 +9,7 @@ use Botfarm\Common\Log;
 use Botfarm\Common\SystemClock;
 use Botfarm\Server\Api\AgentApi;
 use Botfarm\Server\Api\BundleApi;
+use Botfarm\Server\Api\InstallApi;
 use Botfarm\Server\Api\ReleaseApi;
 use Botfarm\Server\Api\TriageApi;
 use Botfarm\Server\Api\UiApi;
@@ -60,6 +61,7 @@ final class App
         }
         if ($releases !== null) {
             ReleaseApi::register($router, $store, $releases);
+            InstallApi::register($router, $store, $clock, $releases);
         }
         TriageApi::register($router, $store, $clock, $history);
         Pages::register($router);

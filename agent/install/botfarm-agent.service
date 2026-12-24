@@ -1,0 +1,26 @@
+# The Botfarm agent as a systemd user service (PLAN.md §9.2). install.sh copies it to ~/.config/systemd/user/.
+#
+#   systemctl --user status|stop|restart botfarm-agent
+#   journalctl --user -u botfarm-agent -f
+[Unit]
+Description=Botfarm agent
+# Never give up. By default systemd stops restarting after 5 starts in 10 s, and nobody is there to start it again
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=%h/.botfarm/agent/bin/launcher
+Restart=always
+RestartSec=5
+# 75: the agent wants to be started again, after an update or `restart_agent`
+SuccessExitStatus=75
+# A stop leaves nothing behind: no worker, no MySQL. So MySQL also ends at every update and restart, and the
+# new agent starts it again; its data stays in /dev/shm, and it costs a few seconds
+KillMode=control-group
+# By default systemd stops the whole service when the kernel kills one of its processes for memory: that
+# would be every game for one worker. The agent handles a killed worker by itself
+OOMPolicy=continue
+# systemd's own PATH, plus powershell.exe, which tells how much memory Windows has left (WSL only)
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/mnt/c/Windows/System32/WindowsPowerShell/v1.0
+
+[Install]
+WantedBy=default.target

@@ -26,7 +26,7 @@ address), `ServerCli` (`bin/botfarm-server start|stop|status|install-launchd|uni
 serve|tick`), `Caffeinate`, `Launchd`; `Notify` interface; `/` placeholder; D-BF-11 extended to
 sleep, §4.4 and §4.7 updated). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11). Q-BF-11 answered 2026-12-06. The **Milestone 1** check with Pavel (§12) was done before E5. (G5 goes with J.)
 
-**Current position:** H1 is built, except the spike on the laptop, which Pavel runs (`doc/NETWORK.md` §5) and whose result goes into §9.1 before H2: `botfarm-server doctor`, `doc/NETWORK.md`, the heartbeat's `time` (§4.3). Next: H2, after the spike. Before it, G4 is built: `farm cluster replay` and the cluster page's Replays panel (§10, *As built (G4)*; §4.7 gained `jobs.env`, migration 004; §4.9 gained `replays` and the command). Publish the agent before the first replay. Pavel's check is still to do: a real replay with an agent. Still to do from before: G3's check (notes and a merge from the page), F5's (`kill -9` of an agent) and F4's (changing max workers with a real agent). Nemesis's own `botfarm.json` still has the wrong `replay`.
+**Current position:** H2 is built: `agent/install/install.sh`, the systemd user unit, `GET /install.sh` and `/install/release/…` (§9.2, *As built (H2)*; §4.3 gained the second). Pavel's check is still to do: publish the agent, then a fresh WSL distro to an enrolled agent in one command. Next: H3. Before it, H1 is built; its spike passed (a WSL restart, a Windows reboot, 11 min and a night of sleep) (§9.1, `doc/NETWORK.md` §5): `botfarm-server doctor`, `doc/NETWORK.md`, the heartbeat's `time` (§4.3). Before it, G4 is built: `farm cluster replay` and the cluster page's Replays panel (§10, *As built (G4)*; §4.7 gained `jobs.env`, migration 004; §4.9 gained `replays` and the command). Publish the agent before the first replay. Pavel's check is still to do: a real replay with an agent. Still to do from before: G3's check (notes and a merge from the page), F5's (`kill -9` of an agent) and F4's (changing max workers with a real agent). Nemesis's own `botfarm.json` still has the wrong `replay`.
 
 ---
 
@@ -373,6 +373,12 @@ idempotency key.
 | `GET /api/agent/bundle/{project}/{code}/src.tar.gz`, `GET /api/agent/bundle/vendor/{key}.tar.gz` (the lease reply's `url`s, relative to the server) | | the file; `ETag` = sha256 |
 | `GET /api/agent/release/{version}.tar.gz` | | the agent release |
 | `GET /install.sh`, `/install-windows.ps1` (no bearer; enroll token in the query) | | installers (§9.2) |
+| `GET /install/release/{version}.tar.gz` (no bearer; enroll token in the query) | | the agent release, for the installer: it has no client token yet *(added in H2)* |
+
+**The installer's downloads (H2)** take `?token=<enroll token>`: a known one that hasn't expired. A used one still
+works until then, so the same command finishes an install that broke off after enrolling; it can't enroll twice.
+`/install.sh` always answers 200: `curl -f … | bash` shows nothing of an error reply, so a refusal (a bad token, no
+agent published) is a script that prints the reason and exits 1.
 
 `rate_per_min` is the agent's rolling games-per-minute estimate over up to 10 minutes, persisted
 across restarts and including pass, fail, error, and cancelled results. Older agents may omit it;
@@ -1530,7 +1536,26 @@ reconnects after Windows sleep. Write the result here.
   dashboard's `ssh` command uses the farm name).
 - `farm enroll-token` without `--server` or `BOTFARM_SERVER_URL` uses the Mac's name on the tailnet.
 - **For H2:** run `tailscale up` with `--hostname=<client name>`.
-- **Spike: to do** (Pavel, on the laptop; the steps are in `doc/NETWORK.md` §5). Result:
+- **Spike** (2026-12-23, on the attic laptop: `dell` on the tailnet, 192.168.0.11, Ubuntu 24.04 in WSL 2, Tailscale
+  1.106.6; the steps are in `doc/NETWORK.md` §5). `lenovo` (192.168.0.72) is another computer, with Ubuntu only.
+  - **A, large packets: passed.** The path is direct (4-10 ms), the first pings go through a relay. 656 KB over
+    Tailscale SSH and the dashboard's files arrive whole. WSL's `eth0` has MTU 1500 here, not the 1280 of
+    Tailscale's warning.
+  - **B, `wsl --shutdown`: passed.** `dell` answered 7 s after WSL was started again, without a login.
+  - **C, Windows reboot: passed.** Windows' SSH was back 80 s after the command. WSL, started through it with
+    nobody logged in to Windows, was on the tailnet and reached the server 22 s later.
+  - **D, 11 min of Windows sleep (S3) with WSL running: passed.** `dell` answered 1 s after the laptop's LAN did, in the
+    same WSL boot, without a login. WSL's clock was within 1 s of the Mac's in the first check, right after.
+  - **E, 11 h 15 min of sleep: passed** (2026-12-24). `dell` answered 2 s after the laptop's LAN did, in the same WSL boot,
+    without a Tailscale login. WSL's clock was 0.6 s off the Mac's 5 min later; the check right after the wake
+    failed, because Tailscale SSH wanted its 12-hourly browser login (`"action": "check"`). So a script can't
+    count on SSH to a client; the agent doesn't use it.
+  - Windows can wake the laptop by itself. For the nightly maintenance Pavel had it turned off (`WakeUp` = 0 in
+    `HKLM\SOFTWARE\Policies\Microsoft\Windows\Task Scheduler\Maintenance`); a Windows Update task still sets a wake timer.
+  - WSL stopped again ~16 s after its last session ended: nothing keeps `dell` on the tailnet until H3's task does.
+- **For H2** (answered there): `apt-get update` failed on this laptop, and Tailscale's install script with it, because `ppa:ondrej/php`
+  changed its label to "PPA for PHP (deprecated)"; `--allow-releaseinfo-change-label` accepts that. Check where
+  PHP 8.4 should come from before writing the installer.
 
 ### 9.2 Installers
 
@@ -1548,6 +1573,26 @@ names, glibc2.28 MySQL builds, the libncurses issue), minus Composer, plus `php-
 6. start, then print the dashboard link.
 
 On WSL it then prints the Windows steps (H3).
+
+*As built (H2)* (`agent/install/install.sh`, `agent/install/botfarm-agent.service`, `Api\InstallApi`):
+- The command is `farm enroll-token`'s: `curl -fsSL '<server>/install.sh?token=…' | bash`. It asks for the client's name and
+  location on the terminal; `| bash -s -- --name attic --location "Attic"` answers beforehand. The server fills in its
+  own URL (from the `Host` header), the token, and the target release with its sha256. No release published: it says so.
+- **Tailscale comes first**, by hand (`doc/NETWORK.md` §2): the server can't be reached without it. The installer then gives
+  the computer its farm name there (`tailscale set --hostname`).
+- **PHP 8.4 comes from `packages.sury.org/php`**, or Ubuntu's own when that is 8.4 or later. `ppa:ondrej/php` is frozen, and its
+  maintainer sends people there (its Launchpad page, 2026-12-23). The installer removes the PPA's source file, which
+  is what broke `apt-get update` on `dell`; the packages installed from it stay.
+- Everything that needs sudo runs before the 900 MB MySQL download, since the password is forgotten after 15 min.
+- **Run again**, it keeps what is there: MySQL if it is 8.4.4, the enrollment if `self-test` passes with it (otherwise it enrolls
+  again under the same name). A newer release is switched to, with `previous` set.
+- **`KillMode=control-group` stays** (§7.7's question): the agent's MySQL ends with every update and restart, and starts again
+  in a few seconds with its data still in `/dev/shm`. In return a stop leaves nothing behind.
+- The unit also has `StartLimitIntervalSec=0`, `RestartSec=5`, `OOMPolicy=continue` (otherwise the kernel killing one worker
+  stops the whole service) and a `PATH` with `powershell.exe`, for the Windows memory sample.
+- systemd off in WSL: it is turned on in `/etc/wsl.conf` and the installer stops, asking for `wsl --shutdown` and the same command.
+- **Not checked on Linux.** The test runs the real script, server, release, enroll and launcher on the Mac, with stubs for apt,
+  dpkg, systemctl, loginctl, ldconfig, tailscale and the MySQL download.
 
 **H3 · Windows host script.** `agent/install/install-windows.ps1` (run once as the user, in an
 elevated PowerShell):

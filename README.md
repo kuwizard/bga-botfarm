@@ -14,6 +14,15 @@ The plan, with the reasons behind every decision, is [`doc/PLAN.md`](doc/PLAN.md
 server contracts are in [`doc/PROTOCOL.md`](doc/PROTOCOL.md). How the computers reach each other
 (Tailscale), and `bin/botfarm-server doctor`, are in [`doc/NETWORK.md`](doc/NETWORK.md).
 
+## A new client
+
+Put the computer on the tailnet ([`doc/NETWORK.md`](doc/NETWORK.md) §2), then on the Mac:
+
+```sh
+bin/farm agent publish   # once, and after each change of the agent
+bin/farm enroll-token    # prints the command to run on the client (Ubuntu, or Ubuntu in WSL 2)
+```
+
 ## Development
 
 Requires PHP 8.4+ with `pdo_sqlite`, `curl`, `pcntl`, `posix` and `zlib`.
