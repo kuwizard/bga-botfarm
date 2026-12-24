@@ -67,13 +67,16 @@ client its last heartbeat, its clock (over 30 s off is a warning), its name, its
 A client that is turned off is only a warning. *Relayed by DERP* means no direct path was found:
 slower, but it works.
 
-- **The server's URL** is `http://<mac>.<tailnet>.ts.net:8787`, as `doctor` prints it. `farm enroll-token`
+- **The server's URL** is `http://<the Mac's 100.x address>:8787`, as `doctor` prints it. Not the Mac's name: each
+  start of WSL overwrites `/etc/resolv.conf` and the names are gone (seen on `dell`, 2026-12-24). The address stays
+  the same while the Mac stays on the tailnet. To move a client: change `server` in `~/.botfarm/agent/agent.json`,
+  then `systemctl --user restart botfarm-agent`. `farm enroll-token`
   uses it by itself.
 - **SSH to a client:** `ssh <user>@<client>`, from the client's page on the dashboard. The normal `ssh`
   works; Tailscale answers at the other end.
 - **`doctor` is green, but a client can't reach the server:** `doctor` runs on the Mac, so it can't see
   the Mac's firewall. Look in System Settings → Network → Firewall: `php` must be allowed incoming
-  connections. From the client: `curl -I http://<mac>.<tailnet>.ts.net:8787/`.
+  connections. From the client: `curl -I http://<the Mac's 100.x address>:8787/`.
 
 ## 5. The spike on the attic laptop (H1, before H2)
 

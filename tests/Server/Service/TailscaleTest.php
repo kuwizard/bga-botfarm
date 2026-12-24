@@ -36,7 +36,7 @@ final class TailscaleTest extends TestCase
         self::assertNotNull($status);
         self::assertSame([['/usr/local/bin/tailscale', 'status', '--json']], $this->os->ran);
         self::assertTrue($status->running());
-        self::assertSame('pavels-mac.tail1234.ts.net', $status->host());
+        self::assertSame('100.101.102.103', $status->host());
         self::assertSame('100.101.102.103', $status->self?->ip, 'the IPv4 one');
         self::assertSame(['attic-laptop', 'abroad-pc'], array_map(static fn(TailscaleDevice $d): string => $d->name(), $status->peers));
         self::assertNull($status->peers[0]->keyExpiry);

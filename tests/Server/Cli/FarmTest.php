@@ -131,7 +131,7 @@ final class FarmTest extends StoreTestCase
         self::assertSame("farm: no --server or BOTFARM_SERVER_URL, and Tailscale isn't up; using http://localhost:8787, which only this Mac can reach\n", $err);
     }
 
-    public function testWithoutAServerUrlItUsesTheMacsNameOnTheTailnet(): void
+    public function testWithoutAServerUrlItUsesTheMacsAddressOnTheTailnet(): void
     {
         $os = new FakeOs($this->clock);
         $os->programs['tailscale'] = '/usr/local/bin/tailscale';
@@ -140,7 +140,7 @@ final class FarmTest extends StoreTestCase
         [$code, $out, $err] = $this->farm(['enroll-token'], ['BOTFARM_SERVER_PORT' => '18787'], $os);
 
         self::assertSame([0, ''], [$code, $err]);
-        self::assertStringContainsString("curl -fsSL 'http://pavels-mac.tail1234.ts.net:18787/install.sh?token=", $out);
+        self::assertStringContainsString("curl -fsSL 'http://100.101.102.103:18787/install.sh?token=", $out);
     }
 
     /** @return iterable<string, array{list<string>, string}> */

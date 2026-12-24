@@ -26,7 +26,7 @@ address), `ServerCli` (`bin/botfarm-server start|stop|status|install-launchd|uni
 serve|tick`), `Caffeinate`, `Launchd`; `Notify` interface; `/` placeholder; D-BF-11 extended to
 sleep, §4.4 and §4.7 updated). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11). Q-BF-11 answered 2026-12-06. The **Milestone 1** check with Pavel (§12) was done before E5. (G5 goes with J.)
 
-**Current position:** H2 is built: `agent/install/install.sh`, the systemd user unit, `GET /install.sh` and `/install/release/…` (§9.2, *As built (H2)*; §4.3 gained the second). Pavel's check is still to do: publish the agent, then a fresh WSL distro to an enrolled agent in one command. Next: H3. Before it, H1 is built; its spike passed (a WSL restart, a Windows reboot, 11 min and a night of sleep) (§9.1, `doc/NETWORK.md` §5): `botfarm-server doctor`, `doc/NETWORK.md`, the heartbeat's `time` (§4.3). Before it, G4 is built: `farm cluster replay` and the cluster page's Replays panel (§10, *As built (G4)*; §4.7 gained `jobs.env`, migration 004; §4.9 gained `replays` and the command). Publish the agent before the first replay. Pavel's check is still to do: a real replay with an agent. Still to do from before: G3's check (notes and a merge from the page), F5's (`kill -9` of an agent) and F4's (changing max workers with a real agent). Nemesis's own `botfarm.json` still has the wrong `replay`.
+**Current position:** H2 is built: `agent/install/install.sh`, the systemd user unit, `GET /install.sh` and `/install/release/…` (§9.2, *As built (H2)*; §4.3 gained the second). It works on `dell` (WSL, not a clean distro); clients use the Mac's Tailscale address now, not its name. Next: H3. Before it, H1 is built; its spike passed (a WSL restart, a Windows reboot, 11 min and a night of sleep) (§9.1, `doc/NETWORK.md` §5): `botfarm-server doctor`, `doc/NETWORK.md`, the heartbeat's `time` (§4.3). Before it, G4 is built: `farm cluster replay` and the cluster page's Replays panel (§10, *As built (G4)*; §4.7 gained `jobs.env`, migration 004; §4.9 gained `replays` and the command). Publish the agent before the first replay. Pavel's check is still to do: a real replay with an agent. Still to do from before: G3's check (notes and a merge from the page), F5's (`kill -9` of an agent) and F4's (changing max workers with a real agent). Nemesis's own `botfarm.json` still has the wrong `replay`.
 
 ---
 
@@ -1517,7 +1517,7 @@ They are rate-limited (one per kind per client per 10 min) and can be turned off
    Windows app, WSL2's NAT would sit between them;
 3. enable MagicDNS; turn off key expiry for the client machines (the admin console), so the
    computer abroad doesn't drop off after 180 days;
-4. the server URL is `http://<mac>.<tailnet>.ts.net:8787`.
+4. the server URL is `http://<the Mac's 100.x address>:8787` (not its name: §9.2, *As built (H2)*).
 
 Then the dashboard's "connect" command for a client is `ssh <user>@<client>` through Tailscale SSH.
 
@@ -1534,7 +1534,7 @@ reconnects after Windows sleep. Write the result here.
   agent's time, though §13.9 said so: they do now (`time`, §4.3), once the agent is published. It also warns
   about a key that expires, MagicDNS off, and a client whose name on the tailnet isn't its farm name (the
   dashboard's `ssh` command uses the farm name).
-- `farm enroll-token` without `--server` or `BOTFARM_SERVER_URL` uses the Mac's name on the tailnet.
+- `farm enroll-token` without `--server` or `BOTFARM_SERVER_URL` uses the Mac's address on the tailnet (its name until H2).
 - **For H2:** run `tailscale up` with `--hostname=<client name>`.
 - **Spike** (2026-12-23, on the attic laptop: `dell` on the tailnet, 192.168.0.11, Ubuntu 24.04 in WSL 2, Tailscale
   1.106.6; the steps are in `doc/NETWORK.md` §5). `lenovo` (192.168.0.72) is another computer, with Ubuntu only.
@@ -1591,7 +1591,10 @@ On WSL it then prints the Windows steps (H3).
 - The unit also has `StartLimitIntervalSec=0`, `RestartSec=5`, `OOMPolicy=continue` (otherwise the kernel killing one worker
   stops the whole service) and a `PATH` with `powershell.exe`, for the Windows memory sample.
 - systemd off in WSL: it is turned on in `/etc/wsl.conf` and the installer stops, asking for `wsl --shutdown` and the same command.
-- **Not checked on Linux.** The test runs the real script, server, release, enroll and launcher on the Mac, with stubs for apt,
+- **Clients use the Mac's Tailscale address, not its name** (`TailscaleStatus::host`). On `dell` (2026-12-24) a WSL start
+  overwrote `/etc/resolv.conf` after Tailscale had set it: the agent ran, but could not resolve the Mac.
+- **Checked on `dell`** (WSL, 2026-12-24): installed and enrolled; after a restart of WSL the service and MySQL came back by
+  themselves, and `powershell.exe` works from the service (Windows' memory arrives). The test runs the real script, server, release, enroll and launcher on the Mac, with stubs for apt,
   dpkg, systemctl, loginctl, ldconfig, tailscale and the MySQL download.
 
 **H3 · Windows host script.** `agent/install/install-windows.ps1` (run once as the user, in an

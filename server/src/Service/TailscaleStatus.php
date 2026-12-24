@@ -45,9 +45,12 @@ final readonly class TailscaleStatus
         return $this->state === 'Running' && $this->self !== null;
     }
 
-    /** The name or address other devices reach this Mac at. */
+    /**
+     * The address other devices reach this Mac at. Not its name: WSL writes its own /etc/resolv.conf at each
+     * start, over Tailscale's, and the names of the tailnet are gone then. The address doesn't change.
+     */
     public function host(): ?string
     {
-        return !$this->running() || $this->self === null ? null : ($this->magicDns ? $this->self->dnsName : $this->self->ip);
+        return !$this->running() || $this->self === null ? null : $this->self->ip;
     }
 }

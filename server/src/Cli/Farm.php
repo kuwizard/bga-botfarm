@@ -59,7 +59,7 @@ final class Farm
               A one-time token for a new client, and the command that installs and enrolls it.
               --ttl     how long it stays valid: <n>s, <n>m, <n>h or <n>d (default 24h)
               --server  the URL clients reach this server at (default $BOTFARM_SERVER_URL, then this Mac's
-                        name on the tailnet)
+                        address on the tailnet)
 
           project add <path> [--json]
               Register the game repo at <path>: reads and validates its botfarm.json.

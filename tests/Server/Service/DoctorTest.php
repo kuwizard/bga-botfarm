@@ -66,7 +66,7 @@ final class DoctorTest extends StoreTestCase
             'ok tailscale: up, this Mac is pavels-mac.tail1234.ts.net (100.101.102.103)',
             'ok addresses: 127.0.0.1:8787 answers',
             'ok addresses: 100.101.102.103:8787 answers',
-            'ok addresses: clients use http://pavels-mac.tail1234.ts.net:8787',
+            'ok addresses: clients use http://100.101.102.103:8787',
             'ok attic-laptop: heartbeat 3 s ago, clock within 30 s',
             'ok attic-laptop: 100.64.0.7 answers in 4ms, direct',
         ], $this->doctor());
