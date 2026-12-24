@@ -161,6 +161,29 @@ user_systemd() {
     die "the user's systemd does not answer (\`systemctl --user status\`). On WSL: run \`wsl --shutdown\` in PowerShell, open the distro again, and run the same command once more"
 }
 
+# At a shutdown systemd stops tailscaled and this user's services at the same moment, so the agent's goodbye
+# raced the tunnel it goes through, and the server took a restart for a lost client (`lenovo`, 2026-12-24).
+# Things stop in the reverse of the order they start in: this user's systemd now starts after tailscaled. (The
+# rest of the network waited already, through systemd-user-sessions.service.) A user unit can't say this
+# itself: it can't name a system unit.
+# Ubuntu also kills a user's services 5 s into a shutdown (user@.service.d/timeout.conf), and the goodbye can
+# take 9 s: 3 for the workers to end, 3 for the last results, 3 for itself. Drop-ins of all directories are read
+# by name, and the last one wins: `zz-`, or Ubuntu's timeout.conf would overrule this one.
+# tailscaled in its turn has to stop before the Wi-Fi (wpa_supplicant, which is before network.target). It only
+# asks to stop before NetworkManager, and without its network it hung for 36 s (`lenovo`, 2026-12-24).
+goodbye_before_network() {
+    local dir
+    dir="$SYS/etc/systemd/system/user@$(id -u).service.d"
+    sudo mkdir -p "$dir"
+    printf '%s\n' '# Botfarm: the agent says goodbye before the network goes (its install.sh)' \
+        '[Unit]' 'After=tailscaled.service' '[Service]' 'TimeoutStopSec=20' | sudo tee "$dir/zz-botfarm.conf" >/dev/null
+    dir="$SYS/etc/systemd/system/tailscaled.service.d"
+    sudo mkdir -p "$dir"
+    printf '%s\n' '# Botfarm: tailscaled stops before the Wi-Fi, or it hangs at a shutdown (its install.sh)' \
+        '[Unit]' 'After=network.target' | sudo tee "$dir/botfarm.conf" >/dev/null
+    sudo systemctl daemon-reload
+}
+
 mysqld_version() { LD_LIBRARY_PATH="$MYSQL/lib" "$MYSQL/bin/mysqld" --version 2>/dev/null; }
 link_libaio() {
     # The tarball's mysqld wants libaio.so.1; Ubuntu 24.04 names it libaio.so.1t64. The agent puts mysql/lib
@@ -282,6 +305,7 @@ main() {
     [ -n "$NAME" ] || NAME=$(config name || true) # enrolled already
     name_on_tailnet
     user_systemd
+    goodbye_before_network
     install_mysql
     install_agent
     enroll

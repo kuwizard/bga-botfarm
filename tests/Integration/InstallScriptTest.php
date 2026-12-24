@@ -170,6 +170,11 @@ final class InstallScriptTest extends FarmCheckoutTestCase
         self::assertStringContainsString("tailscale set --hostname=attic\n", $calls);
         self::assertStringContainsString('loginctl enable-linger ', $calls);
         self::assertStringContainsString("systemctl --user enable botfarm-agent.service\n", $calls);
+        // Named to be read after Ubuntu's own timeout.conf, which would overrule it
+        $dropIn = "{$this->dir}/root/etc/systemd/system/user@" . posix_getuid() . '.service.d/zz-botfarm.conf';
+        self::assertStringContainsString("[Unit]\nAfter=tailscaled.service\n[Service]\nTimeoutStopSec=20\n", (string) file_get_contents($dropIn));
+        self::assertStringContainsString("[Unit]\nAfter=network.target\n", (string) file_get_contents("{$this->dir}/root/etc/systemd/system/tailscaled.service.d/botfarm.conf"));
+        self::assertStringContainsString("sudo systemctl daemon-reload\n", $calls);
         self::assertLessThan(strpos($calls, 'mysql.com'), strrpos($calls, 'sudo '), 'no password is wanted after the long download');
         self::assertSame('/lib/aarch64-linux-gnu/libaio.so.1t64', readlink("{$this->dir}/home/.botfarm/mysql/lib/libaio.so.1"));
         self::assertFileEquals("{$agent}/current/agent/install/botfarm-agent.service", "{$this->dir}/home/.config/systemd/user/botfarm-agent.service");

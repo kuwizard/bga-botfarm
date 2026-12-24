@@ -13,6 +13,8 @@
   --red: #bd2f36;
   --amber: #8f5800;
   --blue: #2f6fa8;
+  /* The blue of running games in a bar. It lies next to --green, and --blue is exactly as bright as that */
+  --running: #6fb3f2;
   --purple: #79519c;
   --grey: #8a9a90;
 
@@ -35,6 +37,7 @@
     --red: #f0777a;
     --amber: #eab04e;
     --blue: #67a9df;
+    --running: #2c68c4;
     --purple: #b893d8;
     --grey: #7b8f83;
   }
@@ -125,7 +128,8 @@ figcaption { font-size: 0.8rem; color: var(--soft); margin-top: 0.25rem; }
 i.pass { background: var(--green); }
 i.fail, i.swap { background: var(--red); }
 i.error { background: var(--amber); }
-i.leased, i.php { background: var(--blue); }
+i.leased { background: var(--running); }
+i.php { background: var(--blue); }
 i.mysql { background: var(--purple); }
 i.other { background: var(--grey); }
 i.pending, i.free { background: var(--sunk); }
