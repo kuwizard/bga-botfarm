@@ -144,6 +144,16 @@ final class SchedulerTest extends SchedulerTestCase
         self::assertSame(array_merge(array_fill(0, 20, $normal), array_fill(0, 10, $zero)), $runs);
     }
 
+    /** The agent shares its workers by them ({@see \Botfarm\Agent\Workers\Pool}) */
+    public function testALeasedJobSaysItsRunsPriorityAndWeight(): void
+    {
+        $this->makeRun('nemesis', 1, ['priority' => 3, 'weight' => 1.5]);
+
+        $job = $this->lease($this->agent('laptop'), 1)->jobs[0];
+
+        self::assertSame([3, 1.5], [$job->priority, $job->weight]);
+    }
+
     public function testOlderRunWinsATie(): void
     {
         $older = $this->makeRun('nemesis', 20);

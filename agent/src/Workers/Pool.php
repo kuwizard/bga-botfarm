@@ -53,6 +53,8 @@ final class Pool
     /** @var array<string, array{string, WorkerSpec}> `<project>/<code>` → the workspace that is ready */
     private array $ready = [];
     private int $sequence = 0;
+    /** @var array<string, int> by run: the {@see $sequence} of its latest batch */
+    private array $lastBatch = [];
     private ?string $heldSnapshot = null;
     private bool $corruptHeld = false;
     private bool $corruptRate = false;
@@ -414,17 +416,46 @@ final class Pool
         return min($max, (int) ceil($waiting / $free), (int) ceil(($waiting + $playing) / $target));
     }
 
-    /** Starts the oldest batch that is ready; false when there is none. */
+    /**
+     * The run the next worker plays, by the server's rule for leases (§4.5 step 2), with workers in place
+     * of leased jobs: higher priority first, then the fewest workers per unit of weight, then the run
+     * whose latest batch started longest ago (so one worker alternates), then the oldest held.
+     * Without it, a run started while the agent held an hour of another waited for all of it (2026-12-24).
+     *
+     * @param non-empty-array<int, LeasedJob> $waiting
+     */
+    private function nextRun(array $waiting): string
+    {
+        $workers = [];
+        foreach ($this->running as $batch) {
+            $workers[$batch->run] = ($workers[$batch->run] ?? 0) + 1;
+        }
+        $runs = [];
+        foreach ($waiting as $job) {
+            $runs[$job->run] ??= [
+                -$job->priority,
+                $job->weight > 0 ? ($workers[$job->run] ?? 0) / $job->weight : INF,
+                $this->lastBatch[$job->run] ?? 0,
+            ];
+        }
+        asort($runs); // stable: equals stay in the order they were leased
+
+        return array_key_first($runs);
+    }
+
+    /** Starts a batch of the run whose turn it is ({@see nextRun()}); false when no game is ready. */
     private function startNext(int $target): bool
     {
         $waiting = array_filter($this->queued, fn(LeasedJob $job): bool => isset($this->ready[self::key($job)]));
-        $first = reset($waiting);
-        if ($first === false) {
+        if ($waiting === []) {
             return false;
         }
+        $run = $this->nextRun($waiting);
+        $first = array_find($waiting, static fn(LeasedJob $job): bool => $job->run === $run);
+        assert($first !== null);
         // One process has one environment, and the games of a replay run have their own (G4)
         $jobs = array_slice(
-            array_filter($waiting, static fn(LeasedJob $job): bool => $job->run === $first->run && $job->code === $first->code && $job->env === $first->env),
+            array_filter($waiting, static fn(LeasedJob $job): bool => $job->run === $run && $job->code === $first->code && $job->env === $first->env),
             0,
             $this->batchSize(count($waiting), $target, $first->batchSize),
             preserve_keys: true,
@@ -432,6 +463,7 @@ final class Pool
         [$dir, $spec] = $this->ready[self::key($first)];
         $now = $this->clock->now();
         $batch = $now->format('Ymd-His') . '-' . ++$this->sequence;
+        $this->lastBatch[$run] = $this->sequence;
         $this->queued = array_diff_key($this->queued, $jobs);
         try {
             if (!$this->system->ensureDir($this->batchDir) || !$this->system->ensureDir($this->logDir)) {
@@ -462,7 +494,7 @@ final class Pool
 
             return true;
         }
-        $this->running[$batch] = new Batch($batch, $jobs, $process, $now->getTimestamp());
+        $this->running[$batch] = new Batch($batch, $run, $jobs, $process, $now->getTimestamp());
 
         return true;
     }

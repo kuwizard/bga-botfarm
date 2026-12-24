@@ -112,6 +112,48 @@ final class PoolTest extends WorkerTestCase
         self::assertSame([1, 3, 2], $this->pool->held());
     }
 
+    private const string LATER = 'nemesis/20261206-110000';
+
+    /**
+     * Games 1 to 6 of one run, then 11 to 16 of a run leased later.
+     *
+     * @return iterable<string, array{int, int, float, float, list<int>}> workers, the later run's priority, both weights, the games started, in order
+     */
+    public static function turns(): iterable
+    {
+        yield 'the workers are split evenly' => [4, 0, 1.0, 1.0, [1, 11, 2, 12]];
+        yield 'twice the weight, twice the workers' => [6, 0, 2.0, 1.0, [1, 11, 2, 12, 3, 4]];
+        yield 'a higher priority goes first, whoever came first' => [3, 5, 1.0, 1.0, [11, 12, 13]];
+        yield 'then the lower one gets the workers left over' => [8, 5, 1.0, 1.0, [11, 12, 13, 14, 15, 16, 1, 2]];
+        yield 'no weight: only when nothing else is left' => [7, 0, 0.0, 1.0, [11, 12, 13, 14, 15, 16, 1]];
+    }
+
+    /** @param list<int> $started */
+    #[DataProvider('turns')]
+    public function testRunsShareTheWorkers(int $workers, int $priority, float $weight, float $laterWeight, array $started): void
+    {
+        $this->hold([
+            ...array_map(static fn(int $id): LeasedJob => self::job($id, 'hang', batchSize: 1, weight: $weight), range(1, 6)),
+            ...array_map(static fn(int $id): LeasedJob => self::job($id, 'hang', batchSize: 1, run: self::LATER, priority: $priority, weight: $laterWeight), range(11, 16)),
+        ]);
+
+        $this->tick($workers);
+
+        self::assertSame($started, array_map(static fn($r): int => $r->job, $this->pool->running()));
+    }
+
+    /** What J2 showed: a run started while the agent held another's games waited for all of them. */
+    public function testOneWorkerTakesTurnsBetweenRuns(): void
+    {
+        $this->hold(array_map(static fn(int $id): LeasedJob => self::job($id, batchSize: 1), range(1, 4)));
+        $this->tick();
+        $this->pool->add([self::job(11, batchSize: 1, run: self::LATER), self::job(12, batchSize: 1, run: self::LATER)]);
+
+        $this->until(fn() => $this->pool->held() === []);
+
+        self::assertSame([1, 11, 2, 12, 3, 4], array_map(static fn(JobResult $r): int => $r->job, $this->outbox->batch()));
+    }
+
     /** A replay run (G4): its games have their own environments, and a process has one. */
     public function testEveryGameIsPlayedWithItsOwnEnvironment(): void
     {

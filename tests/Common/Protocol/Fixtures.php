@@ -116,7 +116,7 @@ final class Fixtures
                 'env' => ['BOT_CANT_LOSE' => '0.5'],
                 'batch_size' => 10,
                 'job_timeout_s' => 1800,
-                'attempt' => 1,
+                'attempt' => 1, 'priority' => 5, 'weight' => 2.5,
             ]],
             'bundles' => [
                 'nemesis/a1b2c3d4e5' => [

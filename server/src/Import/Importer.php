@@ -45,12 +45,19 @@ use Botfarm\Server\Store\Store;
  *   Each goes into its cluster, like a farm failure.
  * - **The log is never held in memory**, neither as games nor as text: it only grows (Robinson's is over 100 MB, PHP's
  *   limit 128 MB). It is read twice, a line at a time: to check it, keeping where each run's lines start, then to store them.
- * - The whole import is one transaction: a problem leaves nothing half-imported.
+ * - **It lets other writers in**: it commits every {@see HOLD_S} and then waits {@see PAUSE_MS}. As one transaction,
+ *   Robinson's log held the database for 13 s, and the agents' heartbeats and leases failed after their 5 s of
+ *   waiting ("database is locked", 2026-12-24). A game and its result are always stored together; an import that was
+ *   cut off is finished by running it again, which skips what is stored.
  */
 final class Importer
 {
     /** How many unreadable lines a report names. */
     public const int EXAMPLES = 10;
+    /** How long one transaction may go on: well under `Store::BUSY_TIMEOUT_MS`, which the other writers wait. */
+    public const float HOLD_S = 0.5;
+    /** Longer than the 100 ms SQLite sleeps between two tries for the lock, so a waiting writer gets it. */
+    public const int PAUSE_MS = 150;
 
     private readonly Runs $runs;
     private readonly Jobs $jobs;
@@ -59,8 +66,14 @@ final class Importer
     private readonly Failures $failures;
     private readonly Clusterer $clusterer;
 
-    public function __construct(private readonly Store $store, private readonly Clock $clock, History $history = new GitHistory())
-    {
+    /** @param ?\Closure(): void $pause what happens between two transactions; the tests watch it */
+    public function __construct(
+        private readonly Store $store,
+        private readonly Clock $clock,
+        History $history = new GitHistory(),
+        private readonly float $holdS = self::HOLD_S,
+        private readonly ?\Closure $pause = null,
+    ) {
         $this->runs = new Runs($store);
         $this->jobs = new Jobs($store);
         $this->codes = new Codes($store);
@@ -116,11 +129,16 @@ final class Importer
             }
 
             $counts = ['imported' => 0, 'repeated' => 0, 'failures' => 0, 'missing' => 0];
-            $this->store->transaction(function () use ($project, $rule, $handle, $groups, &$counts): void {
-                foreach ($groups as $runId => $offsets) {
-                    $this->importRun($project, $runId, $handle, $offsets, $rule, $counts);
-                }
-            });
+            // Between its transactions a second import would store the same lines again: it waits here instead
+            $lock = fopen(__FILE__, 'rb');
+            if ($lock === false || !flock($lock, LOCK_EX)) {
+                throw new ImportError('Cannot take the import lock'); // @codeCoverageIgnore
+            }
+            try {
+                $this->inShortTransactions($this->importRuns($project, $groups, $handle, $rule, $counts));
+            } finally {
+                fclose($lock);
+            }
         } finally {
             fclose($handle);
         }
@@ -131,13 +149,48 @@ final class Importer
         );
     }
 
+    /** @param \Generator<int, null> $steps yields before its first write, and then wherever a commit may come */
+    private function inShortTransactions(\Generator $steps): void
+    {
+        $pause = $this->pause ?? static function (): void {
+            usleep(self::PAUSE_MS * 1000);
+        };
+        while ($steps->valid()) {
+            $this->store->transaction(function () use ($steps): void {
+                $until = microtime(true) + $this->holdS;
+                do {
+                    $steps->next();
+                } while ($steps->valid() && microtime(true) < $until);
+            });
+            if ($steps->valid()) {
+                $pause();
+            }
+        }
+    }
+
+    /**
+     * @param array<string, non-empty-list<int>> $groups
+     * @param resource $log
+     * @param array{name: string, data: list<string>, labels?: array<string, array<int|string, string>>} $rule
+     * @param array{imported: int, repeated: int, failures: int, missing: int} $counts
+     * @return \Generator<int, null>
+     */
+    private function importRuns(Project $project, array $groups, $log, array $rule, array &$counts): \Generator
+    {
+        yield; // nothing is written before the first transaction
+        foreach ($groups as $runId => $offsets) {
+            yield from $this->importRun($project, $runId, $log, $offsets, $rule, $counts);
+        }
+    }
+
     /**
      * @param resource $log
      * @param non-empty-list<int> $offsets where the run's lines start in it, each read once already
      * @param array{name: string, data: list<string>, labels?: array<string, array<int|string, string>>} $rule
      * @param array{imported: int, repeated: int, failures: int, missing: int} $counts
+     * @return \Generator<int, null>
      */
-    private function importRun(Project $project, string $runId, $log, array $offsets, array $rule, array &$counts): void
+    private function importRun(Project $project, string $runId, $log, array $offsets, array $rule, array &$counts): \Generator
     {
         $now = $this->clock->now();
         $first = self::game(self::entry(self::lineAt($log, $offsets[0])), $rule);
@@ -153,6 +206,7 @@ final class Importer
             $key = sha1(Json::encode($game['entry'], 'a runs.jsonl line'));
             if (isset($known[$key])) {
                 $counts['repeated']++;
+                yield;
                 continue;
             }
             $known[$key] = true;
@@ -165,6 +219,7 @@ final class Importer
             );
             $this->results->markExported([$jobId], $now);
             $counts['imported']++;
+            yield;
         }
         $summary = $this->jobs->summary($runId);
         $this->runs->setGames(

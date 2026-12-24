@@ -213,6 +213,17 @@ final class ValidationTest extends TestCase
         );
     }
 
+    /** An older server's lease, or a `held.json` an older agent left */
+    public function testALeasedJobMayLackPriorityAndWeight(): void
+    {
+        $job = Fixtures::leaseReply()['jobs'][0];
+        unset($job['priority'], $job['weight']);
+
+        $read = \Botfarm\Common\Protocol\LeasedJob::fromArray($job);
+
+        self::assertSame([0, 1.0], [$read->priority, $read->weight]);
+    }
+
     public function testAnUnknownCommandKindDoesNotBreakTheReply(): void
     {
         $reply = Fixtures::heartbeatReply();

@@ -6,7 +6,9 @@ namespace Botfarm\Common\Protocol;
 
 /**
  * One leased job (§4.3): one game of one run, on one exact code. Lenient. `attempt` is the number this
- * lease gave the job: the agent sends it back with the result (§4.4).
+ * lease gave the job: the agent sends it back with the result (§4.4). `priority` and `weight` are the run's
+ * at the time of the lease: the agent shares its workers by them (§4.5). A server or a `held.json` from
+ * before J2 has neither.
  */
 final readonly class LeasedJob implements Dto
 {
@@ -26,6 +28,8 @@ final readonly class LeasedJob implements Dto
         public int $batchSize,
         public int $jobTimeoutS,
         public int $attempt,
+        public int $priority = 0,
+        public float $weight = 1.0,
     ) {
     }
 
@@ -33,6 +37,7 @@ final readonly class LeasedJob implements Dto
     {
         $r = Reader::of($data, $path ?? 'job', [
             'job', 'run', 'project', 'code', 'name', 'data', 'seed', 'env', 'batch_size', 'job_timeout_s', 'attempt',
+            'priority', 'weight',
         ], strict: false);
 
         return new static(
@@ -47,6 +52,8 @@ final readonly class LeasedJob implements Dto
             $r->int('batch_size', min: 1),
             $r->int('job_timeout_s', min: 1),
             $r->int('attempt', min: 1),
+            $r->intOrNull('priority', optional: true) ?? 0,
+            $r->floatOrNull('weight', optional: true) ?? 1.0,
         );
     }
 
@@ -64,6 +71,8 @@ final readonly class LeasedJob implements Dto
             'batch_size' => $this->batchSize,
             'job_timeout_s' => $this->jobTimeoutS,
             'attempt' => $this->attempt,
+            'priority' => $this->priority,
+            'weight' => $this->weight,
         ];
     }
 }

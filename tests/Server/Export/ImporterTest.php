@@ -180,6 +180,54 @@ final class ImporterTest extends ExportTestCase
         self::assertSame($before, $this->counts());
     }
 
+    public function testOtherWritersGetTheirTurnDuringAnImport(): void
+    {
+        $this->installFixtures();
+        $held = [];
+        $importer = new Importer($this->store, $this->clock, holdS: 0.0, pause: function () use (&$held): void {
+            $held[] = $this->store->inTransaction();
+        });
+
+        $report = $importer->import($this->project);
+
+        self::assertSame(11, $report->imported);
+        self::assertSame(array_fill(0, 11, false), $held, 'the database is free after every game');
+    }
+
+    public function testAnImportThatWasCutOffIsFinishedByTheNext(): void
+    {
+        $this->installFixtures();
+        $pauses = 0;
+        $importer = new Importer($this->store, $this->clock, holdS: 0.0, pause: static function () use (&$pauses): void {
+            if (++$pauses === 10) {
+                throw new \RuntimeException('cut off');
+            }
+        });
+        try {
+            $importer->import($this->project);
+            self::fail('The import was not cut off');
+        } catch (\RuntimeException $e) {
+            self::assertSame('cut off', $e->getMessage());
+        }
+
+        $again = $this->importer()->import($this->project);
+
+        self::assertSame([1, 10], [$again->imported, $again->repeated]);
+        $run = (new Runs($this->store))->get('nemesis/20261203-121530@ba2180fb84') ?? throw new \LogicException('no run');
+        self::assertSame(['1150-1151', 2], [$run->seeds, $run->total]);
+    }
+
+    public function testThePauseIsLongEnoughForAWaitingWriter(): void
+    {
+        $this->installFixtures();
+        file_put_contents("{$this->repo}/tools/bot-runs/runs.jsonl", self::fixtureLines()[0] . "\n");
+        $start = microtime(true);
+
+        (new Importer($this->store, $this->clock, holdS: 0.0))->import($this->project);
+
+        self::assertGreaterThan(0.1, microtime(true) - $start, 'SQLite sleeps up to 100 ms between two tries for the lock');
+    }
+
     public function testNewLinesAreAddedToTheRunTheyBelongTo(): void
     {
         $this->installFixtures();

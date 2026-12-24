@@ -372,7 +372,7 @@ idempotency key.
 |---|---|---|
 | `POST /api/agent/enroll` (no bearer; `enroll_token` in body) | `{enroll_token, name, location, hostname, os, arch, wsl: bool, cpus, threads, mem_total_mb, php_version, php_extensions[], mysql_version, agent_version, user?}` | `{client_id, token}` (token shown once, stored hashed) |
 | `POST /api/agent/heartbeat` every 5 s, and once more on stop (the goodbye, below) | `{agent_version, state: "idle\|working\|draining\|updating\|preparing\|memory_paused\|stopping", goodbye?: {reason: "shutdown\|restart"}, metrics: {cpu_pct, load1, mem_total_mb, mem_avail_mb, swap_total_mb, swap_used_mb, disk_free_mb, php_rss_mb, mysql_rss_mb, workers, host?: {mem_avail_mb, mem_total_mb}}, held: [job ids queued or running], running: [{job, pid, rss_mb, started_at}], projects_ready: [{project, code}], events: [{time, level: "info\|warn\|error", kind, text}], spooled: n, rate_per_min?: number, info?: {…}, time?}` | `{server_time, settings: {max_workers, projects[], paused, mem_floor_pct, offline_buffer_min, batch_size_override?, worker_budget_mb?, auto_update?: bool}, commands: [{id, kind, args}], agent_target: {version, sha256} \| null}` |
-| `POST /api/agent/lease` | `{want, projects_ready}` | `{jobs: [{job, run, project, code, name, data, seed, env, batch_size, job_timeout_s, attempt}], bundles: {"<project>/<code>": {src: {url, sha256, bytes}, vendor: {url, sha256, bytes}}}}` |
+| `POST /api/agent/lease` | `{want, projects_ready}` | `{jobs: [{job, run, project, code, name, data, seed, env, batch_size, job_timeout_s, attempt, priority?, weight?}], bundles: {"<project>/<code>": {src: {url, sha256, bytes}, vendor: {url, sha256, bytes}}}}` |
 | `POST /api/agent/results` | `{results: [{job, attempt, status: "pass\|fail\|error\|cancelled", entry?, failure?, error?: {kind: "crash\|timeout\|memory\|setup", text}, peak_mb?, rss_mb?, duration_ms?, finished_at}]}` (batched, up to 200) | `{accepted: [job…], duplicate: [job…], rejected: [{job, reason}]}` |
 | `POST /api/agent/ack` | `{command_ids: [...], outcome: {id: "done\|failed: …"}}` | `{}` |
 | `GET /api/agent/bundle/{project}/{code}/src.tar.gz`, `GET /api/agent/bundle/vendor/{key}.tar.gz` (the lease reply's `url`s, relative to the server) | | the file; `ETag` = sha256 |
@@ -483,7 +483,10 @@ On `lease {want}` from client C:
    agent start.
 2. Order: higher `priority` first. Within the same priority, the run with the fewest jobs leased
    right now per unit of `weight` (default 1) goes first. This is fair share: two projects split C
-   evenly, and a run on a small client doesn't starve the others.
+   evenly, and a run on a small client doesn't starve the others. The agent shares its workers between
+   the runs it holds by the same rule, from the `priority` and `weight` each job was leased with
+   (missing = 0 and 1, an older server's): fewest workers per unit of weight, then the run whose latest
+   batch started longest ago. A `priority` changed later counts for the next leases only (2026-12-24).
 3. Jobs go out in whole batches: `batch_size` jobs (the manifest's, or C's `batch_size_override`)
    of one run, so of one code, so they batch on the agent. Each batch goes to the run first by
    step 2 at that moment, so one big lease (a prefetch) is split fairly too (Pavel, 2026-12-05).
@@ -948,7 +951,8 @@ real line as fixture), and the import→export round trip.
   `bot-report` counts them all (the `Branches` split). So idempotency is by the line's content (`sha1` of
   its JSON, within the run): the same line again is *repeated* and left alone; any other line is a game
   of its own. The run's seeds, total, `started_at`, `finished_at` are recomputed from its jobs, so a
-  later import extends it. One transaction.
+  later import extends it. *(One transaction until 2026-12-24. Now it commits every 0.5 s and pauses 0.15 s: Robinson's 13 s
+  in one made the agents' heartbeats and leases fail with "database is locked". Cut off, it is finished by running it again.)*
 - An imported result keeps the line as its `entry`, `client_id` 0, `peak_mb` from `peakMB`, and is marked
   exported. A failure is read from `entry.file` (not read if the path isn't a safe relative one), else its
   text is the log's first line (counted as "without their file"). `LegacyFailure` makes the §4.6 fields
@@ -1160,6 +1164,8 @@ a vendor bundle on a slow line is a gap in the heartbeats. Not covered by tests:
 **E4 · Workers.** `Pool`:
 - `target = settings.max_workers ?? 2 × threads` (the measured optimum, §1), lowered by the guard
   (§7.2);
+- the next batch is of the run whose turn it is: the server's fair share (§4.5 step 2), counted in
+  workers (`Pool::nextRun`);
 - jobs held per (run, code) are cut into batches of up to `batch_size`: an even share of
   the waiting games per free worker, and of all unfinished ones per worker of the target, whichever is
   less. So a small run and the end of a big one use every worker (Pavel, 2026-12-22: a run of 10
@@ -1823,8 +1829,9 @@ edit is listed for Pavel; Claude doesn't edit skills unasked.
 - **A failure's file may have `×` in its name** (`s1-1p×4-…`): the export and the import refused such paths. The ticker takes the fix
   only after a restart of the server.
 - **Checked on `lenovo`**: 70 Robinson and 20 Nemesis games. They did not take turns: `lenovo` had leased all 90 at once, and an agent
-  plays what it holds in the order it came. The server's fair share (§4.5) only acts on leases, so a run started while a client
-  holds an hour of another (`offline_buffer_min`) waits for it. Two night runs still have to show the sharing.
+  played what it held in the order it came. The server's fair share only acted on leases. Now a leased job carries its run's
+  `priority` and `weight` (§4.3, §4.5 changed), and the agent shares its workers by them. An agent does so once it is updated
+  (`farm agent publish`).
 - **G5**: the tracker's findings are notes on 39 clusters (two of them only say that nobody has looked yet). Statuses were not changed. The file is a single line now; the old text
   is kept in Robinson's `tools/bot-runs/test-failures-until-2026-12-24.md`, as its `doc/` is not in git.
 - **Robinson has CI**, and `composer install` there needs the kit: a step clones this repo, which is public, next to it. **Push this

@@ -27,6 +27,7 @@ final class Batch
      */
     public function __construct(
         public readonly string $id,
+        public readonly string $run,
         public array $jobs,
         public readonly WorkerProcess $process,
         /** When the game being played now started: the worker's start, then each result */
