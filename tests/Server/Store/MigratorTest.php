@@ -33,7 +33,7 @@ final class MigratorTest extends TestCase
         $store = Store::memory();
         $migrator = new Migrator($store, $this->clock);
         self::assertSame([], $migrator->applied());
-        self::assertSame(['001_init', '002_ui', '003_clusters', '004_job_env'], $migrator->migrate());
+        self::assertSame(['001_init', '002_ui', '003_clusters', '004_job_env', '005_failure_index'], $migrator->migrate());
 
         $tables = array_column($store->all("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name"), 'name');
         self::assertSame([
@@ -42,15 +42,15 @@ final class MigratorTest extends TestCase
             'signatures', 'vendors',
         ], $tables);
         $indexes = array_column($store->all("SELECT name FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL ORDER BY name"), 'name');
-        self::assertSame(['events_client', 'failures_cluster', 'jobs_lease', 'jobs_run_state', 'results_received'], $indexes);
+        self::assertSame(['events_client', 'failures_cluster', 'jobs_lease', 'jobs_run_state', 'results_failure', 'results_received'], $indexes);
         self::assertSame('2026-12-05T12:00:00Z', (new Meta($store))->get('migration.001_init'));
-        self::assertSame(['001_init', '002_ui', '003_clusters', '004_job_env'], $migrator->applied());
+        self::assertSame(['001_init', '002_ui', '003_clusters', '004_job_env', '005_failure_index'], $migrator->applied());
     }
 
     public function testMigrateIsIdempotent(): void
     {
         $file = "{$this->dir}/state.db";
-        self::assertSame(['001_init', '002_ui', '003_clusters', '004_job_env'], (new Migrator(Store::open($file), $this->clock))->migrate());
+        self::assertSame(['001_init', '002_ui', '003_clusters', '004_job_env', '005_failure_index'], (new Migrator(Store::open($file), $this->clock))->migrate());
         $this->clock->advance(60);
         // A new process on the same file: nothing to do, and the first record is kept
         $store = Store::open($file);

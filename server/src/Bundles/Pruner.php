@@ -39,11 +39,17 @@ final class Pruner
             $this->store->removeCode($project->name, $code->code);
             $pruned++;
         }
+        $this->pruneVendors();
+
+        return $pruned;
+    }
+
+    /** Deletes the vendor tarballs no code points at. */
+    public function pruneVendors(): void
+    {
         foreach ($this->codes->unusedVendors() as $vendor) {
             $this->codes->deleteVendor($vendor->key);
             $this->store->removeVendor($vendor->key);
         }
-
-        return $pruned;
     }
 }

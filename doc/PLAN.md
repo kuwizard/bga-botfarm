@@ -26,7 +26,7 @@ address), `ServerCli` (`bin/botfarm-server start|stop|status|install-launchd|uni
 serve|tick`), `Caffeinate`, `Launchd`; `Notify` interface; `/` placeholder; D-BF-11 extended to
 sleep, §4.4 and §4.7 updated). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11). Q-BF-11 answered 2026-12-06. The **Milestone 1** check with Pavel (§12) was done before E5. (G5 goes with J.)
 
-**Current position:** H2 is built: `agent/install/install.sh`, the systemd user unit, `GET /install.sh` and `/install/release/…` (§9.2, *As built (H2)*; §4.3 gained the second). It works on `dell` (WSL, not a clean distro); clients use the Mac's Tailscale address now, not its name. H3 is dropped (Pavel, 2026-12-24): `dell` runs Ubuntu of its own instead of WSL (`doc/NETWORK.md` §6). H4 is postponed too (Pavel, 2026-12-24): he doesn't want the bot to run on the Mac. J1 is built (§10, *As built (J1)*), and waits for Pavel's checks: a night run from the dashboard on `dell`, and the mapped notes. J1b (51st State) is built too. J2 (Robinson) is built (§10, *As built (J2)*), and waits for Pavel: a push of this repo before Robinson's (its CI clones the kit from here), and the mapped notes. J3 is built: `doc/ADDING_A_PROJECT.md` (§10, *As built (J3)*), and waits for Pavel to read it. J3c (Bomb Busters) is built (§10, *As built (J3c)*), and waits for Pavel: a night run. H5 is built (§9.3, *As built (H5)*), and waits for Pavel: two nights off for `lenovo` and `dell`. J3b (Trickerion and Andromeda's Edge: the latest bot updates, their scripts stay) is done by Pavel with Claude in those repositories, not from here. The last step of BF is J5: the bot goes into kw-boilerplate. Before H2, H1 is built; its spike passed (a WSL restart, a Windows reboot, 11 min and a night of sleep) (§9.1, `doc/NETWORK.md` §5): `botfarm-server doctor`, `doc/NETWORK.md`, the heartbeat's `time` (§4.3). Before it, G4 is built: `farm cluster replay` and the cluster page's Replays panel (§10, *As built (G4)*; §4.7 gained `jobs.env`, migration 004; §4.9 gained `replays` and the command). Publish the agent before the first replay. Pavel's check is still to do: a real replay with an agent. Still to do from before: G3's check (notes and a merge from the page), F5's (`kill -9` of an agent) and F4's (changing max workers with a real agent). Nemesis's own `botfarm.json` still has the wrong `replay`.
+**Current position:** H2 is built: `agent/install/install.sh`, the systemd user unit, `GET /install.sh` and `/install/release/…` (§9.2, *As built (H2)*; §4.3 gained the second). It works on `dell` (WSL, not a clean distro); clients use the Mac's Tailscale address now, not its name. H3 is dropped (Pavel, 2026-12-24): `dell` runs Ubuntu of its own instead of WSL (`doc/NETWORK.md` §6). H4 is postponed too (Pavel, 2026-12-24): he doesn't want the bot to run on the Mac. J1 is built (§10, *As built (J1)*), and waits for Pavel's checks: a night run from the dashboard on `dell`, and the mapped notes. J1b (51st State) is built too. J2 (Robinson) is built (§10, *As built (J2)*), and waits for Pavel: a push of this repo before Robinson's (its CI clones the kit from here), and the mapped notes. J3 is built: `doc/ADDING_A_PROJECT.md` (§10, *As built (J3)*), and waits for Pavel to read it. J3c (Bomb Busters) is built (§10, *As built (J3c)*), and waits for Pavel: a night run. H5 is built (§9.3, *As built (H5)*), and waits for Pavel: two nights off for `lenovo` and `dell`. J3b (Trickerion and Andromeda's Edge: the latest bot updates, their scripts stay) is done by Pavel with Claude in those repositories, not from here. The last step of BF is J5: the bot goes into kw-boilerplate. It is planned (§10, *J5*; four commits). J5a (the example game ends), J5b (the bot, `tools/bot/`) and J5c (`botfarm.json`, the commands, the texts) are built in kw-boilerplate (`128787b`), and J5d is done: the proof on a real client, and `farm project remove`, which deleted its trial project. J5 is complete. Before H2, H1 is built; its spike passed (a WSL restart, a Windows reboot, 11 min and a night of sleep) (§9.1, `doc/NETWORK.md` §5): `botfarm-server doctor`, `doc/NETWORK.md`, the heartbeat's `time` (§4.3). Before it, G4 is built: `farm cluster replay` and the cluster page's Replays panel (§10, *As built (G4)*; §4.7 gained `jobs.env`, migration 004; §4.9 gained `replays` and the command). Publish the agent before the first replay. Pavel's check is still to do: a real replay with an agent. Still to do from before: G3's check (notes and a merge from the page), F5's (`kill -9` of an agent) and F4's (changing max workers with a real agent).
 
 ---
 
@@ -596,6 +596,7 @@ listeners).
 `results_received(received_at)` and `events_client(client_id, id)`. `ui.last_sync` is the last Sync's report.
 **Migration 003** (G1) makes `signatures` per project: the games share their harness, so two projects can have the same
 signature.
+**Migration 005** (J5d) adds the index `results_failure(failure_id)`: without it `farm project remove` reads every result for each failure it deletes.
 **Migration 004** (G4) adds `jobs.env`: a replay run's games have each their own environment, which counts instead of the
 run's. The lease's `env` (§4.3) and a failure's `env` are then the job's, and one worker process gets only games of one
 environment.
@@ -851,8 +852,8 @@ copied into the run at creation). Tests: valid and invalid manifests, every mess
 - `farm project add <path>|list|show <name>|refresh <name>`, each with `--json`. A project problem
   exits 1 with just the message; a bad command line exits 2 with the usage.
 - `farm project refresh <name> --path <new-dir>` re-points a project whose repo moved; its runs,
-  failures and clusters stay attached. There is no `project remove`: a project's history (played
-  seeds, failures) hangs off its id, so deleting one is left out on purpose (Pavel, 2026-12-05).
+  failures and clusters stay attached. `project remove` was left out on purpose at first, as a
+  project's history hangs off its id (Pavel, 2026-12-05). He asked for it on 2026-12-24, for trial projects: §10, *As built (J5d)*.
 
 **C2 · Code bundles.** `Snapshot::take(repoPath): {commit, tree, code}`. Port
 `BotRemote::snapshot()` (a temporary index copied from the real one, `add -A`, `write-tree`,
@@ -1657,8 +1658,12 @@ on Wi-Fi only, 2026-12-24, one test each:
 | `dell`: sleep, woken by a magic packet over Wi-Fi (Intel 7260, wakeup enabled on the card and its slot) | The packets of 2 min did nothing. ~2 min after the last one it started by itself, 3 min before its clock, and hung: black screen, no network, nothing in the log after `sleeping`. Only the power button helped |
 | **`lenovo`: off, `rtcwake -m off -s 600`** | **Passed.** Off at 18:15:05, clock set for 18:25:01, kernel up at 18:26:24, online in the farm at 18:26:53, nobody touched it |
 | **`dell`: off, the same command** | **Passed.** Off at 20:15:51, clock set for 20:25:48, kernel up at 20:25:56, agent and MySQL up at 20:26:12. Its goodbye arrived |
+| `msi`: off, the same command (MSI GE65, Ubuntu 26.04, kernel 7.0.0-48) | **Failed.** Off at 22:36:18, clock set for 22:46:14, still off at 22:50; the power button started it. The clock was right and still held the alarm, so the firmware ignored it. Its ACPI alarm device reports `caps` 0xB7: wake from hibernation (S4), not from off (S5) |
+| `msi`: sleep, woken by a magic packet over Wi-Fi (Intel AX200) | **Sleep works, the packet doesn't.** 200 s of broadcast packets from two computers did nothing. The clock woke it on time after 10 min, without a freeze; Wi-Fi had stayed connected to the router all the while, and it was in the farm again at once |
 
-So: **no sleep, no wake over the network; off, and on by the clock.** Each start is a normal boot, which already brings
+So: **no sleep, no wake over the network; off, and on by the clock, on a computer that has passed this test.** `msi` hasn't:
+it stays on, unless a BIOS setting changes that. It is the only one that has slept and woken by its clock properly (once). Its clock also went back to 2015 twice on the day it was taken apart
+(Pavel), and its battery is faulty, so a power cut may lose a set start. Each start is a normal boot, which already brings
 Wi-Fi, the agent and MySQL back. The price: a client that is off can't be called back early. A run started at 15:00
 gets it at its next start, or when somebody presses the button.
 
@@ -1695,7 +1700,8 @@ more, in a root-owned script that checks its one argument. The agent tells the s
 **H7 · By itself.** Client settings: the start times (`22:00`, or every N hours), and off after N idle minutes (default 15; empty:
 never). The server decides, since it knows what is queued: no job this client may play, nothing held or spooled, no
 update under way, not `paused` by hand. Rules so that it can't go wrong quietly:
-- never off without a next start set and read back from the clock;
+- never off without a next start set and read back from the clock; `msi` shows that this isn't enough, so also never
+  before that computer has once come back by its clock;
 - at least 30 min on after each start, so that a wrong setting can be changed from the dashboard;
 - somebody logged in on that computer keeps it on;
 - creating a run says which allowed clients are off, and until when.
@@ -1921,6 +1927,113 @@ and Andromeda's Edge have other developers, who have no farm:
 - A game played by a script on Pavel's Mac is in `runs.jsonl` only: the farm's `new:` knows it after `farm import`.
 - `tools/README.md` describes the scripts first, then the farm as Pavel's own addition.
 
+**J5 · The bot in kw-boilerplate.** *Planned 2026-12-24. Four commits, J5a to J5d, in `~/BGA/kw-boilerplate` but for J5d's texts here.
+Q-BF-13 to Q-BF-15 (§11) are answered.*
+
+**What was found** (the four games on the farm, side by side):
+- `BotRuns`, `bot.php` and `BotCoverage` do the same in all four, yet 91 to 257 lines differ per file and pair. Much of it comes from one
+  thing: each game's own fields (`option, players, opponent`; `scenario, players, characters`; …) are parameters of every method.
+  So nothing can be copied whole, and a fix is ported by hand four times.
+- `RandomPlayTest` is the same frame four times (loop, checks per move, failure's text, result to the farm) around a few parts of the game's own.
+- The boilerplate's example game **can't be finished**: `NextPlayer` has `$gameEnd = false`. A bot has nothing to play to an end.
+
+**The shape** (Q-BF-13): the shared part goes into a folder of its own, `tools/bot/` (`BgaTools\Bot\`), **free of game code**, as
+`tools/harness/` is. A sync copies it whole, and block K can move it into a package together with the harness.
+
+| File in `tools/bot/` | What it does | Taken from |
+|---|---|---|
+| `BotTestCase.php` | abstract test: the game loop, the checks after every move, a player who quits, the climb and its branches, the failure's text and structure, `tearDown()` memory, one result per game to `FarmResults` or to the log | Nemesis (branches, `sendToFarm()`), 51st State (quits, page-load checksums, progression) |
+| `BotRuns.php` | the log: `code()`, `entry()`, `record()`, `each()`, `games()`, `parseSeeds()`, `newSeeds()`, the replay line. The game's own fields are **one keyed array**, `['players' => 3, 'seed' => 7]`, never parameters | 51st State, Robinson (`each()`) |
+| `Share.php` | a seeded draw per game and knob (`BOT_BRANCH=0.25`), each with a mix of its own; refuses `0,5` | Nemesis `BotRuns::share()` and the three `SEED_MIX` |
+| `Bot.php` | base of the game's `RandomPlayer`: the bot's own generator, `pick()`, `chance()` | all four |
+| `BotCoverage.php` (J5c, with `bot.php`) | coverage and `never-run.txt`; unused cards only if the game logs them | 51st State |
+
+| The game's own, in `tools/tests/Game/` | What a new game fills in |
+|---|---|
+| `RandomPlayer.php` | a random move among those the client offers; `PLAYED` and `NOT_PLAYED` with reasons |
+| `RandomPlayTest.php` | extends `BotTestCase`: the list of games and their names, table options, `reached()` (round and end reason), the most moves a game may take; the seams of the knobs (what "can't lose" switches off, which decks can be stacked, which round to branch at) |
+| `BotCompletenessTest.php` | every action of every state is in `PLAYED` or `NOT_PLAYED` (it runs in `composer test`) |
+
+**Knobs.** `BOT_BRANCH`, `BOT_CANT_LOSE` and `BOT_QUIT`. "Can't lose" does nothing until the game names its seam (Q-BF-15), and its key is in the log
+from the first game on. **No stacked decks** (Pavel, 2026-12-24): a random card put on a shuffled deck leaves it a shuffled deck, so Nemesis's
+stacking changes nothing, nor does Robinson's but for its Events. Instead there is a hook, `arrangeTable()`, for a rare *pattern* worth forcing
+(Bomb Busters's hands). Nemesis and Robinson keep theirs: without it, their old seeds would play other games.
+
+**J5a · An example game that ends.** `NextPlayer` goes to `EndScore` when somebody has 10 points (Q-BF-14); `getGameProgression()` follows
+the best score. Tests: a whole game to its end, 100 % progression. To look up first, not to guess: `PlayerTurn::zombie()` says a zombie turn
+"cannot end the game", and here one could score the last point (BGA's Zombie_Mode page). Pavel's staged changes there (pcov, B14, B15) are
+committed before this one.
+
+*As built (J5a)* (`WINNING_SCORE`, `Players::getBestScore()`, `NextPlayer`, `PlayerTurn::zombie()`):
+- **A player who has quit passes instead of scoring the last point.** BGA's Zombie_Mode page couldn't be read (the docs site answers scripts with
+  404); forum posts say a zombie turn may not end the game. `debug_playMoves` still plays to the end, as nobody has quit there.
+- So a bot game ends only by a player who is still there: J5b's quits must leave at least one.
+
+**J5b · The bot.** `tools/bot/`, the three files above, `tools/tests/Bot/`, the kit in `composer.json` (path repository, `require-dev`), the
+`BgaTools\Bot\` autoload line. Played with PHPUnit alone at this point. To watch:
+- `botfarm-kit list` calls the provider without the test bootstrap: a constants file it needs is loaded in the provider.
+- `Validate`'s rule ids (`P1: …`) are in the assertion's diff, so the `check_pattern` goes with it (step 3 of J3's checklist).
+- The bot's generator is never seeded with the game's seed as it is, or both draw the same numbers.
+- Memory: every row of the table in the boilerplate's `tools/README.md` holds in `BotTestCase`, so that a new game can't forget one.
+
+*As built (J5b)* (`tools/bot/`, `tools/tests/Bot/`; the example's `RandomPlayer`, `RandomPlayTest`, `BotCompletenessTest`):
+- A game's data set is `[seed, ...fields]`, so `--seed-arg` is 0 in every new game.
+- `Branching` and `CantLose` are no classes: a few lines of `BotTestCase` on top of `Share`.
+- `Harness::loadPage()` got 51st State's `$around` (H20), to see what a page load writes from inside its rolled-back read.
+- **Checked**: seeds 1 to 100 (300 games) clean, with quits and branches; a broken rule, a refused move, an endless game and a page load that writes are
+  all found. `composer install` in kw-boilerplate now needs `../bga-botfarm`.
+- kw-boilerplate's `tools/README.md` and `CLAUDE.md` still say there is no bot: J5c.
+
+**J5c · The farm and the texts.**
+- `botfarm.json` with the placeholder names, `tools/bot.php` (`--farm`, `--report`, `--coverage`), Composer's `bot-farm`, `bot-report`,
+  `bot-coverage`, `.idea/runConfigurations/Bot_farm.xml` and `Bot_coverage.xml`. `bot.php` reads the schema prefix from `botfarm.json`: one place.
+- **`BotManifestTest`**: the manifest's `name` is the game's, and `schema_prefix` is `bga_harness_<name>_bot`. The farm doesn't refuse a prefix two
+  games share (§13, 2), and a copied repository is exactly how that would happen. Now `composer test` fails instead.
+- `tools/README.md`: "The random-play bot" is rewritten: what to fill in and in which order, how to play, the first farm run
+  (`farm project add`, `BOT_SEEDS=1-20 composer bot-farm`), triage with `farm failures`, when to use which knob (measure first).
+- `CLAUDE.md`: "No bot yet" goes. In come: a commit that adds a state or an action adds its move to `RandomPlayer`; findings go to
+  `farm cluster note`; `tools/bot/` stays free of game code. Phase 0 gets `botfarm.json`. `planning.md`: the bot's block is filling in, not building.
+  Main `README.md`: the names table and "the coming random-play bot".
+- `tools/CHANGELOG.md`: "No bot code here yet" goes; B1 to B5, B9 to B11, B14 and B15 are now newest here; new entries for the shared folder and the
+  quits. B6, B7, B8, B12 and B13 stay in their games. **`sync-status.php` looks for a pattern in one path**, `tools/tests/Game/…`: it has
+  to accept `tools/bot/…` as well, or every new game "lacks" what it has.
+
+*As built (J5c)* (`botfarm.json`, `tools/bot.php`, `tools/bot/BotCoverage.php`, `tools/tests/Bot/BotManifestTest.php`, the texts):
+- **`tools/bot.php` has no game code**: it reads the name, the schema prefix and the allowed variables from `botfarm.json`, and the report
+  groups games by whatever fields they log.
+- `BotManifestTest` also checks that every knob is in `env_allowed`, that `results.import.data` fits the test, and that `botfarm.json` is on PhpStorm's
+  upload exclusions.
+- `bot-farm` refuses a bad knob (`BOT_BRANCH=0,5`) before it calls the farm.
+- **Checked**: the server's own parser takes the manifest; a batch played with the manifest's worker command; coverage with pcov. Not checked: the
+  PhpStorm run configurations, and a real run (J5d).
+
+**J5d · Proof on a new game.** A copy of the boilerplate in `~/BGA/`, renamed by its own phase 0, and then **only what its README says**: `composer
+install`, `composer test`, `farm project add`, 20 seeds on a real client. Then a bug put in on purpose: it must come up as one cluster, and
+`farm cluster replay` must play it again. Every step where the README wasn't enough is corrected there. The copy and its project go away afterwards
+(how the farm forgets a project is to be looked up; otherwise a farm database of its own, as in J3). Here: `doc/ADDING_A_PROJECT.md`'s row for new
+games becomes a pointer to the boilerplate's README, and *As built (J5)*.
+
+*As built (J5d)* (2026-12-24, trial project `bottrial`, played on `lenovo`):
+- The renamed copy passed `composer test`, `composer phpstan` and `BOT_SEEDS=1-5` on the Mac with nothing left to fix. The README needed no correction.
+- Seeds 1–20 on the client: 60 games passed in under 30 s, at 20 MB peak (`worker_budget_mb` is 300).
+- A planted exception with the player's id in its message, seeds 21–40: 27 failures, one cluster. `farm cluster replay` failed 27 of 27 with the bug,
+  and passed 27 of 27 without it.
+- **Not proven**: filling in a real game's `RandomPlayer`, as the copy plays the boilerplate's example turn; the local client's ports and the
+  CSS prefix, which the copy kept.
+- **`farm project remove <name> [--yes] [--json]`** (`Projects\ProjectRemover`, migration 005) deletes the project's rows, bundles, export state, its name
+  in the clients' settings, and other clusters' links to its clusters; the clients that played it get `purge_workspace`. Without `--yes` it only says
+  what would go. The repo and the events stay.
+- It refuses while a run is unfinished, and while a client that played the project is not online: SQLite gives the highest ids again after a delete, so
+  results still held by that client could land on another game's job.
+
+**Not in J5:**
+- **Moving the four games to `tools/bot/`.** They work, and their log lines and cluster history depend on their present format. It is block K's
+  question, together with the harness (Q-BF-10).
+- **A new game with other developers.** The kit's path repository stops their `composer install` (Q-BF-12), and today no such new game exists. The README
+  points to *Games with other developers* in `doc/ADDING_A_PROJECT.md`.
+- **The skills.** `bga-test-harness` (its table of projects, "until then ask Pavel before starting a bot", sections 6 and 9) needs new wording. J5c's
+  summary has the text, and Pavel puts it in.
+
 ---
 
 ## 11. Open questions (ask before the commit named)
@@ -1954,6 +2067,10 @@ and Andromeda's Edge have other developers, who have no farm:
 - **Q-BF-12** (J3b): how do Trickerion and Andromeda's Edge get the kit, when other developers have no `bga-botfarm`? Proposed:
   publish `packages/bot-kit` as a repository of its own that anyone can install, and require it normally. Otherwise: copy the kit's
   few classes into those games (they drift, as the scripts did), or load it only where it exists (every use needs a guard).
+- ~~**Q-BF-13**~~ CLOSED 2026-12-24 (Pavel): the bot's shared code lives in `tools/bot/` in kw-boilerplate, free of game code, copied whole by a
+  sync and moved into a package by block K. Not in the kit: a change there could break every game's bot on the same day.
+- ~~**Q-BF-14**~~ CLOSED 2026-12-24 (Pavel): yes, the example game ends at 10 points.
+- ~~**Q-BF-15**~~ CLOSED 2026-12-24 (Pavel): "can't lose" is there, switched off until the game names its seam. Stacked decks are dropped (§10, *J5*, Knobs).
 - ~~**Q-BF-11**~~ CLOSED 2026-12-06 (Pavel): Robinson's browser bot (`tools/bga-client`, Playwright)
   is out of scope for BF, possible later as block M.
 
@@ -1970,7 +2087,7 @@ A1 ─ A2 ─┬─ B1 ─ B2 ─ B3 ─ B4 ─ B5
  F1 (needs B4, C3) ─ F2 ─ F3 ─ F4 ─ F5
  G1 (needs B4, C4) ─ G2 ─ G3 (needs F2) ─ G4 (needs C3) ─ G5 (with J)
  H1 ─ H2 (needs E7) ─ H5 ─ H6 ─ H7   (H3 dropped, H4 postponed; H5–H7 block nothing)
- J1 … J5 (needs everything above, except what is postponed)
+ J1 … J4, J5a ─ J5b ─ J5c ─ J5d (needs everything above, except what is postponed)
  K, L later
 ```
 **Milestone 1 (walking skeleton) = through E4 + C3**: a run created by `farm run` on the Mac,
@@ -2023,7 +2140,11 @@ checks it before F and H start.
 | J3b | **Trickerion and Andromeda's Edge: both ways** (§10, *J3b*; Pavel, 2026-12-24; he does it himself, in those repositories). Other developers run their bots without a farm, so the scripts stay (`composer bot`, `bot-remote`, `BotRemote.php`, `replay-failures.sh`, `setup-bot-linux.sh`) and `composer bot-farm` comes next to them | Q-BF-12; Nemesis and 51st State after J1 and J1b; both games' `RandomPlayTest`, `BotRuns`, `bot.php` | in a clone with no `bga-botfarm` next to it, `composer install`, `composer test` and `composer bot` work as before; on Pavel's Mac `composer bot-farm` plays |
 | J3c | **Bomb Busters** (`bga-bombbusters`; Pavel, 2026-12-24): as J1b, by the checklist: kit, manifest, `composer bot-farm`, the scripts removed, README, PhpStorm run configs, import, G5 | `doc/ADDING_A_PROJECT.md`; 51st State's commit `2fa1629`; Bomb Busters `tools/README.md`, `doc/test-failures.md` | `composer test` green there; games played by an agent under the names the imported ones have; Pavel: a night run |
 | J4 | The laptop moved over: old clones, `~/rss.sh`, `~/.rc-test-mysql` cleaned up after a week of farm use | | Pavel's go |
-| J5 | **Last step of BF (Pavel, 2026-12-24): the bot goes into kw-boilerplate**, as code and as knowledge. New games start from kw-boilerplate, with a bot, and are tested by it. Code: what every game's bot shares (`RandomPlayTest`'s frame, `BotRuns`, `Branching`, `CantLose`, stacked decks, a `RandomPlayer` to fill in, `bot.php`, `botfarm.json`, the kit's wiring). Knowledge: its `tools/README.md` and `CLAUDE.md` ("no bot yet" goes), `tools/CHANGELOG.md`'s Bot entries. Both kinds of game: farm only, and both ways (J3b). Planned in detail when started | `~/BGA/kw-boilerplate/tools/README.md` and `CHANGELOG.md` (*Bot*), J3's checklist, Nemesis's and Robinson's bots after J1 and J2 | a new game made from kw-boilerplate plays its first farm run by following its README only |
+| J5 | **Last step of BF (Pavel, 2026-12-24): the bot goes into kw-boilerplate**, as code and as knowledge. New games start from kw-boilerplate, with a bot, and are tested by it. Planned in §10, *J5*, as the four commits below | §10 *J5*; `~/BGA/kw-boilerplate/tools/README.md` and `CHANGELOG.md` (*Bot*); J3's checklist | J5d is done |
+| J5a | **kw-boilerplate**: the example game can be played to its end | Q-BF-14; its `modules/php/States/`, `tools/tests/Game/PlayerTurnTest.php` | `composer test` green there, with a whole game played |
+| J5b | **kw-boilerplate**: `tools/bot/` (free of game code), the example's `RandomPlayer`, `RandomPlayTest`, `BotCompletenessTest`, the kit | Q-BF-13, Q-BF-15; `RandomPlayTest`, `BotRuns`, `Branching`, `CantLose` of Nemesis; `RandomPlayTest` and `BotCoverage` of 51st State | seeds 1–20 play clean with PHPUnit; a rule broken on purpose gives a failure with its rule id and a replay line |
+| J5c | **kw-boilerplate**: `botfarm.json`, `bot.php`, the commands, `BotManifestTest`, README, `CLAUDE.md`, `planning.md`, CHANGELOG, `sync-status.php` | 51st State's `tools/bot.php` and `tools/README.md`; `doc/ADDING_A_PROJECT.md` | `botfarm-kit list` and a batch played by hand (step 5 of the checklist); `sync-status.php` finds the bot's entries in the boilerplate itself |
+| J5d | A new game made from kw-boilerplate, by its README only; the texts here | J5a–J5c | its first farm run is played on a client; a bug put in on purpose becomes one cluster and is replayed; Pavel reads the README |
 
 ### 12.1 Later blocks (planned in detail when started)
 

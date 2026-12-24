@@ -266,6 +266,21 @@ final class AlertsTest extends SchedulerTestCase
         self::assertSame(['New failure cluster | 2 new clusters: nemesis: TypeError: b; nemesis: TypeError: c'], $this->sent());
     }
 
+    public function testAnIdGivenAgainAfterAProjectWasRemovedStillAlerts(): void
+    {
+        $this->bundledProject('nemesis');
+        $this->cluster('kept');
+        $this->cluster('removed');
+        $this->ticker->tick();
+
+        $this->store->execute("DELETE FROM clusters WHERE title = 'removed'");
+        $this->tickFor(5);
+        $this->cluster('TypeError: a'); // gets the removed one's id
+        $this->tickFor(5);
+
+        self::assertSame(['New failure cluster | nemesis: TypeError: a'], $this->sent());
+    }
+
     public function testEveryRegressedClusterAlerts(): void
     {
         $this->ticker->tick();

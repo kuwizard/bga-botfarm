@@ -9,7 +9,8 @@ kit's files), §4.6 (failures).
 | The game | Do |
 |---|---|
 | Pavel's own, with the old scripts (as Bomb Busters had) | steps 1 to 10 |
-| Pavel's own, with no bot yet (new, from kw-boilerplate) | the bot first (*Before you start*), then steps 1 to 9. Skip what only removes or imports old things |
+| New, made from kw-boilerplate since 2026-12-24 (it has `tools/bot/`) | nothing here: *Making it play this game* in its own `tools/README.md` |
+| Pavel's own and older, with no bot yet | `tools/bot/` from kw-boilerplate (its `tools/CHANGELOG.md`, *Bot*), then steps 1 to 9. Skip what only removes or imports old things |
 | With other developers (Trickerion, Andromeda's Edge) | *Games with other developers* below, which changes some steps |
 
 **Copy from** `bga-fiftyfirststate` (commit `2fa1629`: the whole move in one commit, one log line per game, `Validate` without

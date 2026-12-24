@@ -42,7 +42,7 @@ final class Exporter
     /** Results per project per round; a backlog takes more rounds in the same call. */
     public const int CHUNK = 500;
 
-    private const string STATE_KEY = 'export.state.';
+    public const string STATE_KEY = 'export.state.';
     /** `×` is in the names of Robinson's games for one player with several characters (`s1-1p×4-seed3-….txt`). */
     private const string SAFE_PATH = '#^[A-Za-z0-9_.+@=,×-]+(?:/[A-Za-z0-9_.+@=,×-]+)*$#Du';
 

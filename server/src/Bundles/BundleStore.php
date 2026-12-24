@@ -47,6 +47,13 @@ final readonly class BundleStore
         @rmdir(dirname($path));
     }
 
+    /** Removes a project's directory once its codes are gone; one with anything left in it stays. */
+    public function removeProject(string $project): void
+    {
+        self::check($project, '/^[a-z0-9][a-z0-9-]*$/D', 'project name');
+        @rmdir("{$this->dir}/{$project}");
+    }
+
     public function removeVendor(string $key): void
     {
         @unlink($this->vendorPath($key));

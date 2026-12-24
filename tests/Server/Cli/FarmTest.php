@@ -320,11 +320,13 @@ final class FarmTest extends StoreTestCase
     /** @return iterable<string, array{list<string>, string}> */
     public static function badProjectLines(): iterable
     {
-        yield 'no subcommand' => [['project'], 'project needs add, list, show or refresh'];
-        yield 'unknown subcommand' => [['project', 'remove', 'x'], 'Unknown project command: remove'];
+        yield 'no subcommand' => [['project'], 'project needs add, list, show, refresh or remove'];
+        yield 'unknown subcommand' => [['project', 'delete', 'x'], 'Unknown project command: delete'];
         yield 'add without a path' => [['project', 'add'], 'project add needs a path'];
         yield 'show without a name' => [['project', 'show', '--json'], 'project show needs a name'];
         yield 'refresh without a name' => [['project', 'refresh'], 'project refresh needs a name'];
+        yield 'remove without a name' => [['project', 'remove', '--yes'], 'project remove needs a name'];
+        yield 'yes only on remove' => [['project', 'show', 'x', '--yes'], 'Unknown option: --yes'];
         yield 'list with an argument' => [['project', 'list', 'x'], 'Unexpected argument: x'];
         yield 'path only on refresh' => [['project', 'show', 'x', '--path', '/tmp'], 'Unknown option: --path'];
         yield 'path without a value' => [['project', 'refresh', 'x', '--path'], '--path needs a value'];

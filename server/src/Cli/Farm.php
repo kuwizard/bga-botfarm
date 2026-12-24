@@ -23,6 +23,7 @@ use Botfarm\Server\Notify\Channel;
 use Botfarm\Server\Notify\MacNotification;
 use Botfarm\Server\Projects\ProjectError;
 use Botfarm\Server\Projects\ProjectRegistry;
+use Botfarm\Server\Projects\ProjectRemover;
 use Botfarm\Server\Releases\Publisher;
 use Botfarm\Server\Releases\ReleaseStore;
 use Botfarm\Server\Runs\CreatedRun;
@@ -68,6 +69,10 @@ final class Farm
           project refresh <name> [--path <new-dir>] [--json]
               Re-read the manifest from the repo. Runs keep the manifest they started with.
               --path  the repo has moved: point the project (and its history) at <new-dir>
+          project remove <name> [--yes] [--json]
+              Delete the project from the farm with all its runs, failures, clusters and notes. Without --yes it
+              only says what would go. The repo is not touched. Its runs must be finished, and the clients that
+              played it online.
 
           run <project> [options] [--json]
               Snapshot the repo as it is now, list its games and queue them as a run.
@@ -441,7 +446,7 @@ final class Farm
 
     private function runService(): RunService
     {
-        return RunService::on($this->store, $this->clock, $this->bundleStore ?? new BundleStore(App::bundlesDir($this->env)), $this->lister ?? new ProcessGameLister());
+        return RunService::on($this->store, $this->clock, $this->bundles(), $this->lister ?? new ProcessGameLister());
     }
 
     /** Where the dashboard is: the URL clients use when it is set, this Mac's port otherwise. */
@@ -526,17 +531,20 @@ final class Farm
 
             return self::OK;
         }
-        if (!in_array($sub, ['add', 'show', 'refresh'], true)) {
-            throw new UsageError($sub === null ? 'project needs add, list, show or refresh' : "Unknown project command: {$sub}");
+        if (!in_array($sub, ['add', 'show', 'refresh', 'remove'], true)) {
+            throw new UsageError($sub === null ? 'project needs add, list, show, refresh or remove' : "Unknown project command: {$sub}");
         }
         $what = $sub === 'add' ? 'path' : 'name';
         $argument = array_shift($args);
         if ($argument === null || str_starts_with($argument, '--')) {
             throw new UsageError("project {$sub} needs a {$what}");
         }
-        $options = self::options($args, $sub === 'refresh' ? ['path'] : [], ['json']);
+        $options = self::options($args, $sub === 'refresh' ? ['path'] : [], $sub === 'remove' ? ['yes', 'json'] : ['json']);
         $json = isset($options['json']);
 
+        if ($sub === 'remove') {
+            return $this->removeProject($argument, isset($options['yes']), $json);
+        }
         if ($sub === 'show') {
             return $this->printProject($registry->get($argument), $json, null);
         }
@@ -547,6 +555,35 @@ final class Farm
         }
 
         return $this->printProject($registry->add($argument), $json, null);
+    }
+
+    private function removeProject(string $name, bool $yes, bool $json): int
+    {
+        $remover = new ProjectRemover($this->store, $this->clock, $this->bundles());
+        $r = $yes ? $remover->remove($name) : $remover->plan($name);
+        if ($json) {
+            fwrite($this->out, Json::encode([
+                'project' => $name, 'removed' => $yes, 'runs' => $r->runs, 'games' => $r->games, 'failures' => $r->failures,
+                'clusters' => $r->clusters, 'notes' => $r->notes, 'unexported' => $r->unexported, 'clients' => $r->clients,
+            ], 'project remove') . "\n");
+
+            return self::OK;
+        }
+        fwrite($this->out, ($yes ? 'Removed' : 'This would remove') . " {$name}: {$r->runs} runs with {$r->games} games, {$r->failures} failures in {$r->clusters} clusters, {$r->notes} notes\n");
+        if ($r->unexported > 0) {
+            fwrite($this->out, "  {$r->unexported} results " . ($yes ? 'were' : 'are') . " not in the repo's runs.jsonl" . ($yes ? '' : ' yet (`farm export`)') . "\n");
+        }
+        if ($r->clients !== []) {
+            fwrite($this->out, '  Its code ' . ($yes ? 'is being' : 'would be') . ' deleted on ' . implode(', ', $r->clients) . "\n");
+        }
+        fwrite($this->out, "  Not touched: {$r->project->repoPath}\n" . ($yes ? '' : "It can't be undone. To do it: farm project remove {$name} --yes\n"));
+
+        return self::OK;
+    }
+
+    private function bundles(): BundleStore
+    {
+        return $this->bundleStore ?? new BundleStore(App::bundlesDir($this->env));
     }
 
     /** @param ?list<string> $changed what a refresh changed, null when it wasn't one */
