@@ -7,8 +7,8 @@ namespace Botfarm\Server\Failures;
 use Botfarm\Server\Runs\RunCommand;
 
 /**
- * The command that plays one failed game again on this Mac, from the manifest's `replay` template (§4.1):
- * `BOT_SEEDS={seed} {env} composer bot -- --filter '{name}'`.
+ * The command that plays one failed game again, from the manifest's `replay` template (§4.1):
+ * `BOT_SEEDS={seed} {env} composer bot-farm -- --only '{name}'`.
  *
  * `{name}` stands inside single quotes in the template, so a quote in the name is escaped for there. With no
  * environment, the space after `{env}` goes too.

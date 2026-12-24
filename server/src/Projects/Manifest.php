@@ -143,9 +143,11 @@ final class Manifest
     /**
      * `results.import` (C4): how to name a game from a `runs.jsonl` line, as `bot.list` names it.
      * `name` is a template whose `{key}` parts are the line's fields; `data` lists the fields that
-     * make the PHPUnit data set, in order. Null: the project can't import its history.
+     * make the PHPUnit data set, in order. A part in `[…]` is left out when a field in it is null or
+     * missing in the line. `labels` says how a field's values read in the name. Null: the project can't
+     * import its history.
      *
-     * @return ?array{name: string, data: list<string>}
+     * @return ?array{name: string, data: list<string>, labels: array<string, array<string, string>>}
      */
     private static function importRule(Reader $results): ?array
     {
@@ -153,15 +155,24 @@ final class Manifest
         if ($raw === null) {
             return null;
         }
-        $import = Reader::of($raw, $results->path('import'), ['name', 'data'], true);
+        $import = Reader::of($raw + ['labels' => []], $results->path('import'), ['name', 'data', 'labels'], true);
         $name = self::nonEmpty($import->string('name'), $import->path('name'));
         if (preg_match('/\{[A-Za-z_][A-Za-z0-9_]*\}/', $name) !== 1) {
             throw new ProtocolException("{$import->path('name')}: must name the game from the line's fields, like \"{players}p {variant}, seed {seed}\", got \"{$name}\"");
+        }
+        $labels = [];
+        $fields = Reader::of($import->object('labels'), $import->path('labels'), [], false);
+        foreach (array_keys($import->object('labels')) as $field) {
+            if (!str_contains($name, "{{$field}}")) {
+                throw new ProtocolException("{$fields->path($field)}: the name has no {{$field}}");
+            }
+            $labels[$field] = $fields->mapOf($field, fn(mixed $v, string $p) => self::nonEmpty($v, $p));
         }
 
         return [
             'name' => $name,
             'data' => $import->listOf('data', fn(mixed $v, string $p) => Reader::checkString($v, $p, '/^[A-Za-z_][A-Za-z0-9_]*$/D')),
+            'labels' => $labels,
         ];
     }
 

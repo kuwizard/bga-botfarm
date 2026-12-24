@@ -56,7 +56,7 @@ final class LegacyFailure
             $frame = self::frame(isset($m[4]) ? "{$m[3]}:{$m[4]}" : '', $text);
         } elseif (str_starts_with($what, 'Payloads ')) {
             $kind = FailureKind::Payload;
-        } elseif ($what === 'the game never ends' || str_contains($what, 'stuck on Impossible')) {
+        } elseif (str_starts_with($what, 'the game never ends') || str_contains($what, 'stuck on Impossible')) {
             $kind = FailureKind::Stuck;
         }
 

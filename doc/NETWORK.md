@@ -97,3 +97,28 @@ each step run `wsl.exe --exec sleep infinity` in a PowerShell window and leave i
 | 5 | Sleep it overnight, wake it | the same |
 
 The result goes into PLAN.md §9.1.
+
+## 6. Ubuntu Server instead of WSL (`dell`)
+
+Decided 2026-12-24, not done yet. On its own system the agent has all the memory, starts at boot without a login, and
+needs no Windows script (PLAN.md §9.2, H3). Only the system that is booted runs: while the laptop is in Windows,
+it is off the farm.
+
+1. **Copy off what can't be replaced.** The installer changes the disk that Windows is on.
+2. **In Windows**, make room with its own Disk Management: shrink `C:` by 60 GB (`61440` MB) and leave the space
+   unallocated. It offers only 2.8 GB if a restore point sits near the end of the disk (seen on `dell`): delete the
+   restore points, or turn the page file off for the time, and look again. Turn Fast Startup off.
+3. **Install Ubuntu Server 24.04** from a USB stick, with a network cable. Choose the custom storage layout: one ext4
+   `/` in the free space. The default erases the whole disk. Tick *Install OpenSSH server*. The installer can be
+   continued over SSH: its Help menu shows the address and the password.
+4. **It must not sleep**, with the lid closed either:
+   ```sh
+   sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target
+   sudo mkdir -p /etc/systemd/logind.conf.d
+   printf '[Login]\nHandleLidSwitch=ignore\nHandleLidSwitchExternalPower=ignore\n' | sudo tee /etc/systemd/logind.conf.d/botfarm.conf
+   ```
+   then restart it.
+5. **In Tailscale's admin console**, remove the old `dell` (the one in WSL), so that the name is free. Then §2 from its
+   step 2, and §3's key expiry. Enrolled under the same name, it keeps its history on the dashboard.
+6. **Check:** restart the laptop, don't log in. It is back on the dashboard by itself. Then WSL can be removed from
+   Windows, after a look at what is still in it.

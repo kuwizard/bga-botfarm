@@ -38,8 +38,8 @@ contract changes both (PLAN.md §0 rule 6).
     // template whose {key} parts are the line's fields; `data` lists the fields of the PHPUnit data set.
     "import": { "name": "{players}p {variant}, seed {seed}", "data": ["players", "variant", "seed"] }
   },
-  // How to play one game again locally; {seed} {name} {env} come from the result
-  "replay": "BOT_SEEDS={seed} {env} composer bot -- --filter '{name}'"
+  // How to play one game again, in the game's repo; {seed} {name} {env} come from the result
+  "replay": "BOT_SEEDS={seed} {env} composer bot-farm -- --only '{name}'"
 }
 ```
 
@@ -58,6 +58,9 @@ imported), `replay` null. `bot.list` and `bot.worker` are argv
 lists, never shell strings. Paths (`bundle.exclude`, `results.export_dir`) are relative, inside the
 repo, with no `..`. `bot.schema_prefix` is `[A-Za-z0-9_]{1,40}`, env keys `[A-Z_][A-Z0-9_]*`.
 `results.import.name` must contain at least one `{key}`; keys are `[A-Za-z_][A-Za-z0-9_]*`. *(Added in C4.)*
+A part of it in `[…]` is left out when a field in it is null or missing, and such a field is null in the data set.
+`results.import.labels` (optional) says how a field's values read in the name: 51st State's log has `"option": 1012`, so
+`"name": "{option}, {players}p[ against {opponent}], seed {seed}"` with `"labels": {"option": {"1012": "New Era"}}`. *(Added with fiftyfirststate, 2026-12-24.)*
 `{name}` in `replay` must stand in single quotes (a quote in the name is escaped for there); `{env}` is the run's environment. *(Fixed in G3: the
 example's filter ended in a comma, `'{name},'`, which matches no test.)*
 

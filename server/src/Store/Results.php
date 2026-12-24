@@ -83,7 +83,7 @@ final class Results
     public function entryHashes(string $runId): array
     {
         $hashes = [];
-        foreach ($this->store->all(
+        foreach ($this->store->each(
             'SELECT r.entry FROM results r JOIN jobs j ON j.id = r.job_id WHERE j.run_id = ? AND r.entry IS NOT NULL',
             [$runId],
         ) as $row) {

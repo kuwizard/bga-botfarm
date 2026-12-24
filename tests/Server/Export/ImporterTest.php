@@ -220,6 +220,23 @@ final class ImporterTest extends ExportTestCase
         self::assertSame([11, 1], [$report->imported, $report->repeated]);
     }
 
+    public function testALongLogIsNotHeldInMemory(): void
+    {
+        $this->installFixtures();
+        $file = "{$this->project->repoPath}/tools/bot-runs/runs.jsonl";
+        $line = self::fixtureLines()[0] . "\n";
+        file_put_contents($file, str_repeat($line, 5000));
+        $size = strlen($line) * 5000;
+        gc_collect_cycles();
+        memory_reset_peak_usage();
+        $before = memory_get_usage();
+
+        $report = $this->importer()->import($this->project);
+
+        self::assertSame([5000, 1], [$report->lines, $report->imported]);
+        self::assertLessThan($size / 2, memory_get_peak_usage() - $before);
+    }
+
     public function testTheLinesOfOneGameAreAllKept(): void
     {
         // A branched game logs the climb and each branch; two can fall in the same second
@@ -232,6 +249,30 @@ final class ImporterTest extends ExportTestCase
         self::assertSame([2, 0], [$report->imported, $report->repeated]);
         $run = (new Runs($this->store))->get('nemesis/20261203-121530@ba2180fb84') ?? throw new \LogicException('no run');
         self::assertSame(['1151', 2], [$run->seeds, $run->total]);
+    }
+
+    /** @param list<mixed> $data */
+    #[\PHPUnit\Framework\Attributes\TestWith(['"players":1,"opponent":1022', 'New Era, 1p against Mutants, seed 7', [1012, 1, 7, 1022]])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['"players":3,"opponent":null', 'New Era, 3p, seed 7', [1012, 3, 7, null]])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['"players":3', 'New Era, 3p, seed 7', [1012, 3, 7, null]])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['"players":1,"opponent":1099', 'New Era, 1p against 1099, seed 7', [1012, 1, 7, 1099]])]
+    public function testANameHasLabelsAndOptionalParts(string $fields, string $name, array $data): void
+    {
+        $this->installFixtures();
+        $this->store->execute('DELETE FROM projects');
+        $project = $this->register(['import' => [
+            'name' => '{option}, {players}p[ against {opponent}], seed {seed}',
+            'data' => ['option', 'players', 'seed', 'opponent'],
+            'labels' => ['option' => ['1012' => 'New Era'], 'opponent' => ['1022' => 'Mutants']],
+        ]]);
+        file_put_contents("{$this->repo}/tools/bot-runs/runs.jsonl", '{"time":"2026-12-19T14:10:36+00:00","run":"r","code":"b95bc6b3b5","option":1012,' . $fields . ',"seed":7,"result":"pass"}' . "\n");
+
+        $report = $this->importer()->import($project);
+
+        self::assertSame([1, []], [$report->imported, $report->skipped]);
+        $jobs = new Jobs($this->store);
+        $job = $jobs->get($jobs->idsInState('nemesis/r@b95bc6b3b5', JobState::Done)[0]) ?? throw new \LogicException('no job');
+        self::assertSame([$name, $data], [$job->name, $job->data]);
     }
 
     public function testLinesThatCantBeReadAreReportedWithTheirNumbers(): void

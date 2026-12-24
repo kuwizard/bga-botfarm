@@ -139,6 +139,9 @@ final class ManifestTest extends TestCase
         yield 'import name empty' => [$set('results.import.name', ' '), 'botfarm.json.results.import.name: must not be empty'];
         yield 'import name without a field' => [$set('results.import.name', 'seed 7'), 'botfarm.json.results.import.name: must name the game from the line\'s fields'];
         yield 'import data missing' => [$drop('results.import.data'), 'botfarm.json.results.import.data: missing'];
+        yield 'import label of a field the name lacks' => [$set('results.import.labels', ['option' => ['1' => 'Base']]), 'botfarm.json.results.import.labels.option: the name has no {option}'];
+        yield 'import label empty' => [$set('results.import.labels', ['variant' => ['a' => '']]), 'botfarm.json.results.import.labels.variant.a: must not be empty'];
+        yield 'import labels not an object' => [$set('results.import.labels', 'x'), 'botfarm.json.results.import.labels: expected an object, got "x"'];
         yield 'import data key odd' => [$set('results.import.data', ['play ers']), 'botfarm.json.results.import.data[0]'];
         yield 'split unreadable' => [$set('results.splits', ['Branches' => 'branch > 1']), 'botfarm.json.results.splits.Branches: expected `key.path == value`'];
         yield 'replay empty' => [$set('replay', ''), 'botfarm.json.replay: must not be empty'];

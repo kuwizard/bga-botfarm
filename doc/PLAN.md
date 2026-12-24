@@ -26,7 +26,7 @@ address), `ServerCli` (`bin/botfarm-server start|stop|status|install-launchd|uni
 serve|tick`), `Caffeinate`, `Launchd`; `Notify` interface; `/` placeholder; D-BF-11 extended to
 sleep, §4.4 and §4.7 updated). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11). Q-BF-11 answered 2026-12-06. The **Milestone 1** check with Pavel (§12) was done before E5. (G5 goes with J.)
 
-**Current position:** H2 is built: `agent/install/install.sh`, the systemd user unit, `GET /install.sh` and `/install/release/…` (§9.2, *As built (H2)*; §4.3 gained the second). It works on `dell` (WSL, not a clean distro); clients use the Mac's Tailscale address now, not its name. Next: H3. Before it, H1 is built; its spike passed (a WSL restart, a Windows reboot, 11 min and a night of sleep) (§9.1, `doc/NETWORK.md` §5): `botfarm-server doctor`, `doc/NETWORK.md`, the heartbeat's `time` (§4.3). Before it, G4 is built: `farm cluster replay` and the cluster page's Replays panel (§10, *As built (G4)*; §4.7 gained `jobs.env`, migration 004; §4.9 gained `replays` and the command). Publish the agent before the first replay. Pavel's check is still to do: a real replay with an agent. Still to do from before: G3's check (notes and a merge from the page), F5's (`kill -9` of an agent) and F4's (changing max workers with a real agent). Nemesis's own `botfarm.json` still has the wrong `replay`.
+**Current position:** H2 is built: `agent/install/install.sh`, the systemd user unit, `GET /install.sh` and `/install/release/…` (§9.2, *As built (H2)*; §4.3 gained the second). It works on `dell` (WSL, not a clean distro); clients use the Mac's Tailscale address now, not its name. H3 is postponed (Pavel, 2026-12-24): `dell` gets Ubuntu Server of its own instead of WSL (`doc/NETWORK.md` §6). H4 is postponed too (Pavel, 2026-12-24): he doesn't want the bot to run on the Mac. J1 is built (§10, *As built (J1)*), and waits for Pavel's checks: a night run from the dashboard on `dell`, and the mapped notes. J1b (51st State) is built too. Next: J2, then J3 and J3b (Trickerion and Andromeda's Edge keep the scripts next to the farm). The last step of BF is J5: the bot goes into kw-boilerplate. Before H2, H1 is built; its spike passed (a WSL restart, a Windows reboot, 11 min and a night of sleep) (§9.1, `doc/NETWORK.md` §5): `botfarm-server doctor`, `doc/NETWORK.md`, the heartbeat's `time` (§4.3). Before it, G4 is built: `farm cluster replay` and the cluster page's Replays panel (§10, *As built (G4)*; §4.7 gained `jobs.env`, migration 004; §4.9 gained `replays` and the command). Publish the agent before the first replay. Pavel's check is still to do: a real replay with an agent. Still to do from before: G3's check (notes and a merge from the page), F5's (`kill -9` of an agent) and F4's (changing max workers with a real agent). Nemesis's own `botfarm.json` still has the wrong `replay`.
 
 ---
 
@@ -309,8 +309,8 @@ kit must never pull the server into a game's vendor.
     // template whose {key} parts are the line's fields; `data` lists the fields of the PHPUnit data set.
     "import": { "name": "{players}p {variant}, seed {seed}", "data": ["players", "variant", "seed"] }
   },
-  // How to play one game again locally; {seed} {name} {env} come from the result
-  "replay": "BOT_SEEDS={seed} {env} composer bot -- --filter '{name}'"
+  // How to play one game again, in the game's repo; {seed} {name} {env} come from the result
+  "replay": "BOT_SEEDS={seed} {env} composer bot-farm -- --only '{name}'"
 }
 ```
 
@@ -329,6 +329,9 @@ imported), `replay` null. `bot.list` and `bot.worker` are argv
 lists, never shell strings. Paths (`bundle.exclude`, `results.export_dir`) are relative, inside the
 repo, with no `..`. `bot.schema_prefix` is `[A-Za-z0-9_]{1,40}`, env keys `[A-Z_][A-Z0-9_]*`.
 `results.import.name` must contain at least one `{key}`; keys are `[A-Za-z_][A-Za-z0-9_]*`. *(Added in C4.)*
+A part of it in `[…]` is left out when a field in it is null or missing, and such a field is null in the data set.
+`results.import.labels` (optional) says how a field's values read in the name: 51st State's log has `"option": 1012`, so
+`"name": "{option}, {players}p[ against {opponent}], seed {seed}"` with `"labels": {"option": {"1012": "New Era"}}`. *(Added with fiftyfirststate, 2026-12-24.)*
 `{name}` in `replay` must stand in single quotes (a quote in the name is escaped for there); `{env}` is the run's environment. *(Fixed in G3: the
 example's filter ended in a comma, `'{name},'`, which matches no test.)*
 
@@ -1597,8 +1600,9 @@ On WSL it then prints the Windows steps (H3).
   themselves, and `powershell.exe` works from the service (Windows' memory arrives). The test runs the real script, server, release, enroll and launcher on the Mac, with stubs for apt,
   dpkg, systemctl, loginctl, ldconfig, tailscale and the MySQL download.
 
-**H3 · Windows host script.** `agent/install/install-windows.ps1` (run once as the user, in an
-elevated PowerShell):
+**H3 · Windows host script.** *POSTPONED (Pavel, 2026-12-24): `dell` gets Ubuntu Server next to Windows instead
+(`doc/NETWORK.md` §6), so no client needs this now. Build it when a client has to stay on Windows; the notes below
+the steps are for then.* `agent/install/install-windows.ps1` (run once as the user, in an elevated PowerShell):
 - writes `%UserProfile%\.wslconfig`:
   ```
   [wsl2]
@@ -1617,7 +1621,17 @@ elevated PowerShell):
 It prints what it changed. Pavel runs it once on the laptop. Check by hand: reboot the laptop
 without logging in; it reappears on the dashboard within 2 min.
 
-**H4 · Mac client mode.** `agent/install/install-mac.sh`: Homebrew `mysql@8.4` (already there for
+*Decided and found before it was postponed (2026-12-24; nothing was built or tried):*
+- WSL's memory: 11 GB on a 16 GB computer (Q-BF-7). Windows Update's active hours: always set, 18:00-12:00 (Pavel).
+- **Windows can't download the script from the server**: only WSL is on the tailnet. The agent's release has all of
+  `agent/install/`, so `install.sh` can print a command that runs it from WSL's files (`wslpath -w` gives the path,
+  also in an SSH session). §4.3's `/install-windows.ps1` then goes away.
+- WSL's source (github.com/microsoft/WSL): its session is found by the user alone, so a task without a login and
+  the desktop share one VM. A session started by such a task (session 0) isn't ended by a logoff.
+- A task's default time limit is 3 days: turn it off. A trigger each minute (a second instance is ignored) brings the
+  distro back after `wsl --shutdown`.
+
+**H4 · Mac client mode.** *Postponed (Pavel, 2026-12-24): he doesn't want the bot to run on the Mac.* `agent/install/install-mac.sh`: Homebrew `mysql@8.4` (already there for
 the harness), the agent under `~/.botfarm/agent`, and a launchd agent `dev.botfarm.agent.plist`. By
 default it is paused (`settings.paused = true`), so the Mac only plays when Pavel un-pauses it on
 the dashboard; it is his work machine.
@@ -1784,6 +1798,29 @@ the `bga-test-harness` skill's triage section, change to: "triage with `farm fai
 --json`; record findings with `farm cluster note`; never write a failures Markdown file". The skill
 edit is listed for Pavel; Claude doesn't edit skills unasked.
 
+*As built (J1)* (Nemesis: `tools/bot.php`, `composer.json`, `botfarm.json`, `tools/README.md`; here: `Import/Importer`):
+- **`composer bot-farm`** is `tools/bot.php --farm`: it calls `farm run` with `BOT_SEEDS` and those of the manifest's `env_allowed`
+  that are set in the shell, then whatever follows `--`. So `BOT_SEEDS=… BOT_BRANCH=… composer bot-farm` reads like the old
+  command, and a failure's `Replay:` line still starts with its environment, which `Replays::env` reads.
+- **Removed**: `composer bot`, `bot-remote`, `BotRemote.php`, `replay-failures.sh` (now `farm cluster replay`) and
+  `setup-bot-linux.sh` (now `install.sh`). `bot-coverage` and `bot-report` stay.
+- **`farm import` ran out of memory** (PHP's 128 MB) on Nemesis's 30,564 lines: it held them all decoded. It reads the log a line at
+  a time now and keeps only where each line starts, as Robinson's log (111 MB, J2) wouldn't fit even as text. fiftyfirststate's
+  `bot-remote sync` had crashed the same way.
+- **G5**: `doc/test-failures.md`'s findings A to I are notes on clusters 3, 16, 17, 18, 20 and 21. Statuses were not changed.
+- **51st State (J1b)** went the same way. The Oracle computer's 10,010 games were synced first, then its scripts removed. Its
+  `Validate` has no rule ids, so the first thing it found goes into the failure's message, which tells the clusters apart. For
+  coverage, `tools/bot-runs/stop` still ends a run early.
+
+**J3b · Games that play both ways.** Leaving the scripts for the farm is only for the games Pavel develops alone. Trickerion
+and Andromeda's Edge have other developers, who have no farm:
+- Nothing of the old way is removed or changes its behaviour, and nothing they run may need `bga-botfarm`: not `composer install`,
+  not the autoloader, not a test. Without `BOTFARM_JOBS` and `BOTFARM_RESULTS`, a game is logged by `BotRuns::record` as now.
+- **The kit can't be a path repository there** (D-BF-6): `composer install` fails when `../bga-botfarm` is missing. Q-BF-12.
+- A failure's `Replay:` line keeps `composer bot -- --filter …`, which works for everyone; the farm reads only its environment.
+- A game played by a script on Pavel's Mac is in `runs.jsonl` only: the farm's `new:` knows it after `farm import`.
+- `tools/README.md` describes the scripts first, then the farm as Pavel's own addition.
+
 ---
 
 ## 11. Open questions (ask before the commit named)
@@ -1807,14 +1844,16 @@ edit is listed for Pavel; Claude doesn't edit skills unasked.
   devices are on it.
 - ~~**Q-BF-6**~~ CLOSED 2026-12-22 (Pavel): macOS notifications only. Another channel (ntfy.sh, Telegram) would be a
   second `Notify\Channel`.
-- **Q-BF-7** (H3): WSL's memory cap on the 16 GB laptop. Today 7.9 GB (the default half). With the
-  guard, 10–11 GB would allow more workers. Windows itself needs ~3–4 GB.
-- **Q-BF-8** (J1): keep `composer bot` (local ParaTest on the Mac, no farm) as it is for quick
-  local runs? Proposed: yes, unchanged; `composer bot-farm` added; `bot-remote` removed.
+- ~~**Q-BF-7**~~ CLOSED 2026-12-24 (Pavel): 11 GB of the laptop's 16. Not used while H3 is postponed.
+- ~~**Q-BF-8**~~ CLOSED 2026-12-24 (Pavel): no. `composer bot` and `bot-remote` are both removed, and `composer bot-farm`
+  is the only way to play. Coverage on another computer is dropped until block L; `composer bot-coverage` plays on the Mac.
 - **Q-BF-9** (C4): import the whole history (Nemesis 17,912 games and 1,084 failure files;
   Robinson's), or start empty? Proposed: import, since `new:` needs it.
 - **Q-BF-10** (block K): start the shared harness package right after J, or after a few weeks of
   the farm in use?
+- **Q-BF-12** (J3b): how do Trickerion and Andromeda's Edge get the kit, when other developers have no `bga-botfarm`? Proposed:
+  publish `packages/bot-kit` as a repository of its own that anyone can install, and require it normally. Otherwise: copy the kit's
+  few classes into those games (they drift, as the scripts did), or load it only where it exists (every use needs a guard).
 - ~~**Q-BF-11**~~ CLOSED 2026-12-06 (Pavel): Robinson's browser bot (`tools/bga-client`, Playwright)
   is out of scope for BF, possible later as block M.
 
@@ -1830,8 +1869,8 @@ A1 ─ A2 ─┬─ B1 ─ B2 ─ B3 ─ B4 ─ B5
          └─ E1 ─ E2 ─ E3 (needs C2) ─ E4 (needs B4, D1) ─ E5 ─ E6 (needs C3) ─ E7
  F1 (needs B4, C3) ─ F2 ─ F3 ─ F4 ─ F5
  G1 (needs B4, C4) ─ G2 ─ G3 (needs F2) ─ G4 (needs C3) ─ G5 (with J)
- H1 ─ H2 (needs E7) ─ H3 ─ H4
- J1 … J4 (needs everything above)
+ H1 ─ H2 (needs E7)   (H3, H4 postponed)
+ J1 … J5 (needs everything above, except what is postponed)
  K, L later
 ```
 **Milestone 1 (walking skeleton) = through E4 + C3**: a run created by `farm run` on the Mac,
@@ -1872,12 +1911,15 @@ checks it before F and H start.
 | G4 | Replay a cluster (§10) | Nemesis `tools/replay-failures.sh` | a replay run created with per-job env; summary shown |
 | H1 | Tailscale doc, `doctor`, WSL spike (§9.1) | | spike result written in §9.1 |
 | H2 | Linux/WSL installer, systemd user unit (§9.2) | Nemesis `tools/harness/setup-bot-linux.sh` | Pavel: a fresh WSL distro to enrolled agent in one command |
-| H3 | Windows host script (§9.2) | BotRemote's WSL keep-alive comment | Pavel: reboot without login, the client is back within 2 min |
-| H4 | Mac client mode (§9.2) | | Pavel: the Mac appears paused; un-pause plays |
+| H3 | *Postponed 2026-12-24.* Windows host script (§9.2) | BotRemote's WSL keep-alive comment | Pavel: reboot without login, the client is back within 2 min |
+| H4 | *Postponed 2026-12-24.* Mac client mode (§9.2) | | Pavel: the Mac appears paused; un-pause plays |
 | J1 | **Nemesis**: `composer bot-farm`, remove BotRemote and `bot-remote`, README, PhpStorm run configs, import history, G5 for Nemesis | Nemesis README "The bot on another computer" | a night run from the dashboard on the laptop; Pavel's morning report |
+| J1b | **51st State** (`bga-fiftyfirststate`; Pavel, 2026-12-24): as J1. `results.import` gained `labels` and optional parts (§4.1) | Nemesis after J1 | games played on the farm under the names the imported ones have; Pavel: a night run |
 | J2 | **Robinson**: kit adapter (its `RandomPlayTest`/`BotRuns` differ), manifest, import, G5 | Robinson `tools/tests/Game/*`, `doc/test-failures.md` | a Robinson run and a Nemesis run share the laptop fairly |
-| J3 | `doc/ADDING_A_PROJECT.md`: the checklist for a game joining the farm (manifest, kit wiring, schema prefix, import, G5), for Trickerion and Bomb Busters once they have a bot (Q-BF-2) | `~/BGA/bga-trickerion` layout, Bomb Busters `tools/` | Pavel reads it; every step names the file it touches |
+| J3 | `doc/ADDING_A_PROJECT.md`: the checklist for a game joining the farm (manifest, kit wiring, schema prefix, import, G5), for Bomb Busters, and for games with other developers (J3b) | `~/BGA/bga-trickerion` layout, Bomb Busters `tools/` | Pavel reads it; every step names the file it touches |
+| J3b | **Trickerion and Andromeda's Edge: both ways** (§10, *J3b*; Pavel, 2026-12-24). Other developers run their bots without a farm, so the scripts stay (`composer bot`, `bot-remote`, `BotRemote.php`, `replay-failures.sh`, `setup-bot-linux.sh`) and `composer bot-farm` comes next to them | Q-BF-12; Nemesis and 51st State after J1 and J1b; both games' `RandomPlayTest`, `BotRuns`, `bot.php` | in a clone with no `bga-botfarm` next to it, `composer install`, `composer test` and `composer bot` work as before; on Pavel's Mac `composer bot-farm` plays |
 | J4 | The laptop moved over: old clones, `~/rss.sh`, `~/.rc-test-mysql` cleaned up after a week of farm use | | Pavel's go |
+| J5 | **Last step of BF (Pavel, 2026-12-24): the bot goes into kw-boilerplate**, as code and as knowledge. New games start from kw-boilerplate, with a bot, and are tested by it. Code: what every game's bot shares (`RandomPlayTest`'s frame, `BotRuns`, `Branching`, `CantLose`, stacked decks, a `RandomPlayer` to fill in, `bot.php`, `botfarm.json`, the kit's wiring). Knowledge: its `tools/README.md` and `CLAUDE.md` ("no bot yet" goes), `tools/CHANGELOG.md`'s Bot entries. Both kinds of game: farm only, and both ways (J3b). Planned in detail when started | `~/BGA/kw-boilerplate/tools/README.md` and `CHANGELOG.md` (*Bot*), J3's checklist, Nemesis's and Robinson's bots after J1 and J2 | a new game made from kw-boilerplate plays its first farm run by following its README only |
 
 ### 12.1 Later blocks (planned in detail when started)
 

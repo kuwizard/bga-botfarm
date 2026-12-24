@@ -56,6 +56,11 @@ final class LegacyFailureTest extends TestCase
             'text',
             ['class' => 'Error', 'message' => 'Undefined constant "X"', 'frame' => null],
         ];
+        yield 'a game that never ends, with its bound' => [
+            'New Era, 1p against Mutants, seed 10000, move 2500: the game never ends: 2500 moves played',
+            '',
+            ['kind' => 'stuck', 'class' => null, 'message' => 'the game never ends: 2500 moves played', 'move' => 2500],
+        ];
         yield 'a game that never ends' => [
             '3 players coop, seed 1, move 5000: the game never ends',
             'text',
