@@ -100,7 +100,7 @@ The result goes into PLAN.md §9.1.
 
 ## 6. Ubuntu Server instead of WSL (`dell`)
 
-Decided 2026-12-24, not done yet. On its own system the agent has all the memory, starts at boot without a login, and
+Done on `dell`, 2026-12-24. On its own system the agent has all the memory, starts at boot without a login, and
 needs no Windows script (PLAN.md §9.2, H3). Only the system that is booted runs: while the laptop is in Windows,
 it is off the farm.
 
@@ -115,7 +115,7 @@ it is off the farm.
    `dell` has an old BIOS and MBR disks, and **Windows starts from the hard disk** (WDC, its small active partition `D:`),
    not from the SSD. So choose the SSD as Ubuntu's boot device, leave the WDC disk alone, and put the SSD first in the
    BIOS's boot order. The hard disk in the BIOS's boot menu should then still start Windows (not tried yet).
-4. **It must not sleep**, with the lid closed either (sleep broke `lenovo` twice, PLAN.md §9.3; to save electricity it
+4. **It must not sleep**, with the lid closed either (sleep broke `lenovo` twice and `dell` once, PLAN.md §9.3; to save electricity it
    will switch off instead):
    ```sh
    sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target
