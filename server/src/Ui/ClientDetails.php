@@ -24,6 +24,7 @@ use Botfarm\Server\Store\Record\Command;
 use Botfarm\Server\Store\Record\Event;
 use Botfarm\Server\Store\Record\MetricMinute;
 use Botfarm\Server\Store\Record\Project;
+use Botfarm\Server\Store\Releases;
 use Botfarm\Server\Store\Store;
 
 /**
@@ -83,11 +84,13 @@ final class ClientDetails
         $allowed = ClientService::settingsOf($client)['projects'];
         /** @var list<string> $allowed validated when it was set */
         $budget = Heartbeats::workerBudget($this->store, $allowed);
+        $target = (new Meta($this->store))->get(Heartbeats::TARGET_KEY);
 
         return [
             'server' => ['time' => Time::format($this->clock->now())],
             'client' => $described,
-            'agent_target' => (new Meta($this->store))->get(Heartbeats::TARGET_KEY),
+            'agent_target' => $target,
+            'agent_target_label' => $target === null ? null : (new Releases($this->store))->label($target),
             'auto' => ['workers' => self::autoWorkers($client, $budget), 'worker_budget_mb' => $budget],
             'projects' => array_map(static fn(Project $p): array => ['name' => $p->name, 'title' => $p->title], $this->projects->all()),
             'info' => ['enrolled_at' => Time::format($client->enrolledAt)] + $client->info,

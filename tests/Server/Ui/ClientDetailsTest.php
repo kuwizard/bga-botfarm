@@ -49,13 +49,24 @@ final class ClientDetailsTest extends SchedulerTestCase
         return Json::decodeObject(Json::encode($this->details->toArray($this->getClient($client->id), $level)));
     }
 
+    public function testTheTargetHasItsNumber(): void
+    {
+        $laptop = $this->agent('attic-laptop');
+        $releases = new \Botfarm\Server\Store\Releases($this->store);
+        $releases->add('bbbbbbbbbb', str_repeat('b', 64), 10, $this->clock->now());
+        $releases->add('aaaaaaaaaa', str_repeat('a', 64), 10, $this->clock->now());
+        (new \Botfarm\Server\Releases\TargetVersion($this->store, $this->clock))->set($releases->get('aaaaaaaaaa'));
+
+        self::assertSame('v2 (aaaaaaaaaa)', $this->read($laptop)['agent_target_label']);
+    }
+
     public function testAClientThatNeverCalled(): void
     {
         $laptop = $this->agent('attic-laptop');
 
         $page = $this->read($laptop);
 
-        self::assertSame(['server', 'client', 'agent_target', 'auto', 'projects', 'info', 'running', 'events', 'commands'], array_keys($page));
+        self::assertSame(['server', 'client', 'agent_target', 'agent_target_label', 'auto', 'projects', 'info', 'running', 'events', 'commands'], array_keys($page));
         self::assertIsArray($page['client']);
         self::assertSame(['attic-laptop', null], [$page['client']['name'], $page['client']['metrics']]);
         self::assertIsArray($page['info']);

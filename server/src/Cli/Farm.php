@@ -39,6 +39,7 @@ use Botfarm\Server\Service\Tailscale;
 use Botfarm\Server\Store\Meta;
 use Botfarm\Server\Store\Projects;
 use Botfarm\Server\Store\Record\Project;
+use Botfarm\Server\Store\Releases;
 use Botfarm\Server\Store\Store;
 
 /**
@@ -378,14 +379,15 @@ final class Farm
         $publisher = $this->publisher ?? new Publisher(dirname(__DIR__, 3), new ReleaseStore(App::releasesDir($this->env)), $this->store, $this->clock);
         $target = !isset($options['no-target']);
         [$release, $built] = $publisher->publish(self::string($options, 'note'), $target);
+        $label = (new Releases($this->store))->label($release->version);
         if (isset($options['json'])) {
             fwrite($this->out, Json::encode([
-                'version' => $release->version, 'sha256' => $release->sha256, 'bytes' => $release->bytes, 'built' => $built, 'target' => $target,
+                'version' => $release->version, 'label' => $label, 'sha256' => $release->sha256, 'bytes' => $release->bytes, 'built' => $built, 'target' => $target,
             ], 'agent publish') . "\n");
 
             return self::OK;
         }
-        fwrite($this->out, ($built ? 'Published' : 'Already published:') . " agent {$release->version} (" . (int) ceil($release->bytes / 1024) . " KB)\n"
+        fwrite($this->out, ($built ? 'Published' : 'Already published:') . " agent {$label}, " . (int) ceil($release->bytes / 1024) . " KB\n"
             . ($target ? "It is the target: clients update by themselves\n" : "The target is unchanged\n"));
 
         return self::OK;

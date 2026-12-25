@@ -407,7 +407,7 @@ final class UiApiTest extends BundlesTestCase
         self::assertSame([200, ['agent_target' => null]], $this->post('agent/target', ['version' => null]));
         self::assertNull(Json::decodeObject($this->state()->body())['agent_target']);
         self::assertSame(
-            ['Clients stay on the agent they run', 'Clients should run agent aaaaaaaaaa'],
+            ['Clients stay on the agent they run', 'Clients should run agent v1 (aaaaaaaaaa)'],
             array_map(static fn($e): string => $e->text, (new Events($this->store))->recent(2)),
         );
 

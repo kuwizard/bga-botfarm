@@ -59,6 +59,25 @@ final class SnapshotterTest extends TempDirTestCase
         self::assertSame([], $this->glob(sys_get_temp_dir() . '/botfarm-index*'), 'the temporary index is removed');
     }
 
+    public function testOnlyTheGivenPathsCount(): void
+    {
+        $repo = $this->repo(['src/a.php' => "1\n", 'src/gone.php' => "2\n", 'doc/b.md' => "3\n"]);
+        $clean = (new Snapshotter())->take($repo);
+        $this->write($repo, ['doc/b.md' => "staged\n", 'stray.log' => 'noise']);
+        $this->git($repo, 'add', 'doc/b.md');
+        $index = (string) file_get_contents("{$repo}/.git/index");
+
+        self::assertEquals($clean, (new Snapshotter())->take($repo, ['src']), 'changes elsewhere, staged or not');
+
+        $this->write($repo, ['src/a.php' => "edited\n", 'src/new.php' => "new\n"]);
+        unlink("{$repo}/src/gone.php");
+        $changed = (new Snapshotter())->take($repo, ['src']);
+        self::assertStringStartsWith($clean->code->toString() . '+', $changed->code->toString());
+        self::assertSame("src/a.php\nsrc/new.php", $this->git($repo, 'ls-tree', '-r', '--name-only', $changed->tree, 'src'));
+        self::assertSame('3', $this->git($repo, 'show', "{$changed->tree}:doc/b.md"), "the rest is HEAD's");
+        self::assertSame($index, file_get_contents("{$repo}/.git/index"));
+    }
+
     public function testRepoWithoutAnIndexFile(): void
     {
         $repo = $this->repo();

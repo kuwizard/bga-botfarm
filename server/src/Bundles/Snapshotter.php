@@ -17,8 +17,12 @@ use Botfarm\Common\CodeId;
  */
 final class Snapshotter
 {
-    /** @throws BundleException when the path isn't a git repo with a commit */
-    public function take(string $repoPath): Snapshot
+    /**
+     * @param list<string> $only take changes under these paths only; the rest of the tree is HEAD's, so
+     *        a change elsewhere (staged, unstaged or untracked) doesn't change the code id
+     * @throws BundleException when the path isn't a git repo with a commit
+     */
+    public function take(string $repoPath, array $only = []): Snapshot
     {
         $commit = Command::run(['git', 'rev-parse', '--verify', 'HEAD^{commit}'], $repoPath);
         $headTree = Command::run(['git', 'rev-parse', 'HEAD^{tree}'], $repoPath);
@@ -27,7 +31,11 @@ final class Snapshotter
         $index = $this->temporaryIndex($repoPath);
         try {
             $env = ['GIT_INDEX_FILE' => $index];
-            Command::run(['git', 'add', '-A'], $repoPath, $env);
+            if ($only !== []) {
+                // The copied index may hold staged changes to other paths
+                Command::run(['git', 'read-tree', 'HEAD'], $repoPath, $env);
+            }
+            Command::run(['git', 'add', '-A', '--', ...$only], $repoPath, $env);
             $tree = Command::run(['git', 'write-tree'], $repoPath, $env);
         } finally {
             @unlink($index);

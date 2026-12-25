@@ -6,7 +6,7 @@ const NOW = Date.parse('2026-12-05T12:00:00Z');
 
 const client = (change = {}) => ({
   id: 1, name: 'attic-laptop', location: 'attic', state: 'online', restarting: false, paused: false, draining: false, updating: false,
-  memory_paused: false, last_seen: '2026-12-05T11:59:57Z', agent_version: '0.1.0', on_target: true,
+  memory_paused: false, last_seen: '2026-12-05T11:59:57Z', agent_version: '0123456789', agent_label: 'v3 (0123456789)', on_target: true,
   settings: { max_workers: 8, projects: ['nemesis'], paused: false, mem_floor_pct: 12 },
   metrics: { cpu_pct: 87.5, mem_total_mb: 8192, mem_avail_mb: 2048, swap_used_mb: 0, php_rss_mb: 3072, mysql_rss_mb: 1024, workers: 6 },
   games_per_min: 12.3, held: 40, running: 6, spooled: 0, sparkline: [], last_event: null, last_warning: null, ...change,
@@ -81,7 +81,7 @@ test('memory parts add up to the whole', () => {
 test('a client’s card', () => {
   const shown = text(views.client(client(), '0.1.0', NOW));
   for (const part of ['attic-laptop', 'attic nemesis', 'Online seen 3 s ago', 'Workers 6 of 8', 'Games/min 12.3', 'CPU 88%',
-    '6.0 of 8.0 GB used, 2.0 available', 'PHP 3.0 MySQL 1.0 other 2.0', '40 games held', 'Agent 0.1.0']) {
+    '6.0 of 8.0 GB used, 2.0 available', 'PHP 3.0 MySQL 1.0 other 2.0', '40 games held', 'Agent v3 (0123456789)']) {
     assert.ok(shown.includes(part), `"${part}" in "${shown}"`);
   }
   assert.doesNotMatch(shown, /swap|target/);
@@ -94,9 +94,9 @@ test('a client’s card, the unusual parts', () => {
     metrics: { ...client().metrics, cpu_pct: null, mysql_rss_mb: null, swap_used_mb: 512, workers: 0 },
     last_warning: { at: '2026-12-05T10:00:00Z', level: 'warn', kind: 'mem_low', text: 'Backing off' },
   });
-  const shown = text(views.client(c, '0.2.0', NOW));
+  const shown = text(views.client(c, 'v4 (aaaaaaaaaa)', NOW));
   for (const part of ['All projects', 'Workers 0 auto', 'Games/min idle', 'CPU …', 'MySQL not measured', 'swap 0.5', '3 results not uploaded yet',
-    'Agent 0.1.0, target is 0.2.0', '2 h ago : Backing off', 'Available memory, last 60 min']) {
+    'Agent v3 (0123456789), target is v4 (aaaaaaaaaa)', '2 h ago : Backing off', 'Available memory, last 60 min']) {
     assert.ok(shown.includes(part), `"${part}" in "${shown}"`);
   }
   assert.match(text(views.client(client({ settings: { max_workers: 1, projects: [], mem_floor_pct: 12 } }), null, NOW)), /No projects allowed/);

@@ -28,6 +28,7 @@ use Botfarm\Server\Store\Record\Event;
 use Botfarm\Server\Store\Record\MetricMinute;
 use Botfarm\Server\Store\Record\Project;
 use Botfarm\Server\Store\Record\Run;
+use Botfarm\Server\Store\Releases;
 use Botfarm\Server\Store\Results;
 use Botfarm\Server\Store\Runs;
 use Botfarm\Server\Store\RunStatus;
@@ -120,6 +121,7 @@ final class State
         return [
             'server' => ['time' => Time::format($now), 'started_at' => Time::format($startedAt), 'last_tick' => $this->meta->get(Ticker::LAST_TICK_KEY)],
             'agent_target' => $target,
+            'agent_target_label' => $target === null ? null : (new Releases($this->store))->label($target),
             'totals' => [
                 'games_per_min' => round(array_sum(array_column($active, 'rate_per_min')), 1),
                 'games_today' => array_sum($this->results->countsSince($now->setTimezone($zone)->setTime(0, 0))),
@@ -167,10 +169,11 @@ final class State
         $now = $this->clock->now();
         $startedAt = Sync::serverStart($this->meta, $now);
         $target = (new TargetVersion($this->store, $this->clock))->get()?->version;
+        $releases = new Releases($this->store);
         $held = $this->jobs->leasedCountsByClient();
         $since = $now->modify('-' . self::SPARKLINE_MIN . ' minutes');
 
-        return array_map(function (Client $client) use ($now, $startedAt, $target, $held, $since): array {
+        return array_map(function (Client $client) use ($now, $startedAt, $target, $releases, $held, $since): array {
             $status = ClientStatus::of($client, $now, $startedAt);
             $heartbeat = $client->lastHeartbeat ?? [];
             // The last heartbeat of a client that is gone says what it did then, not what it does now
@@ -188,6 +191,7 @@ final class State
                 'memory_paused' => $status->memoryPaused,
                 'last_seen' => self::time($client->lastSeen),
                 'agent_version' => $client->agentVersion,
+                'agent_label' => $client->agentVersion === null ? null : $releases->label($client->agentVersion),
                 'on_target' => $target === null || $client->agentVersion === $target,
                 'settings' => ClientService::settingsOf($client),
                 'metrics' => $heartbeat['metrics'] ?? null,

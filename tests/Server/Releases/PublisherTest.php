@@ -68,6 +68,17 @@ final class PublisherTest extends FarmCheckoutTestCase
         self::assertSame($dirty->version, $this->target());
     }
 
+    public function testAChangeOutsideTheReleaseIsNoNewVersion(): void
+    {
+        [$first] = $this->publisher()->publish(null, true);
+        $this->write($this->checkout, ['stray.log' => 'noise', 'doc/new.md' => 'x', 'server/new.php' => "<?php\n"]);
+
+        [$again, $built] = $this->publisher()->publish(null, true);
+
+        self::assertFalse($built);
+        self::assertSame($first->version, $again->version);
+    }
+
     public function testAReleaseWhoseFileWasLostIsBuiltAgain(): void
     {
         [$first] = $this->publisher()->publish(null, true);
@@ -149,16 +160,17 @@ final class PublisherTest extends FarmCheckoutTestCase
         $json = Json::decodeObject($out);
         self::assertSame([0, true, false], [$code, $json['built'], $json['target']]);
         self::assertIsString($json['version']);
+        self::assertSame("v1 ({$json['version']})", $json['label']);
         self::assertSame('try', (new Releases($this->store))->get($json['version'])?->note);
 
         [$code, $out] = $this->farm(['agent', 'publish']);
         self::assertSame(0, $code);
-        self::assertStringContainsString("Already published: agent {$json['version']}", $out);
+        self::assertStringContainsString("Already published: agent v1 ({$json['version']}), ", $out);
         self::assertStringContainsString('It is the target', $out);
 
         $this->write($this->checkout, ['agent/new.txt' => 'x']);
         [, $out] = $this->farm(['agent', 'publish', '--no-target']);
-        self::assertStringContainsString("Published agent {$json['version']}+", $out);
+        self::assertStringContainsString("Published agent v2 ({$json['version']}+", $out);
         self::assertStringContainsString('The target is unchanged', $out);
 
         self::assertSame(2, $this->farm(['agent'])[0]);

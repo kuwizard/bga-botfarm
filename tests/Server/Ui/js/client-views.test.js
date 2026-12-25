@@ -7,7 +7,7 @@ const SETTINGS = { max_workers: null, projects: ['*'], paused: false, mem_floor_
 
 const page = (change = {}, client = {}) => ({
   client: { id: 1, name: 'attic-laptop', state: 'online', on_target: true, settings: SETTINGS, metrics: { mem_total_mb: 8192, disk_free_mb: 40960 }, ...client },
-  agent_target: null, auto: { workers: 16, worker_budget_mb: 300 },
+  agent_target: null, agent_target_label: null, auto: { workers: 16, worker_budget_mb: 300 },
   projects: [{ name: 'nemesis', title: 'Nemesis: Retaliation' }, { name: 'robinson', title: null }],
   info: { enrolled_at: '2026-12-01T10:00:00Z', hostname: 'DESKTOP-1', os: 'linux', arch: 'x86_64', wsl: true, cpus: 8, threads: 16, mem_total_mb: 8192,
     php_version: '8.4.14', mysql_version: null, user: 'pavel' },
@@ -69,9 +69,9 @@ test('command buttons, and the question before the costly ones', () => {
   const kinds = (data) => [...String(parts.buttons(data)).matchAll(/data-command="([^"]+)"/g)].map((m) => m[1]);
   const byHand = ['drain', 'undrain', 'flush_spool', 'collect_diagnostics', 'purge_workspace', 'restart_mysql', 'restart_agent'];
   assert.deepEqual(kinds(page()), byHand);
-  const behind = page({ agent_target: '0.2.0' }, { on_target: false });
+  const behind = page({ agent_target_label: 'v4 (aaaaaaaaaa)' }, { on_target: false });
   assert.deepEqual(kinds(behind), [...byHand, 'update_agent']);
-  has(text(parts.buttons(behind)), 'Update agent to 0.2.0');
+  has(text(parts.buttons(behind)), 'Update agent to v4 (aaaaaaaaaa)');
 
   const { client } = page();
   assert.deepEqual([...byHand, 'update_agent'].filter((kind) => parts.commandQuestion(kind, client) !== null), ['purge_workspace', 'restart_mysql', 'restart_agent']);

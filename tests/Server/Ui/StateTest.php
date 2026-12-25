@@ -79,6 +79,7 @@ final class StateTest extends SchedulerTestCase
         self::assertSame([
             'server' => ['time' => '2026-12-05T12:00:00Z', 'started_at' => '2026-12-05T11:00:00Z', 'last_tick' => null],
             'agent_target' => null,
+            'agent_target_label' => null,
             'totals' => ['games_per_min' => 0, 'games_today' => 0, 'active_runs' => 0, 'clients_online' => 0, 'clients' => 0],
             'projects' => [], 'clients' => [], 'runs' => [], 'new_clusters' => [], 'away' => null, 'last_sync' => null,
         ], array_replace($this->read(), ['totals' => array_map(intval(...), $this->totals())]));
@@ -183,7 +184,7 @@ final class StateTest extends SchedulerTestCase
         $client = $this->item('clients');
 
         self::assertSame(
-            ['id', 'name', 'location', 'state', 'restarting', 'paused', 'draining', 'updating', 'memory_paused', 'last_seen', 'agent_version', 'on_target',
+            ['id', 'name', 'location', 'state', 'restarting', 'paused', 'draining', 'updating', 'memory_paused', 'last_seen', 'agent_version', 'agent_label', 'on_target',
                 'settings', 'metrics', 'games_per_min', 'held', 'running', 'spooled', 'sparkline', 'last_event', 'last_warning'],
             array_keys($client),
         );
@@ -243,6 +244,8 @@ final class StateTest extends SchedulerTestCase
         (new TargetVersion($this->store, $this->clock))->set($releases->get('aaaaaaaaaa'));
 
         self::assertSame('aaaaaaaaaa', $this->read()['agent_target']);
+        self::assertSame('v1 (aaaaaaaaaa)', $this->read()['agent_target_label']);
+        self::assertSame($this->item('clients')['agent_version'], $this->item('clients')['agent_label'], 'never published: no number');
         self::assertFalse($this->item('clients')['on_target']);
     }
 

@@ -141,7 +141,7 @@ export function client(c, target, now, { isPage = false } = {}) {
     </figure>`}
     ${!isPage && w !== null && html`<p class="last-warning ${w.level}">${agoTag(w.at, now)}: ${w.text}</p>`}
     <footer>${waiting.length > 0 && html`<span>${waiting.join(', ')}</span>`}<span class="${c.on_target ? '' : 'warn'}">${
-      c.agent_version === null ? 'No agent version yet' : `Agent ${c.agent_version}`}${c.on_target ? '' : `, target is ${target}`}</span></footer>
+      c.agent_version === null ? 'No agent version yet' : `Agent ${c.agent_label}`}${c.on_target ? '' : `, target is ${target}`}</span></footer>
   </article>`;
 }
 
@@ -149,7 +149,7 @@ export function clients(state, now) {
   if (state.clients.length === 0) {
     return [html`<p class="empty" data-key="none">No clients yet. Enroll this Mac or another computer with <code>botfarm-agent enroll</code>.</p>`];
   }
-  return state.clients.map((c) => client(c, state.agent_target, now));
+  return state.clients.map((c) => client(c, state.agent_target_label, now));
 }
 
 // ---- Runs

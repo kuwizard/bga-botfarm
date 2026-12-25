@@ -27,6 +27,9 @@ use Botfarm\Server\Store\Store;
  */
 final class Publisher
 {
+    /** What a release is made from. Only changes here put a `+` in its version */
+    private const array SOURCES = ['agent', 'common', 'composer.json', 'composer.lock'];
+
     private const string ENTRY = <<<'PHP'
         #!/usr/bin/env php
         <?php
@@ -61,7 +64,7 @@ final class Publisher
      */
     public function publish(?string $note, bool $target): array
     {
-        $snapshot = $this->snapshots->take($this->repo);
+        $snapshot = $this->snapshots->take($this->repo, self::SOURCES);
         $version = $snapshot->code->toString();
         $release = $this->releases->get($version);
         $path = $this->files->path($version);
@@ -86,7 +89,7 @@ final class Publisher
             throw new BundleException("Cannot create {$work}");
         }
         try {
-            Command::run(['git', 'archive', '--format=tar', '-o', "{$work}/src.tar", $tree, 'agent', 'common', 'composer.json', 'composer.lock'], $this->repo);
+            Command::run(['git', 'archive', '--format=tar', '-o', "{$work}/src.tar", $tree, ...self::SOURCES], $this->repo);
             Command::run(['tar', '-xf', "{$work}/src.tar", '-C', $work]);
             $this->writeVersion("{$work}/common/src/Version.php", $version);
             // --no-dev: PHPUnit and PHPStan are the checkout's. Nothing is downloaded: only the autoloader is made

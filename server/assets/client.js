@@ -18,7 +18,7 @@ function render(fresh) {
   const at = Date.parse(data.server.time);
   $('name').textContent = data.client.name;
   document.title = `${data.client.name}, Botfarm`;
-  draw($('client'), card(data.client, data.agent_target, at, { isPage: true }));
+  draw($('client'), card(data.client, data.agent_target_label, at, { isPage: true }));
   draw($('running'), parts.running(data, at));
   if (!isEdited) drawSettings();
   draw($('buttons'), parts.buttons(data));

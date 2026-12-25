@@ -101,7 +101,7 @@ const HINTS = {
 export const commandLabel = (kind) => COMMANDS[kind]?.label ?? kind;
 
 export function buttons(data) {
-  const { client, agent_target: target } = data;
+  const { client, agent_target_label: target } = data;
   const button = (kind, label) => html`<button type="button" data-command="${kind}" title="${HINTS[kind] ?? ''}">${label}</button>`;
   return html`${['drain', 'undrain', 'flush_spool', 'collect_diagnostics', 'purge_workspace', 'restart_mysql', 'restart_agent'].map((kind) => button(kind, commandLabel(kind)))}${
     !client.on_target && button('update_agent', `Update agent to ${target}`)}`;

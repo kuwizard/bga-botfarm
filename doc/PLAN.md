@@ -1313,7 +1313,8 @@ so B still holds games when A is killed, however slow the computer is.
   dashboard's "Restart on current code", F3) stops the old run's pending jobs, and clients pick up
   the new bundle on their next lease, within seconds.
 
-*As built (E7):* `Releases\Publisher` packs a snapshot (untracked files included), and writes its code
+*As built (E7):* `Releases\Publisher` packs a snapshot (untracked files included; since 2026-12-25 only changes in what
+it packs, `agent/`, `common/` and the composer files, put a `+` in the version), and writes its code
 id over `Version::CURRENT` in the packed copy; publishing the same code again only sets the target.
 Files are in the server home's `release/`. A release also has a `bin/botfarm-agent` of its own, since
 the checkout's is in `agent/bin/`. `Update\Updater` fetches into `releases/.new` and renames it to
@@ -1321,6 +1322,8 @@ the checkout's is in `agent/bin/`. `Update\Updater` fetches into `releases/.new`
 self-test; the agent keeps the new release and the one before it. A failed update is retried every
 5 min, a commanded one is not. While it waits for the running batches the state is `updating` and no
 new batch or lease starts. `self-test` checks the token with an empty `ack`.
+- **Releases are numbered for people** (2026-12-25): `v4 (e067113ab5)`, in the order they were first published, on the dashboard, in the
+  events and in `farm agent publish`. It is only a label (`Releases::label`): the version itself, on the wire and in the database, is still the code id.
 - **Only an agent the launcher started updates** (it sets `BOTFARM_LAUNCHER`): one run by hand from a
   checkout would exit 75 with nobody to start it again.
 - **The launcher** (`agent/bin/launcher`, 40 lines) is one start per run. Its count is in
@@ -1376,11 +1379,11 @@ phone). Load the `frontend-design` skill before F2.
   (`Intl.DateTimeFormat().resolvedOptions().timeZone`), for "games today"; UTC without it. Every key is
   always there; null = unknown:
   ```
-  {server: {time, started_at, last_tick}, agent_target,
+  {server: {time, started_at, last_tick}, agent_target, agent_target_label,
    totals: {games_per_min, games_today, active_runs, clients_online, clients},
    projects: [{name, title, env_allowed[]}],
    clients: [{id, name, location, state: online|lagging|lost|offline, restarting, paused, draining, updating,
-              memory_paused, last_seen, agent_version, on_target, settings: {all of them}, metrics: {§4.3}|null,
+              memory_paused, last_seen, agent_version, agent_label, on_target, settings: {all of them}, metrics: {§4.3}|null,
               games_per_min, held, running, spooled, sparkline: [{minute, mem_avail_mb, swap_used_mb, workers, games}],
               last_event: {at, level, kind, text}|null, last_warning}],
    runs: [{id, project, code, status, priority, weight, seeds, env, only, clients, offline_hours, origin, note,
@@ -1491,7 +1494,7 @@ phone). Load the `frontend-design` skill before F2.
 *As built (F4)* (`Ui/ClientDetails`, `Common\WorkerSizing`, `templates/client.php`, `assets/client.js`, `client-views.js`, `charts.js`):
 - `GET /api/ui/clients/<id>?level=info|warn|error&since=<etag>` (`level`: the lowest one to list), 404 for a retired client:
   ```
-  {server: {time}, client: {as in the state}, agent_target, auto: {workers, worker_budget_mb}, projects: [{name, title}],
+  {server: {time}, client: {as in the state}, agent_target, agent_target_label, auto: {workers, worker_budget_mb}, projects: [{name, title}],
    info: {enrolled_at, …§4.3's info}, running: [{job, run, name, pid, rss_mb, started_at}],
    events: [{id, at, level, kind, text}] (100), commands: [{id, kind, created_at, sent_at, acked_at, outcome}] (10)}
   ```

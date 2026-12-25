@@ -33,7 +33,7 @@ final readonly class TargetVersion
     {
         $this->store->transaction(function () use ($release): void {
             (new Meta($this->store))->set(Heartbeats::TARGET_KEY, $release?->version);
-            $text = $release === null ? 'Clients stay on the agent they run' : "Clients should run agent {$release->version}";
+            $text = $release === null ? 'Clients stay on the agent they run' : 'Clients should run agent ' . (new Releases($this->store))->label($release->version);
             (new Events($this->store))->add(null, null, EventLevel::Info, 'agent_target', $text, $this->clock->now());
         });
     }
