@@ -61,6 +61,23 @@ final class OutboxTest extends TestCase
         @rmdir(dirname($file));
     }
 
+    public function testManyResultsAreSpooledTogetherInOrder(): void
+    {
+        $dir = sys_get_temp_dir() . '/botfarm-results-' . bin2hex(random_bytes(5));
+        $file = "{$dir}/results.jsonl";
+        $outbox = new Outbox($file);
+        $outbox->addAll([]);
+        self::assertFileDoesNotExist($file, 'nothing to write');
+
+        $outbox->add(self::error(10));
+        $outbox->addAll([self::error(11), self::error(12)]);
+
+        self::assertSame([10, 11, 12], $outbox->jobIds());
+        self::assertSame([10, 11, 12], (new Outbox($file))->jobIds());
+
+        exec('rm -rf ' . escapeshellarg($dir));
+    }
+
     public function testATornLastLineLosesOnlyItself(): void
     {
         $dir = sys_get_temp_dir() . '/botfarm-results-' . bin2hex(random_bytes(5));

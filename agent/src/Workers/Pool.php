@@ -145,12 +145,14 @@ final class Pool
     public function setupFailed(string $project, string $code, string $why): void
     {
         unset($this->ready["{$project}/{$code}"]);
+        $unplayed = [];
         foreach ($this->queued as $id => $job) {
             if (self::key($job) === "{$project}/{$code}") {
-                $this->error($job, ErrorKind::Setup, $why);
+                $unplayed[] = $this->errorResult($job, ErrorKind::Setup, $why);
                 unset($this->queued[$id]);
             }
         }
+        $this->outbox->addAll($unplayed);
         $this->persistHeld();
     }
 
@@ -222,9 +224,11 @@ final class Pool
     /** Stop all remaining held work when the guard trips its self-pause circuit breaker. */
     public function pauseForMemory(): void
     {
+        $unplayed = [];
         foreach ($this->queued as $job) {
-            $this->error($job, ErrorKind::Memory, 'The agent paused because repeated workers were killed by memory pressure');
+            $unplayed[] = $this->errorResult($job, ErrorKind::Memory, 'The agent paused because repeated workers were killed by memory pressure');
         }
+        $this->outbox->addAll($unplayed);
         $this->queued = [];
         foreach ($this->running as $batch) {
             if ($batch->killed || !$batch->process->running()) {
@@ -245,9 +249,10 @@ final class Pool
      */
     public function cancel(array $ids): void
     {
+        $cancelled = [];
         foreach ($ids as $id) {
             if (isset($this->queued[$id])) {
-                $this->cancelled($this->queued[$id]);
+                $cancelled[] = $this->cancelledResult($this->queued[$id]);
                 unset($this->queued[$id]);
                 continue;
             }
@@ -260,6 +265,7 @@ final class Pool
                 }
             }
         }
+        $this->outbox->addAll($cancelled);
         $this->persistHeld();
     }
 
@@ -535,12 +541,14 @@ final class Pool
     /** The worker has ended: answer for the games without a result. */
     private function finish(Batch $batch): void
     {
+        $cancelled = [];
         foreach (array_keys($batch->cancelled) as $id) {
             if (isset($batch->jobs[$id])) {
-                $this->cancelled($batch->jobs[$id]);
+                $cancelled[] = $this->cancelledResult($batch->jobs[$id]);
                 unset($batch->jobs[$id]);
             }
         }
+        $this->outbox->addAll($cancelled);
         if ($batch->memoryKilled) {
             // Unlike a crash, this is not one game's fault: every unfinished job is re-queued by
             // the server as a memory error, without using up an attempt (§4.4, §7.2 E5).
@@ -581,14 +589,20 @@ final class Pool
 
     private function error(LeasedJob $job, ErrorKind $kind, string $text): void
     {
-        $this->outbox->add(new JobResult($job->job, $job->attempt, ResultStatus::Error, $this->now(), error: new JobError($kind, $text)));
+        $this->outbox->add($this->errorResult($job, $kind, $text));
         $this->recordCompletion();
     }
 
-    private function cancelled(LeasedJob $job): void
+    /** On its own for the games that never started: they go out together, and don't count in the rate. */
+    private function errorResult(LeasedJob $job, ErrorKind $kind, string $text): JobResult
     {
-        $this->outbox->add(new JobResult($job->job, $job->attempt, ResultStatus::Cancelled, $this->now()));
-        $this->recordCompletion();
+        return new JobResult($job->job, $job->attempt, ResultStatus::Error, $this->now(), error: new JobError($kind, $text));
+    }
+
+    /** Not counted in the rate: a stopped run would make this client look many times faster for 10 min. */
+    private function cancelledResult(LeasedJob $job): JobResult
+    {
+        return new JobResult($job->job, $job->attempt, ResultStatus::Cancelled, $this->now());
     }
 
     /** The log's last 4 KB, as valid UTF-8 (it goes into JSON). */

@@ -53,8 +53,22 @@ final class Outbox
 
     public function add(JobResult $result): void
     {
-        $this->results[] = $result;
-        $this->append($result);
+        $this->addAll([$result]);
+    }
+
+    /**
+     * Many results in one write. Each write waits for the disk, about 50 ms on a hard disk: one per
+     * job kept `msi` busy for 157 s with 1506 cancelled jobs, without a heartbeat (2026-12-25).
+     *
+     * @param list<JobResult> $results
+     */
+    public function addAll(array $results): void
+    {
+        if ($results === []) {
+            return;
+        }
+        array_push($this->results, ...$results);
+        $this->append($results);
     }
 
     public function count(): int
@@ -119,7 +133,8 @@ final class Outbox
         self::atomicReplace($this->spoolFile, $data);
     }
 
-    private function append(JobResult $result): void
+    /** @param list<JobResult> $results */
+    private function append(array $results): void
     {
         if ($this->spoolFile === null || $this->unavailable) {
             return;
@@ -132,8 +147,11 @@ final class Outbox
         if ($stream === false) {
             throw new \RuntimeException("Cannot append result spool {$this->spoolFile}");
         }
-        $line = Json::encode($result->toArray(), "the result of job {$result->job}") . "\n";
-        $ok = flock($stream, LOCK_EX) && fwrite($stream, $line) === strlen($line) && fflush($stream)
+        $lines = '';
+        foreach ($results as $result) {
+            $lines .= Json::encode($result->toArray(), "the result of job {$result->job}") . "\n";
+        }
+        $ok = flock($stream, LOCK_EX) && fwrite($stream, $lines) === strlen($lines) && fflush($stream)
             && (!function_exists('fsync') || fsync($stream));
         flock($stream, LOCK_UN);
         fclose($stream);

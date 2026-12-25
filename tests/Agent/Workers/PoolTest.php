@@ -248,6 +248,27 @@ final class PoolTest extends WorkerTestCase
         self::assertSame([1 => 'cancelled', 2 => 'pass', 3 => 'cancelled'], $this->results(), 'the other game of the batch is played');
     }
 
+    /** 2026-12-25: rate.json was written once per cancelled job, and 1506 of them made `msi` look lost. */
+    public function testGamesThatWereNeverPlayedDoNotCountInTheRate(): void
+    {
+        $now = $this->clock->now()->getTimestamp();
+        $this->hold([self::job(1, 'hang', batchSize: 1), self::job(2), self::job(3)]);
+        $this->tick(1);
+        $this->untilLogged('playing game 1', 1);
+        $this->pool->cancel([1, 2, 3]);
+        $this->until(fn() => $this->pool->held() === [], 1);
+        $this->pool->add([self::job(4, code: '9999999999'), self::job(5, code: '9999999999')]);
+        $this->pool->setupFailed('nemesis', '9999999999', 'no space');
+        $this->pool->add([self::job(6), self::job(7)]);
+        $this->pool->pauseForMemory();
+
+        $results = $this->results();
+        ksort($results);
+        self::assertSame([1 => 'cancelled', 2 => 'cancelled', 3 => 'cancelled', 4 => 'setup', 5 => 'setup', 6 => 'memory', 7 => 'memory'], $results);
+        self::assertSame(8.0, $this->pool->ratePerMinute($now, 8.0), 'nothing measured');
+        self::assertFileDoesNotExist("{$this->dir}/rate.json");
+    }
+
     public function testJobsWaitUntilTheirCodeIsPrepared(): void
     {
         $this->pool->add([self::job(1)]);
