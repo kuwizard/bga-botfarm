@@ -235,6 +235,18 @@ final class Scheduler
             $run->isFor($member->name) && self::whyNot($member, $project, $rules) === null));
     }
 
+    /** H7: whether a lease would find games for it, whatever it holds already. */
+    public function hasGamesFor(Client $client): bool
+    {
+        $settings = self::settings($client);
+        if (self::workers($client, $settings) === 0) {
+            return false;
+        }
+        $runs = array_keys($this->candidates($client, $settings, $this->away->isOn()));
+
+        return array_any($this->jobs->leaseBudgetCounts($runs, $client->id), static fn(array $count): bool => $count['pending'] > 0);
+    }
+
     /** Why the client could play no run of the project, by its settings and what it has installed; null when it could. */
     public static function whyNot(Client $client, string $project, ProjectRules $rules): ?string
     {

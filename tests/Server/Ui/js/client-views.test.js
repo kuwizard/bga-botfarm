@@ -3,7 +3,7 @@ import test from 'node:test';
 import * as parts from '../../../../server/assets/client-views.js';
 
 const NOW = Date.parse('2026-12-05T12:00:00Z');
-const SETTINGS = { max_workers: null, projects: ['*'], paused: false, mem_floor_pct: 12, offline_buffer_min: 60, batch_size_override: null, auto_update: true, power_off: null };
+const SETTINGS = { max_workers: null, projects: ['*'], paused: false, mem_floor_pct: 12, offline_buffer_min: 60, batch_size_override: null, auto_update: true, power_off: null, off_after_min: null, starts: null, starts_zone: 'UTC' };
 
 const page = (change = {}, client = {}) => ({
   client: { id: 1, name: 'attic-laptop', state: 'online', on_target: true, settings: SETTINGS, metrics: { mem_total_mb: 8192, disk_free_mb: 40960 }, ...client },
@@ -125,6 +125,33 @@ test('the settings offer a way to go off only where there is one', () => {
   assert.deepEqual(parts.settingsChange(form, SETTINGS), { power_off: 'off' });
   form.set('power_off', '');
   assert.deepEqual(parts.settingsChange(form, { ...SETTINGS, power_off: 'off' }), { power_off: null });
+});
+
+test('switching itself off: the form', () => {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const shown = (change, power = 'ready') => {
+    const data = page({}, { settings: { ...SETTINGS, ...change } });
+    return String(parts.settings({ ...data, info: { ...data.info, power } })).replace(/\s+/g, ' ');
+  };
+  assert.match(shown({}), /name="auto_off" value="yes" >.*name="off_after_min"[^>]*value="15"/);
+  assert.match(shown({ off_after_min: 30, starts: '08:00', starts_zone: 'Mars' }), /value="yes" checked.*value="30".*value="08:00".*these are in Mars/);
+  assert.doesNotMatch(shown({ starts: '08:00', starts_zone: zone }), /these are in/);
+  assert.doesNotMatch(shown({}, null), /auto_off/);
+
+  const form = new FormData();
+  for (const [key, value] of Object.entries({ workers: 'auto', projects: '*', mem_floor_pct: '12', offline_buffer_min: '60', auto_update: 'yes', power_off: '', off_after_min: '15', starts: '' })) form.set(key, value);
+  assert.deepEqual(parts.settingsChange(form, SETTINGS), {}, 'the minutes mean nothing while it is unticked');
+  form.set('auto_off', 'yes');
+  form.set('starts', ' every 6 h ');
+  assert.deepEqual(parts.settingsChange(form, { ...SETTINGS, starts_zone: 'Mars' }), { off_after_min: 15, starts: 'every 6 h', starts_zone: zone });
+});
+
+test('switching itself off: what happens next', () => {
+  const note = (plan, client = {}) => text(parts.powerNote(page({ auto_off: plan }, client), NOW));
+  assert.match(note({ off_at: '2026-12-05T12:15:00Z', next_start: '2026-12-05T22:00:00Z', stays_on: null }), /^Switches itself off at \d\d:15 if nothing comes, until .*\d\d:00\.$/);
+  assert.equal(note({ off_at: null, next_start: null, stays_on: 'no start time is set' }), 'Stays on: no start time is set.');
+  assert.equal(note(null), '');
+  assert.equal(note({ off_at: null, next_start: null, stays_on: 'it is off' }, { state: 'off' }), '');
 });
 
 test('commands and their answers', () => {

@@ -27,6 +27,22 @@ final class PowerSwitch
         return $this->system->isExecutable(self::SCRIPT) ? $this->ask('check') ?? ClientInfo::POWER_READY : null;
     }
 
+    /** People logged in here, at the computer or through ssh; null where it can't switch itself off, and when logind doesn't say. */
+    public function logins(): ?int
+    {
+        $sessions = $this->system->isExecutable(self::SCRIPT) ? $this->system->run(['loginctl', 'list-sessions', '--no-legend']) : null;
+        if ($sessions === null) {
+            return null;
+        }
+        // The agent's own systemd is a session too, of the class `manager`; a login screen is a `greeter`
+        $people = array_filter(
+            explode("\n", trim($sessions)),
+            static fn(string $line): bool => trim($line) !== '' && preg_match('/\s(manager|manager-early|greeter|background)\s/', "{$line} ") !== 1,
+        );
+
+        return count($people);
+    }
+
     /** Sets the clock and reads it back. @return ?string null = set; else why not */
     public function set(int $until): ?string
     {

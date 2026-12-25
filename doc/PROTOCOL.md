@@ -100,7 +100,7 @@ idempotency key.
 | Endpoint | Body | Reply |
 |---|---|---|
 | `POST /api/agent/enroll` (no bearer; `enroll_token` in body) | `{enroll_token, name, location, hostname, os, arch, wsl: bool, cpus, threads, mem_total_mb, php_version, php_extensions[], mysql_version, agent_version, user?}` | `{client_id, token}` (token shown once, stored hashed) |
-| `POST /api/agent/heartbeat` every 5 s, and once more on stop (the goodbye, below) | `{agent_version, state: "idle\|working\|draining\|updating\|preparing\|memory_paused\|stopping", goodbye?: {reason: "shutdown\|restart\|power_off", until?}, metrics: {cpu_pct, load1, mem_total_mb, mem_avail_mb, swap_total_mb, swap_used_mb, disk_free_mb, php_rss_mb, mysql_rss_mb, workers, host?: {mem_avail_mb, mem_total_mb}}, held: [job ids queued or running], running: [{job, pid, rss_mb, started_at}], projects_ready: [{project, code}], events: [{time, level: "info\|warn\|error", kind, text}], spooled: n, rate_per_min?: number, info?: {…}, time?}` | `{server_time, settings: {max_workers, projects[], paused, mem_floor_pct, offline_buffer_min, batch_size_override?, worker_budget_mb?, auto_update?: bool, power_off?: "off\|sleep"}, commands: [{id, kind, args}], agent_target: {version, sha256} \| null}` |
+| `POST /api/agent/heartbeat` every 5 s, and once more on stop (the goodbye, below) | `{agent_version, state: "idle\|working\|draining\|updating\|preparing\|memory_paused\|stopping", goodbye?: {reason: "shutdown\|restart\|power_off", until?}, metrics: {cpu_pct, load1, mem_total_mb, mem_avail_mb, swap_total_mb, swap_used_mb, disk_free_mb, php_rss_mb, mysql_rss_mb, workers, host?: {mem_avail_mb, mem_total_mb}}, held: [job ids queued or running], running: [{job, pid, rss_mb, started_at}], projects_ready: [{project, code}], events: [{time, level: "info\|warn\|error", kind, text}], spooled: n, rate_per_min?: number, info?: {…}, logins?, time?}` | `{server_time, settings: {max_workers, projects[], paused, mem_floor_pct, offline_buffer_min, batch_size_override?, worker_budget_mb?, auto_update?: bool, power_off?: "off\|sleep"}, commands: [{id, kind, args}], agent_target: {version, sha256} \| null}` |
 | `POST /api/agent/lease` | `{want, projects_ready}` | `{jobs: [{job, run, project, code, name, data, seed, env, batch_size, job_timeout_s, attempt, priority?, weight?}], bundles: {"<project>/<code>": {src: {url, sha256, bytes}, vendor: {url, sha256, bytes}}}}` |
 | `POST /api/agent/results` | `{results: [{job, attempt, status: "pass\|fail\|error\|cancelled", entry?, failure?, error?: {kind: "crash\|timeout\|memory\|setup", text}, peak_mb?, rss_mb?, duration_ms?, finished_at}]}` (batched, up to 200) | `{accepted: [job…], duplicate: [job…], rejected: [{job, reason}]}` |
 | `POST /api/agent/ack` | `{command_ids: [...], outcome: {id: "done\|failed: …"}}` | `{}` |
@@ -125,6 +125,9 @@ is accepted, and it replaces the client's stored info, so §4.5's `requires` che
 installed after enroll. The server must be the newer side: one without `info` refuses the unknown key.
 `power` is `ready` when the computer can go off until a time (`power_off` below), or why it can't; left out where
 the installer didn't allow it (WSL, macOS, a rented server). *(Added in H6; the same rule: the server first.)*
+
+`logins` *(H7)* is how many people are logged in on the computer, at it or through ssh; left out where it can't switch
+itself off, and when it isn't known. A client that leaves it out is never switched off by itself.
 
 `time` is the agent's own clock when it sent the heartbeat (UTC). *(Added in H1.)* The server decides nothing by
 it: `botfarm-server doctor` compares it with the receive time (`last_seen`) and warns over 30 s (§13.9).
@@ -186,6 +189,11 @@ nothing new, sets the clock, says goodbye and goes. It is acked `done` when that
 is a `power_off_failed` event, and the client plays on. `undrain` cancels it. The server sends it only to a client that
 is here, has the setting, reports `power: ready`, and for 3 min to 7 days. The agent refuses a time nearer than 2.5 min,
 so a command delivered twice can't switch it off again.
+
+**Off by itself (H7).** Three more stored settings, the server's own: they are not in the heartbeat's reply.
+`off_after_min` (idle minutes before it is switched off; left out: never), `starts` (when it is to be on again:
+`08:00, 22:00`, or `every 6 h`, counted from when it goes off) and `starts_zone` (the zone of those times, such as
+`Europe/London`; left out: UTC). The server sends the same `power_off` command, by the rules in PLAN.md §9.3.
 
 **Command kinds:** `cancel_jobs {jobs}`, `drain` (finish held jobs, lease nothing), `undrain`,
 `update_agent {version, sha256, mode: "drain|now"}`, `restart_agent`, `flush_spool`,
@@ -350,6 +358,9 @@ CREATE TABLE events     (id INTEGER PRIMARY KEY, client_id INTEGER, run_id TEXT,
 CREATE TABLE metrics    (client_id INTEGER NOT NULL, minute TEXT NOT NULL, cpu_pct REAL, mem_avail_mb INTEGER,
                          swap_used_mb INTEGER, php_rss_mb INTEGER, mysql_rss_mb INTEGER, workers INTEGER,
                          games INTEGER, PRIMARY KEY(client_id, minute));   -- 1-min rollup, 14 days kept
+CREATE TABLE client_power (client_id INTEGER PRIMARY KEY, on_since TEXT /* its last start or waking up */,
+                         idle_since TEXT /* null while it has something to do */,
+                         came_back TEXT NOT NULL /* by its clock: '', 'off', 'sleep' or 'off,sleep' */);
 CREATE TABLE enroll_tokens (token_hash TEXT PRIMARY KEY, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, used_by INTEGER);
 CREATE TABLE releases   (version TEXT PRIMARY KEY, sha256 TEXT NOT NULL, bytes INTEGER NOT NULL, created_at TEXT NOT NULL, note TEXT);
 CREATE TABLE server_meta (key TEXT PRIMARY KEY, value TEXT);   -- started_at, target_agent_version, ui settings
@@ -377,6 +388,8 @@ run's. The lease's `env` (§4.3) and a failure's `env` are then the job's, and o
 environment.
 F5 adds `alerts.state` (`{event, cluster, lost, sent}`: the last ids handled, the clients reported lost, when each alert was
 last sent) and `alerts.off` (a JSON list of the kinds turned off).
+
+**Migration 007** (H7) adds `client_power`: what decides when a client is switched off by itself.
 
 ### 4.8 Wire details (fixed in A2, `common/src/Protocol`)
 
@@ -458,7 +471,7 @@ A sample's `text` is the first 4000 bytes at most. **`cluster note`, `status`, `
 object with `samples` empty: of the cluster changed, for `merge` the one that was merged into, for `split` the new one.
 
 **`farm cluster replay <id> [--code current|<code>] [--failures 1,2] [--clients a,b]`** *(G4)* prints what `farm run` does:
-`{run, games, seeds, code, replaced: [], url}`.
+`{run, games, seeds, code, replaced: [], off: {client: until}, url}`; `off` *(H7)*: the clients that could play it but are switched off.
 
 **`farm failure show <id>`**:
 ```

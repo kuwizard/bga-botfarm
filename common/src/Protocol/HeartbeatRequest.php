@@ -31,13 +31,15 @@ final readonly class HeartbeatRequest implements Dto
         public ?ClientInfo $info = null,
         /** The agent's clock when it sent this, for `botfarm-server doctor` (H1); older agents leave it out */
         public ?string $time = null,
+        /** H7: people logged in on the computer; left out where it can't switch itself off, and when it isn't known */
+        public ?int $logins = null,
     ) {
     }
 
     public static function fromArray(mixed $data, ?string $path = null): static
     {
         $r = Reader::of($data, $path ?? 'heartbeat', [
-            'agent_version', 'state', 'goodbye', 'metrics', 'held', 'running', 'projects_ready', 'events', 'spooled', 'rate_per_min', 'info', 'time',
+            'agent_version', 'state', 'goodbye', 'metrics', 'held', 'running', 'projects_ready', 'events', 'spooled', 'rate_per_min', 'info', 'time', 'logins',
         ], strict: true);
         $state = $r->enum('state', AgentState::class);
         $goodbye = $r->dtoOrNull('goodbye', Goodbye::class, optional: true);
@@ -65,6 +67,7 @@ final readonly class HeartbeatRequest implements Dto
             $rate,
             $r->dtoOrNull('info', ClientInfo::class, optional: true),
             $r->timeOrNull('time', optional: true),
+            $r->intOrNull('logins', optional: true, min: 0),
         );
     }
 
@@ -88,6 +91,9 @@ final readonly class HeartbeatRequest implements Dto
         }
         if ($this->time !== null) {
             $array['time'] = $this->time;
+        }
+        if ($this->logins !== null) {
+            $array['logins'] = $this->logins;
         }
         if ($this->goodbye !== null) {
             $array['goodbye'] = $this->goodbye->toArray();

@@ -306,7 +306,7 @@ final class ReplaysTest extends BundlesTestCase
         $code = $this->codes->bundled($this->projectId)[0]->code;
         [, $json] = $this->farm(['cluster', 'replay', $id, "--failures={$b}", "--code={$code}", '--json']);
         self::assertSame([
-            'run' => 'robinson/20261205-120001', 'games' => 1, 'seeds' => '2', 'code' => $code, 'replaced' => [],
+            'run' => 'robinson/20261205-120001', 'games' => 1, 'seeds' => '2', 'code' => $code, 'replaced' => [], 'off' => [],
             'url' => 'http://localhost:8787/runs/robinson/20261205-120001',
         ], Json::decodeObject($json));
 

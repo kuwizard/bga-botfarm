@@ -7,7 +7,9 @@ namespace Botfarm\Tests\Server\Cli;
 use Botfarm\Common\Json;
 use Botfarm\Server\Cli\Farm;
 use Botfarm\Server\Clients\Enrollment;
+use Botfarm\Server\Runs\CreatedRun;
 use Botfarm\Server\Store\Clients;
+use Botfarm\Server\Store\Runs;
 use Botfarm\Tests\Server\Bundles\BundlesTestCase;
 use Botfarm\Tests\Server\Runs\FakeLister;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -96,6 +98,22 @@ final class FarmRunTest extends BundlesTestCase
 
         [, $json] = $this->farm(['run', 'nemesis', '--replace', '--json']);
         self::assertSame(['nemesis/20261205-120001'], Json::decodeObject($json)['replaced']);
+    }
+
+    public function testARunSaysWhichClientsAreOff(): void
+    {
+        $this->farm(['run', 'nemesis']);
+        $run = (new Runs($this->store))->get('nemesis/20261205-120000');
+        self::assertNotNull($run);
+        $created = new CreatedRun($run, 'abc', [], ['dell' => '2026-12-05T22:00:00Z']);
+
+        $out = self::memory();
+        Farm::printCreated($out, $created, 'http://mac', false);
+        Farm::printCreated($out, $created, 'http://mac', true);
+        rewind($out);
+        $text = (string) stream_get_contents($out);
+        self::assertStringContainsString("\n  dell is off until 2026-12-05T22:00:00Z, and joins then\n", $text);
+        self::assertStringContainsString('"off":{"dell":"2026-12-05T22:00:00Z"}', $text);
     }
 
     public function testStopPauseResume(): void

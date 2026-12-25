@@ -197,7 +197,7 @@ final class StateTest extends SchedulerTestCase
         ]);
         self::assertEquals([
             'max_workers' => null, 'projects' => ['*'], 'paused' => true, 'mem_floor_pct' => 12, 'offline_buffer_min' => 10,
-            'batch_size_override' => 5, 'auto_update' => true, 'power_off' => null,
+            'batch_size_override' => 5, 'auto_update' => true, 'power_off' => null, 'off_after_min' => null, 'starts' => null, 'starts_zone' => 'UTC',
         ], $client['settings']);
         $metrics = Fixtures::heartbeat()['metrics'];
         self::assertIsArray($metrics);

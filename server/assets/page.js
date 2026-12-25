@@ -1,6 +1,6 @@
 // What the pages share: drawing only what changed, polling, toasts, dialogs, copying and a run's buttons.
 import { post } from './api.js';
-import { ago, plural } from './format.js';
+import { ago, clock, plural } from './format.js';
 import * as views from './views.js';
 
 const POLL_MS = 2000;
@@ -139,7 +139,8 @@ export function toast(text, isError = false) {
   toastTimer = setTimeout(() => { $('toast').hidden = true; }, isError ? 2 * TOAST_MS : TOAST_MS);
 }
 
-export const created = (r) => `Started ${r.run}: ${plural(r.games, 'game')} on ${r.code}`;
+export const created = (r) => `Started ${r.run}: ${plural(r.games, 'game')} on ${r.code}${
+  Object.entries(r.off ?? {}).map(([name, until]) => `. ${name} is off until ${clock(until, now())}, and joins then`).join('')}`;
 
 const DONE = {
   stop: (r) => (r.status === 'stopping' ? `Stopping ${r.run}: clients are ending their games` : `Stopped ${r.run}`),

@@ -581,6 +581,7 @@ final class Agent
             $this->work?->ratePerMinute() ?? null,
             $this->unsentInfo?->toClientInfo(),
             Time::format($this->clock->now()),
+            $this->power?->logins(),
         );
     }
 

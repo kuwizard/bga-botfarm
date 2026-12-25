@@ -22,6 +22,8 @@ export function running(data, now) {
 
 // ---- Settings
 
+const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const DEFAULT_OFF_AFTER = 15;
 const POWER = [['', 'Not offered: it stays on'], ['off', 'Switches off'], ['sleep', 'Sleeps']];
 
 export function settings(data) {
@@ -53,6 +55,11 @@ export function settings(data) {
     <small>${power === 'ready'
       ? 'Its own clock starts it again. Pick only what has worked on this computer: not every clock can start it from off.'
       : power === undefined ? 'It can’t be switched off from here: the installer hasn’t allowed it on this computer.' : `It can’t be switched off from here: ${power}.`}</small></fieldset>
+  ${(power === 'ready' || s.off_after_min !== null) && html`<fieldset><legend>When it has nothing to play</legend>
+    <div class="choice">${check('auto_off', 'yes', s.off_after_min !== null, 'Switches itself off after')}
+      <input class="number-field" name="off_after_min" type="number" min="1" step="1" required value="${s.off_after_min ?? DEFAULT_OFF_AFTER}" aria-label="Idle minutes"> minutes</div>
+    <label>On again at<input name="starts" type="text" placeholder="08:00, 22:00" value="${s.starts ?? ''}" autocomplete="off"></label>
+    <small>Times of the day${s.starts !== null && s.starts_zone !== ZONE && ` (these are in ${s.starts_zone})`}, or “every 6 h”. After each start it stays on for at least 30 minutes, and while someone is logged in there.</small></fieldset>`}
   <fieldset>
     ${check('paused', 'yes', s.paused, 'Paused: takes no new games')}
     ${check('auto_update', 'yes', s.auto_update, 'Updates its agent by itself')}</fieldset>
@@ -77,7 +84,11 @@ export function settingsChange(form, current) {
     auto_update: form.has('auto_update'),
     // Not in the form of a computer that can't
     power_off: form.has('power_off') ? form.get('power_off') || null : current.power_off,
+    off_after_min: form.has('auto_off') ? Number(form.get('off_after_min')) : null,
+    starts: form.has('starts') ? form.get('starts').trim() || null : current.starts,
   };
+  // The times are typed as this computer's
+  wanted.starts_zone = wanted.starts === current.starts ? current.starts_zone : ZONE;
   const same = (a, b) => JSON.stringify(Array.isArray(a) ? [...a].sort() : a) === JSON.stringify(Array.isArray(b) ? [...b].sort() : b);
   return Object.fromEntries(Object.entries(wanted).filter(([key, value]) => !same(value, current[key])));
 }
@@ -124,6 +135,14 @@ export function buttons(data) {
 export function powerForm({ client, info }) {
   if (!isHere(client) || info.power !== 'ready' || client.settings.power_off === null) return '';
   return html`<label>Off until <input type="time" name="until" required></label><button>Switch off</button>`;
+}
+
+/** What a client that switches itself off will do; nothing for the others. */
+export function powerNote({ client, auto_off: plan }, now) {
+  if (!plan || client.state === 'off') return '';
+  return html`<p class="hint">${plan.off_at !== null
+    ? `Switches itself off at ${clock(plan.off_at, now)} if nothing comes, until ${clock(plan.next_start, now)}.`
+    : `Stays on: ${plan.stays_on}.`}</p>`;
 }
 
 /** As the server's ClientService::MIN_OFF_S */

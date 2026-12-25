@@ -8,6 +8,7 @@ use Botfarm\Common\Clock;
 use Botfarm\Common\Log;
 use Botfarm\Common\Protocol\EventLevel;
 use Botfarm\Common\Time;
+use Botfarm\Server\Clients\AutoOff;
 use Botfarm\Server\Clients\ClientStatus;
 use Botfarm\Server\Export\Exporter;
 use Botfarm\Server\Notify\Notify;
@@ -26,6 +27,7 @@ use Botfarm\Server\Store\Store;
  * `botfarm-server tick` (B5): the server's housekeeping, every 5 s.
  * - expires leases (§4.4) and refreshes the active runs' statuses;
  * - writes `client_lost` when a client becomes lost (§4.3) and `client_back` when it returns;
+ * - switches off the clients that have nothing to do, where their settings say so ({@see AutoOff}, H7);
  * - exports new results to the game repos' `runs.jsonl` (D-BF-7, C4);
  * - prunes metrics older than 14 days and events older than 30, once an hour;
  * - holds `caffeinate` while a run is `running` (D-BF-11);
@@ -62,6 +64,7 @@ final class Ticker
     private readonly RunLifecycle $lifecycle;
     private readonly Away $away;
     private readonly Exporter $exporter;
+    private readonly AutoOff $autoOff;
     private ?\DateTimeImmutable $lastTick = null;
     private ?\DateTimeImmutable $lastPrune = null;
     private bool $stopping = false;
@@ -82,6 +85,7 @@ final class Ticker
         $this->lifecycle = new RunLifecycle($store);
         $this->away = new Away($store, $clock);
         $this->exporter = new Exporter($store, $clock, $log);
+        $this->autoOff = new AutoOff($store, $clock);
     }
 
     /**
@@ -132,6 +136,7 @@ final class Ticker
         $expired = $this->scheduler->expireLeases($startedAt);
         $finished = $this->refreshRuns($now);
         [$lost, $back] = $this->clientTransitions($now, $startedAt);
+        $this->switchOffIdle($startedAt);
         $exported = $this->exporter->pending()->lines;
         $pruned = $this->prune($now);
         $caffeinatePid = $this->runs->all([RunStatus::Running]) !== [] ? $this->caffeinate->hold() : null;
@@ -217,6 +222,20 @@ final class Ticker
         }
 
         return [$lost, $back];
+    }
+
+    /** In one transaction each: a lease or a new run between looking and telling it would be missed. */
+    private function switchOffIdle(\DateTimeImmutable $startedAt): void
+    {
+        foreach ($this->clients->all() as $client) {
+            if (($client->settings['off_after_min'] ?? null) === null) {
+                continue;
+            }
+            $isOff = $this->store->transaction(fn(): bool => $this->autoOff->tick($this->clients->get($client->id) ?? $client, $startedAt));
+            if ($isOff) {
+                $this->log->info('auto_off', "{$client->name} has nothing to do and was told to go off");
+            }
+        }
     }
 
     /** @return ?array{metrics: int, events: int} */

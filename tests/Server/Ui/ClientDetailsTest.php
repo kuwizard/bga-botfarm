@@ -66,7 +66,7 @@ final class ClientDetailsTest extends SchedulerTestCase
 
         $page = $this->read($laptop);
 
-        self::assertSame(['server', 'client', 'agent_target', 'agent_target_label', 'auto', 'projects', 'info', 'running', 'events', 'commands'], array_keys($page));
+        self::assertSame(['server', 'client', 'agent_target', 'agent_target_label', 'auto', 'projects', 'info', 'running', 'events', 'commands', 'auto_off'], array_keys($page));
         self::assertIsArray($page['client']);
         self::assertSame(['attic-laptop', null], [$page['client']['name'], $page['client']['metrics']]);
         self::assertIsArray($page['info']);

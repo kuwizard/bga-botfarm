@@ -257,13 +257,16 @@ final class Farm
         if ($json) {
             fwrite($out, Json::encode([
                 'run' => $run->id, 'games' => $run->total, 'seeds' => $run->seeds, 'code' => $created->code,
-                'replaced' => $created->replaced, 'url' => $url,
+                'replaced' => $created->replaced, 'off' => (object) $created->off, 'url' => $url,
             ], 'run') . "\n");
         } else {
             foreach ($created->replaced as $id) {
                 fwrite($out, "Stopped {$id}\n");
             }
             fwrite($out, "Run {$run->id}: {$run->total} games, seeds {$run->seeds}, code {$created->code}\n  {$url}\n");
+            foreach ($created->off as $client => $until) {
+                fwrite($out, "  {$client} is off until {$until}, and joins then\n");
+            }
         }
     }
 

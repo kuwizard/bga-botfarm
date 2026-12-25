@@ -9,6 +9,7 @@ use Botfarm\Common\Json;
 use Botfarm\Common\Protocol\EventLevel;
 use Botfarm\Common\Time;
 use Botfarm\Common\WorkerSizing;
+use Botfarm\Server\Clients\AutoOff;
 use Botfarm\Server\Clients\ClientService;
 use Botfarm\Server\Clients\ClientState;
 use Botfarm\Server\Clients\ClientStatus;
@@ -73,6 +74,7 @@ final class ClientDetails
             $this->commandList($client),
             array_map(static fn(Project $p): array => [$p->name, $p->title, $p->manifest], $this->projects->all()),
             $meta->get(Heartbeats::TARGET_KEY),
+            $this->plan($client),
         ], 'client etag');
     }
 
@@ -99,6 +101,19 @@ final class ClientDetails
                 'id' => $e->id, 'at' => Time::format($e->at), 'level' => $e->level->value, 'kind' => $e->kind, 'text' => $e->text,
             ], $this->events->recent(self::EVENTS, $client->id, levels: self::from($level))),
             'commands' => $this->commandList($client),
+            'auto_off' => $this->plan($client),
+        ];
+    }
+
+    /** @return ?array{next_start: ?string, off_at: ?string, stays_on: ?string} {@see AutoOff::plan()} */
+    private function plan(Client $client): ?array
+    {
+        $plan = (new AutoOff($this->store, $this->clock))->plan($client, Sync::serverStart(new Meta($this->store), $this->clock->now()));
+
+        return $plan === null ? null : [
+            'next_start' => $plan['next_start'] === null ? null : Time::format($plan['next_start']),
+            'off_at' => $plan['off_at'] === null ? null : Time::format($plan['off_at']),
+            'stays_on' => $plan['stays_on'],
         ];
     }
 

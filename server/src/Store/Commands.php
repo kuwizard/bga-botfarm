@@ -65,6 +65,13 @@ final class Commands
         );
     }
 
+    public function lastOfKind(int $clientId, string $kind): ?Command
+    {
+        $row = $this->store->one('SELECT * FROM commands WHERE client_id = ? AND kind = ? ORDER BY id DESC LIMIT 1', [$clientId, $kind]);
+
+        return $row === null ? null : Command::fromRow($row);
+    }
+
     /** @return list<Command> newest first */
     public function recent(int $clientId, int $limit): array
     {

@@ -33,7 +33,7 @@ use Botfarm\Server\Ui\Sync;
 final class ClientService
 {
     /** Settings that may be changed; `worker_budget_mb` is derived (§4.3), not stored. */
-    public const array SETTINGS = ['max_workers', 'projects', 'paused', 'mem_floor_pct', 'offline_buffer_min', 'batch_size_override', 'auto_update', 'power_off'];
+    public const array SETTINGS = ['max_workers', 'projects', 'paused', 'mem_floor_pct', 'offline_buffer_min', 'batch_size_override', 'auto_update', 'power_off', 'off_after_min', 'starts', 'starts_zone'];
 
     /** Commands to send by hand: `cancel_jobs` belongs to the scheduler, `update_agent` to {@see update()}, `power_off` to {@see powerOff()}. */
     private const array BY_HAND = [
@@ -63,7 +63,7 @@ final class ClientService
      */
     public static function settingsOf(Client $client): array
     {
-        $all = array_replace(Enrollment::DEFAULT_SETTINGS, ['batch_size_override' => null, 'auto_update' => true, 'power_off' => null], $client->settings);
+        $all = array_replace(Enrollment::DEFAULT_SETTINGS, ['batch_size_override' => null, 'auto_update' => true, 'power_off' => null, 'off_after_min' => null, 'starts' => null, 'starts_zone' => 'UTC'], $client->settings);
 
         return array_intersect_key($all, array_flip(self::SETTINGS));
     }
@@ -87,6 +87,9 @@ final class ClientService
             $settings = ClientSettings::fromArray(array_replace(self::settingsOf($this->active($id)), $change), 'settings');
             if ($settings->memFloorPct > 100) {
                 throw new ProtocolException("settings.mem_floor_pct: expected at most 100, got {$settings->memFloorPct}");
+            }
+            if ($settings->starts !== null) {
+                Starts::parse($settings->starts, $settings->startsZone);
             }
             foreach ($settings->projects as $name) {
                 if ($name !== '*') {

@@ -85,6 +85,9 @@ final class Fixtures
                 'worker_budget_mb' => 300,
                 'auto_update' => false,
                 'power_off' => 'sleep',
+                'off_after_min' => 15,
+                'starts' => '08:00',
+                'starts_zone' => 'Europe/London',
             ],
             'commands' => [
                 ['id' => 7, 'kind' => 'cancel_jobs', 'args' => ['jobs' => [81234]]],

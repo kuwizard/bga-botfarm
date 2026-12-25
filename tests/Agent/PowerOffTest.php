@@ -319,6 +319,23 @@ final class PowerOffTest extends TestCase
         self::assertStringStartsWith('failed: power_off is not supported by agent', $this->bodies('/ack')[0]['outcome']['1']);
     }
 
+    public function testPeopleLoggedInAreCounted(): void
+    {
+        $switch = new PowerSwitch($this->system);
+        self::assertNull($switch->logins(), 'loginctl fails: not known');
+        // From lenovo and dell, 2026-12-25, and a login screen
+        $this->system->commands['loginctl list-sessions --no-legend'] = "1 1000 kuwizard - 1458 manager - no -\n4 1000 kuwizard - 1883 user    - no -\nc2 1000 kuwizard - 1969 user    - no -\nc1 120 gdm seat0 900 greeter tty1 no -\n";
+        self::assertSame(2, $switch->logins());
+        $this->system->commands['loginctl list-sessions --no-legend'] = "1 1000 kuwizard - 1458 manager - no -\n";
+        self::assertSame(0, $switch->logins());
+        $this->serve([]);
+        $this->agent()->tick();
+        self::assertSame(0, $this->bodies('/heartbeat')[0]['logins']);
+
+        $this->system->executables = [];
+        self::assertNull($switch->logins(), 'a computer that never goes off need not ask');
+    }
+
     public function testTheComputerSaysWhetherItCan(): void
     {
         self::assertSame('ready', HostInfo::gather($this->system)->toClientInfo()->toArray()['power']);

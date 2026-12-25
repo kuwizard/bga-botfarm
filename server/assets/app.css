@@ -252,6 +252,7 @@ pre { font: 0.85rem/1.45 ui-monospace, monospace; white-space: pre-wrap; overflo
 .commands { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem; }
 .power:empty { display: none; }
 .power { align-items: center; }
+#power-note .hint { margin-bottom: 0.6rem; }
 .power input { font: inherit; color: inherit; background: var(--paper); border: 1px solid var(--edge); border-radius: 5px; min-height: 2.25rem; padding: 0.2rem 0.5rem; }
 .filter { display: flex; align-items: center; gap: 0.5rem; font-size: 0.9rem; }
 .filter select { font: inherit; color: inherit; background: var(--paper); border: 1px solid var(--edge); border-radius: 5px; min-height: 2.25rem; padding: 0.2rem 0.5rem; }

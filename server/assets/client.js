@@ -23,6 +23,7 @@ function render(fresh) {
   if (!isEdited) drawSettings();
   draw($('buttons'), parts.buttons(data));
   draw($('power'), parts.powerForm(data));
+  draw($('power-note'), parts.powerNote(data, at));
   draw($('commands'), parts.commands(data, at));
   draw($('events'), parts.events(data.events, $('level').value, at));
   draw($('computer'), parts.computer(data, at));
@@ -125,6 +126,7 @@ function resetSettings() {
 }
 
 form.addEventListener('input', (event) => {
+  if (['off_after_min', 'starts'].includes(event.target.name)) form.querySelector('[name="auto_off"]').checked = true;
   if (event.target.name === 'max_workers') form.querySelector('[value="fixed"]').checked = true;
   if (event.target.value === '*') {
     for (const box of form.querySelectorAll('[name="projects"]:not([value="*"])')) box.disabled = event.target.checked;

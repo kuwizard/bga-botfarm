@@ -36,6 +36,7 @@ use Botfarm\Server\Ui\Template;
         <h2 id="commands-title">Commands</h2>
         <div id="buttons" class="commands"></div>
         <form id="power" class="commands power"></form>
+        <div id="power-note"></div>
         <div id="commands"></div>
       </section>
     </div>

@@ -6,12 +6,15 @@ namespace Botfarm\Server\Runs;
 
 use Botfarm\Common\Clock;
 use Botfarm\Common\Seeds;
+use Botfarm\Common\Time;
 use Botfarm\Server\Bundles\BundleException;
-use Botfarm\Server\Bundles\BundleStore;
 use Botfarm\Server\Bundles\Bundler;
+use Botfarm\Server\Bundles\BundleStore;
 use Botfarm\Server\Bundles\CodeBundles;
 use Botfarm\Server\Bundles\Pruner;
 use Botfarm\Server\Bundles\Snapshotter;
+use Botfarm\Server\Clients\ClientState;
+use Botfarm\Server\Clients\ClientStatus;
 use Botfarm\Server\Projects\ProjectRegistry;
 use Botfarm\Server\Scheduler\ProjectRules;
 use Botfarm\Server\Scheduler\RunLifecycle;
@@ -184,7 +187,23 @@ final class RunService
 
         $run = $this->runs->get($id) ?? throw new \LogicException("Run {$id} vanished after it was created");
 
-        return new CreatedRun($run, $code->code, $replaced);
+        return new CreatedRun($run, $code->code, $replaced, $this->off($run, $project));
+    }
+
+    /** @return array<string, string> client → until when it is off, of those that could play the run */
+    private function off(Run $run, Project $project): array
+    {
+        $now = $this->clock->now();
+        $off = [];
+        foreach ($this->clients->all() as $client) {
+            $status = ClientStatus::of($client, $now, $now);
+            if ($status->state === ClientState::Off && $status->offUntil !== null && $run->isFor($client->name)
+                && Scheduler::whyNot($client, $project->name, ProjectRules::of($project)) === null) {
+                $off[$client->name] = Time::format($status->offUntil);
+            }
+        }
+
+        return $off;
     }
 
     /** @throws RunError */

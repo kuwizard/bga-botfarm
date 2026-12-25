@@ -8,15 +8,17 @@ use Botfarm\Common\Json;
 use Botfarm\Common\Log;
 use Botfarm\Common\Protocol\EventLevel;
 use Botfarm\Common\Protocol\HeartbeatRequest;
-use Botfarm\Common\Time;
+use Botfarm\Common\Protocol\PowerMode;
 use Botfarm\Common\Protocol\ResultStatus;
-use Botfarm\Server\Clients\Enrollment;
+use Botfarm\Common\Time;
 use Botfarm\Server\Clients\ClientError;
 use Botfarm\Server\Clients\ClientService;
+use Botfarm\Server\Clients\Enrollment;
 use Botfarm\Server\Clients\Heartbeats;
 use Botfarm\Server\Http\App;
 use Botfarm\Server\Http\Request;
 use Botfarm\Server\Http\Response;
+use Botfarm\Server\Store\ClientPower;
 use Botfarm\Server\Store\Clients;
 use Botfarm\Server\Store\Commands;
 use Botfarm\Server\Store\Events;
@@ -49,7 +51,8 @@ final class UiApiTest extends BundlesTestCase
             bundles: $this->bundles, lister: $this->lister,
         );
         $this->register('robinson', $this->repo, [
-            'bot' => ['env_allowed' => ['BOT_BRANCH']], 'results' => ['export_dir' => 'tools/bot-runs'],
+            'requires' => ['php' => '>=8.4', 'extensions' => ['mysqli'], 'mysql' => '8.4'],
+            'bot' => ['env_allowed' => ['BOT_BRANCH'], 'batch_size' => 10, 'job_timeout_s' => 1800, 'worker_budget_mb' => 300], 'results' => ['export_dir' => 'tools/bot-runs'],
         ]);
     }
 
@@ -231,7 +234,7 @@ final class UiApiTest extends BundlesTestCase
 
         $expected = [
             'max_workers' => 6, 'projects' => ['nemesis'], 'paused' => false, 'mem_floor_pct' => 12, 'offline_buffer_min' => 10,
-            'batch_size_override' => null, 'auto_update' => false, 'power_off' => null,
+            'batch_size_override' => null, 'auto_update' => false, 'power_off' => null, 'off_after_min' => null, 'starts' => null, 'starts_zone' => 'UTC',
         ];
         self::assertSame(200, $status);
         self::assertEquals($expected, $body['settings']);
@@ -256,6 +259,9 @@ final class UiApiTest extends BundlesTestCase
         yield 'floor over 100' => ['settings', ['mem_floor_pct' => 101], 'settings.mem_floor_pct: expected at most 100, got 101'];
         yield 'unknown project' => ['settings', ['projects' => ['*', 'nope']], 'settings.projects: no project named "nope"'];
         yield 'a way to go off that there isn\'t' => ['settings', ['power_off' => 'hibernate'], 'settings.power_off: expected one of off|sleep, got "hibernate"'];
+        yield 'off after no time' => ['settings', ['off_after_min' => 0], 'settings.off_after_min: expected at least 1, got 0'];
+        yield 'bad start times' => ['settings', ['starts' => '8 pm'], 'settings.starts: expected times like "08:00, 22:00", or "every 6 h" (1 to 168), got "8 pm"'];
+        yield 'bad zone' => ['settings', ['starts' => '08:00', 'starts_zone' => 'Mars'], 'settings.starts_zone: not a time zone: "Mars"'];
         yield 'off until nothing' => ['power-off', [], 'power_off.until: missing'];
         yield 'off until a bad time' => ['power-off', ['until' => '22:00'], 'power_off.until: expected a UTC time like 2026-12-05T12:00:00Z, got "22:00"'];
         yield 'power_off as a plain command' => ['command', ['kind' => 'power_off'], 'command.kind: power_off is not sent by hand'];
@@ -328,6 +334,37 @@ final class UiApiTest extends BundlesTestCase
         $refused('mac is off');
         $shown = (array) ((array) Json::decodeObject($this->state()->body())['clients'])[0];
         self::assertSame(['off', $until['until']], [$shown['state'], $shown['off_until']]);
+
+        // A new run says who is off, if it could play it
+        $clients->setInfo($id, Fixtures::info(), '0.1.0');
+        $this->enroll('other');
+        [$status, $body] = $this->post('runs', ['project' => 'robinson', 'seeds' => '1']);
+        self::assertSame([200, ['mac' => $until['until']]], [$status, $body['off'] ?? $body]);
+        self::assertSame([], $this->post('runs', ['project' => 'robinson', 'seeds' => '2', 'clients' => ['other']])[1]['off']);
+    }
+
+    /** @phpstan-impure */
+    private function autoOff(int $id): mixed
+    {
+        return Json::decodeObject($this->app->handle(new Request('GET', "/api/ui/clients/{$id}", [], []))->body())['auto_off'];
+    }
+
+    public function testTheClientPageSaysWhenItSwitchesItselfOff(): void
+    {
+        $id = $this->enroll('mac');
+        self::assertNull($this->autoOff($id));
+        $this->post("clients/{$id}/settings", ['off_after_min' => 15, 'starts' => '22:00']);
+        $plan = (array) $this->autoOff($id);
+        self::assertSame([null, 'its settings don’t say how it goes off'], [$plan['off_at'], $plan['stays_on']]);
+        self::assertSame('2026-12-05T22:00:00Z', $plan['next_start']);
+        $this->post("clients/{$id}/settings", ['power_off' => 'off', 'paused' => false]);
+        (new Clients($this->store))->setInfo($id, ['power' => 'ready'], '0.1.0');
+        (new ClientPower($this->store))->setCameBack($id, PowerMode::Off, true);
+        $client = (new Clients($this->store))->get($id);
+        self::assertNotNull($client);
+        (new Heartbeats($this->store, $this->clock))->receive($client, HeartbeatRequest::fromArray(['held' => [], 'running' => [], 'events' => [], 'state' => 'idle', 'logins' => 0] + Fixtures::heartbeat()));
+        $plan = (array) $this->autoOff($id);
+        self::assertSame([Time::format($this->clock->now()->modify('+30 minutes')), null], [$plan['off_at'], $plan['stays_on']]);
     }
 
     public function testUpdateSendsTheTargetOrTheVersionAskedFor(): void

@@ -26,7 +26,7 @@ address), `ServerCli` (`bin/botfarm-server start|stop|status|install-launchd|uni
 serve|tick`), `Caffeinate`, `Launchd`; `Notify` interface; `/` placeholder; D-BF-11 extended to
 sleep, §4.4 and §4.7 updated). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11). Q-BF-11 answered 2026-12-06. The **Milestone 1** check with Pavel (§12) was done before E5. (G5 goes with J.)
 
-**Current position:** H2 is built: `agent/install/install.sh`, the systemd user unit, `GET /install.sh` and `/install/release/…` (§9.2, *As built (H2)*; §4.3 gained the second). It works on `dell` (WSL, not a clean distro); clients use the Mac's Tailscale address now, not its name. H3 is dropped (Pavel, 2026-12-24): `dell` runs Ubuntu of its own instead of WSL (`doc/NETWORK.md` §6). H4 is postponed too (Pavel, 2026-12-24): he doesn't want the bot to run on the Mac. J1 is built (§10, *As built (J1)*), and waits for Pavel's checks: a night run from the dashboard on `dell`, and the mapped notes. J1b (51st State) is built too. J2 (Robinson) is built (§10, *As built (J2)*), and waits for Pavel: a push of this repo before Robinson's (its CI clones the kit from here), and the mapped notes. J3 is built: `doc/ADDING_A_PROJECT.md` (§10, *As built (J3)*), and waits for Pavel to read it. J3c (Bomb Busters) is built (§10, *As built (J3c)*), and waits for Pavel: a night run. H6 is built (§9.3, *As built (H6)*), and waits for Pavel: publish the agent, run the installer again on `lenovo`, `dell` and `msi`, and switch each off from its page. H5 is built (§9.3, *As built (H5)*), and done: `lenovo` and `dell` came back by themselves twice, and so did `msi` from sleep (2026-12-25). J3b (Trickerion and Andromeda's Edge: their scripts stay): Trickerion is built (§10, *As built (J3b, Trickerion)*), and waits for Pavel's commit there; Andromeda's Edge is done by Pavel with Claude there. The last step of BF is J5: the bot goes into kw-boilerplate. It is planned (§10, *J5*; four commits). J5a (the example game ends), J5b (the bot, `tools/bot/`) and J5c (`botfarm.json`, the commands, the texts) are built in kw-boilerplate (`128787b`), and J5d is done: the proof on a real client, and `farm project remove`, which deleted its trial project. J5 is complete. Before H2, H1 is built; its spike passed (a WSL restart, a Windows reboot, 11 min and a night of sleep) (§9.1, `doc/NETWORK.md` §5): `botfarm-server doctor`, `doc/NETWORK.md`, the heartbeat's `time` (§4.3). Before it, G4 is built: `farm cluster replay` and the cluster page's Replays panel (§10, *As built (G4)*; §4.7 gained `jobs.env`, migration 004; §4.9 gained `replays` and the command). Publish the agent before the first replay. Pavel's check is still to do: a real replay with an agent. Still to do from before: G3's check (notes and a merge from the page), F5's (`kill -9` of an agent) and F4's (changing max workers with a real agent).
+**Current position:** H2 is built: `agent/install/install.sh`, the systemd user unit, `GET /install.sh` and `/install/release/…` (§9.2, *As built (H2)*; §4.3 gained the second). It works on `dell` (WSL, not a clean distro); clients use the Mac's Tailscale address now, not its name. H3 is dropped (Pavel, 2026-12-24): `dell` runs Ubuntu of its own instead of WSL (`doc/NETWORK.md` §6). H4 is postponed too (Pavel, 2026-12-24): he doesn't want the bot to run on the Mac. J1 is built (§10, *As built (J1)*), and waits for Pavel's checks: a night run from the dashboard on `dell`, and the mapped notes. J1b (51st State) is built too. J2 (Robinson) is built (§10, *As built (J2)*), and waits for Pavel: a push of this repo before Robinson's (its CI clones the kit from here), and the mapped notes. J3 is built: `doc/ADDING_A_PROJECT.md` (§10, *As built (J3)*), and waits for Pavel to read it. J3c (Bomb Busters) is built (§10, *As built (J3c)*), and waits for Pavel: a night run. H7 is built (§9.3, *As built (H7)*), and waits for Pavel: restart the server, publish the agent, set the start times, switch each laptop off once from its page, and a week without going to the attic. H6 is built (§9.3, *As built (H6)*), and done: `lenovo`, `dell` and `msi` came back by themselves (2026-12-25). H5 is built (§9.3, *As built (H5)*), and done: `lenovo` and `dell` came back by themselves twice, and so did `msi` from sleep (2026-12-25). J3b (Trickerion and Andromeda's Edge: their scripts stay): Trickerion is built (§10, *As built (J3b, Trickerion)*), and waits for Pavel's commit there; Andromeda's Edge is done by Pavel with Claude there. The last step of BF is J5: the bot goes into kw-boilerplate. It is planned (§10, *J5*; four commits). J5a (the example game ends), J5b (the bot, `tools/bot/`) and J5c (`botfarm.json`, the commands, the texts) are built in kw-boilerplate (`128787b`), and J5d is done: the proof on a real client, and `farm project remove`, which deleted its trial project. J5 is complete. Before H2, H1 is built; its spike passed (a WSL restart, a Windows reboot, 11 min and a night of sleep) (§9.1, `doc/NETWORK.md` §5): `botfarm-server doctor`, `doc/NETWORK.md`, the heartbeat's `time` (§4.3). Before it, G4 is built: `farm cluster replay` and the cluster page's Replays panel (§10, *As built (G4)*; §4.7 gained `jobs.env`, migration 004; §4.9 gained `replays` and the command). Publish the agent before the first replay. Pavel's check is still to do: a real replay with an agent. Still to do from before: G3's check (notes and a merge from the page), F5's (`kill -9` of an agent) and F4's (changing max workers with a real agent).
 
 ---
 
@@ -371,7 +371,7 @@ idempotency key.
 | Endpoint | Body | Reply |
 |---|---|---|
 | `POST /api/agent/enroll` (no bearer; `enroll_token` in body) | `{enroll_token, name, location, hostname, os, arch, wsl: bool, cpus, threads, mem_total_mb, php_version, php_extensions[], mysql_version, agent_version, user?}` | `{client_id, token}` (token shown once, stored hashed) |
-| `POST /api/agent/heartbeat` every 5 s, and once more on stop (the goodbye, below) | `{agent_version, state: "idle\|working\|draining\|updating\|preparing\|memory_paused\|stopping", goodbye?: {reason: "shutdown\|restart\|power_off", until?}, metrics: {cpu_pct, load1, mem_total_mb, mem_avail_mb, swap_total_mb, swap_used_mb, disk_free_mb, php_rss_mb, mysql_rss_mb, workers, host?: {mem_avail_mb, mem_total_mb}}, held: [job ids queued or running], running: [{job, pid, rss_mb, started_at}], projects_ready: [{project, code}], events: [{time, level: "info\|warn\|error", kind, text}], spooled: n, rate_per_min?: number, info?: {…}, time?}` | `{server_time, settings: {max_workers, projects[], paused, mem_floor_pct, offline_buffer_min, batch_size_override?, worker_budget_mb?, auto_update?: bool, power_off?: "off\|sleep"}, commands: [{id, kind, args}], agent_target: {version, sha256} \| null}` |
+| `POST /api/agent/heartbeat` every 5 s, and once more on stop (the goodbye, below) | `{agent_version, state: "idle\|working\|draining\|updating\|preparing\|memory_paused\|stopping", goodbye?: {reason: "shutdown\|restart\|power_off", until?}, metrics: {cpu_pct, load1, mem_total_mb, mem_avail_mb, swap_total_mb, swap_used_mb, disk_free_mb, php_rss_mb, mysql_rss_mb, workers, host?: {mem_avail_mb, mem_total_mb}}, held: [job ids queued or running], running: [{job, pid, rss_mb, started_at}], projects_ready: [{project, code}], events: [{time, level: "info\|warn\|error", kind, text}], spooled: n, rate_per_min?: number, info?: {…}, logins?, time?}` | `{server_time, settings: {max_workers, projects[], paused, mem_floor_pct, offline_buffer_min, batch_size_override?, worker_budget_mb?, auto_update?: bool, power_off?: "off\|sleep"}, commands: [{id, kind, args}], agent_target: {version, sha256} \| null}` |
 | `POST /api/agent/lease` | `{want, projects_ready}` | `{jobs: [{job, run, project, code, name, data, seed, env, batch_size, job_timeout_s, attempt, priority?, weight?}], bundles: {"<project>/<code>": {src: {url, sha256, bytes}, vendor: {url, sha256, bytes}}}}` |
 | `POST /api/agent/results` | `{results: [{job, attempt, status: "pass\|fail\|error\|cancelled", entry?, failure?, error?: {kind: "crash\|timeout\|memory\|setup", text}, peak_mb?, rss_mb?, duration_ms?, finished_at}]}` (batched, up to 200) | `{accepted: [job…], duplicate: [job…], rejected: [{job, reason}]}` |
 | `POST /api/agent/ack` | `{command_ids: [...], outcome: {id: "done\|failed: …"}}` | `{}` |
@@ -396,6 +396,9 @@ is accepted, and it replaces the client's stored info, so §4.5's `requires` che
 installed after enroll. The server must be the newer side: one without `info` refuses the unknown key.
 `power` is `ready` when the computer can go off until a time (`power_off` below), or why it can't; left out where
 the installer didn't allow it (WSL, macOS, a rented server). *(Added in H6; the same rule: the server first.)*
+
+`logins` *(H7)* is how many people are logged in on the computer, at it or through ssh; left out where it can't switch
+itself off, and when it isn't known. A client that leaves it out is never switched off by itself.
 
 `time` is the agent's own clock when it sent the heartbeat (UTC). *(Added in H1.)* The server decides nothing by
 it: `botfarm-server doctor` compares it with the receive time (`last_seen`) and warns over 30 s (§13.9).
@@ -457,6 +460,11 @@ nothing new, sets the clock, says goodbye and goes. It is acked `done` when that
 is a `power_off_failed` event, and the client plays on. `undrain` cancels it. The server sends it only to a client that
 is here, has the setting, reports `power: ready`, and for 3 min to 7 days. The agent refuses a time nearer than 2.5 min,
 so a command delivered twice can't switch it off again.
+
+**Off by itself (H7).** Three more stored settings, the server's own: they are not in the heartbeat's reply.
+`off_after_min` (idle minutes before it is switched off; left out: never), `starts` (when it is to be on again:
+`08:00, 22:00`, or `every 6 h`, counted from when it goes off) and `starts_zone` (the zone of those times, such as
+`Europe/London`; left out: UTC). The server sends the same `power_off` command, by the rules in PLAN.md §9.3.
 
 **Command kinds:** `cancel_jobs {jobs}`, `drain` (finish held jobs, lease nothing), `undrain`,
 `update_agent {version, sha256, mode: "drain|now"}`, `restart_agent`, `flush_spool`,
@@ -621,6 +629,9 @@ CREATE TABLE events     (id INTEGER PRIMARY KEY, client_id INTEGER, run_id TEXT,
 CREATE TABLE metrics    (client_id INTEGER NOT NULL, minute TEXT NOT NULL, cpu_pct REAL, mem_avail_mb INTEGER,
                          swap_used_mb INTEGER, php_rss_mb INTEGER, mysql_rss_mb INTEGER, workers INTEGER,
                          games INTEGER, PRIMARY KEY(client_id, minute));   -- 1-min rollup, 14 days kept
+CREATE TABLE client_power (client_id INTEGER PRIMARY KEY, on_since TEXT /* its last start or waking up */,
+                         idle_since TEXT /* null while it has something to do */,
+                         came_back TEXT NOT NULL /* by its clock: '', 'off', 'sleep' or 'off,sleep' */);
 CREATE TABLE enroll_tokens (token_hash TEXT PRIMARY KEY, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, used_by INTEGER);
 CREATE TABLE releases   (version TEXT PRIMARY KEY, sha256 TEXT NOT NULL, bytes INTEGER NOT NULL, created_at TEXT NOT NULL, note TEXT);
 CREATE TABLE server_meta (key TEXT PRIMARY KEY, value TEXT);   -- started_at, target_agent_version, ui settings
@@ -648,6 +659,8 @@ run's. The lease's `env` (§4.3) and a failure's `env` are then the job's, and o
 environment.
 F5 adds `alerts.state` (`{event, cluster, lost, sent}`: the last ids handled, the clients reported lost, when each alert was
 last sent) and `alerts.off` (a JSON list of the kinds turned off).
+
+**Migration 007** (H7) adds `client_power`: what decides when a client is switched off by itself.
 
 ### 4.8 Wire details (fixed in A2, `common/src/Protocol`)
 
@@ -729,7 +742,7 @@ A sample's `text` is the first 4000 bytes at most. **`cluster note`, `status`, `
 object with `samples` empty: of the cluster changed, for `merge` the one that was merged into, for `split` the new one.
 
 **`farm cluster replay <id> [--code current|<code>] [--failures 1,2] [--clients a,b]`** *(G4)* prints what `farm run` does:
-`{run, games, seeds, code, replaced: [], url}`.
+`{run, games, seeds, code, replaced: [], off: {client: until}, url}`; `off` *(H7)*: the clients that could play it but are switched off.
 
 **`farm failure show <id>`**:
 ```
@@ -1800,6 +1813,19 @@ update under way, not `paused` by hand. Rules so that it can't go wrong quietly:
 - creating a run says which allowed clients are off, and until when.
 
 H6 and H7 change §4.3 (the command, the goodbye, the settings, `info`) and §4.7 if the state is stored.
+
+*As built (H7)*:
+- **The ticker decides** (`Clients\AutoOff`), and sends the same `power_off` as the button, so H6's checks hold here too:
+  the agent sets the clock and reads it back before it goes. The client page says when it will go off, or why it stays on.
+- **It has come back by its clock** when its first heartbeat after a `power_off` comes between `until` and 10 min later.
+  This counts for `off` and `sleep` apart, and is forgotten if it comes back later than that. Starts from before H7
+  don't count: each laptop needs one try from its page.
+- **After a start time that finds it on**, it also stays on for 30 min: otherwise it would go off a minute after 22:00.
+- **With a start less than 30 min away** it stays on. A command that failed, or was cancelled with End drain, is tried
+  again after 30 min.
+- **The start times are in the zone of the browser that set them**, so 08:00 stays 08:00 when the clocks change.
+- **Logins** come from `loginctl list-sessions`, not `who`, which prints nothing on these laptops even during an ssh session.
+- **Nothing wakes a client early:** games queued while it is off wait for its start, or are played by the others.
 
 ---
 

@@ -262,7 +262,7 @@ final class UiApi
     {
         return Response::json([
             'run' => $created->run->id, 'games' => $created->run->total, 'seeds' => $created->run->seeds,
-            'code' => $created->code, 'replaced' => $created->replaced,
+            'code' => $created->code, 'replaced' => $created->replaced, 'off' => (object) $created->off,
         ]);
     }
 

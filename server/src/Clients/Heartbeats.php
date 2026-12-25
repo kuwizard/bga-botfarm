@@ -7,15 +7,19 @@ namespace Botfarm\Server\Clients;
 use Botfarm\Common\Clock;
 use Botfarm\Common\Protocol\AgentTarget;
 use Botfarm\Common\Protocol\ClientSettings;
+use Botfarm\Common\Protocol\CommandKind;
 use Botfarm\Common\Protocol\EventLevel;
 use Botfarm\Common\Protocol\GoodbyeReason;
 use Botfarm\Common\Protocol\HeartbeatRequest;
 use Botfarm\Common\Protocol\HeartbeatResponse;
+use Botfarm\Common\Protocol\PowerMode;
 use Botfarm\Common\Protocol\ProtocolException;
 use Botfarm\Common\Time;
 use Botfarm\Server\Projects\Manifest;
 use Botfarm\Server\Scheduler\ProjectRules;
+use Botfarm\Server\Store\ClientPower;
 use Botfarm\Server\Store\Clients;
+use Botfarm\Server\Store\Commands;
 use Botfarm\Server\Store\Events;
 use Botfarm\Server\Store\Jobs;
 use Botfarm\Server\Store\Meta;
@@ -25,6 +29,7 @@ use Botfarm\Server\Store\Record\Client;
 use Botfarm\Server\Store\Releases;
 use Botfarm\Server\Store\Store;
 use Botfarm\Server\Store\StoreException;
+use Botfarm\Server\Ui\Sync;
 
 /**
  * `/heartbeat` (§4.3, B3), every 5 s from each agent, and the goodbye, its last one.
@@ -40,6 +45,9 @@ final class Heartbeats
     /** §4.3: a `restart` goodbye shows the client `restarting` for up to 2 min. */
     public const int RESTART_GRACE_S = 120;
 
+    /** H7: two clocks may differ by this much when a client comes back at its time. */
+    private const int EARLY_S = 30;
+
     /** `server_meta` key of the agent version clients should run (§7.7). */
     public const string TARGET_KEY = 'target_agent_version';
 
@@ -50,6 +58,7 @@ final class Heartbeats
     private readonly Meta $meta;
     private readonly Releases $releases;
     private readonly CommandDelivery $commands;
+    private readonly ClientPower $power;
 
     public function __construct(private readonly Store $store, private readonly Clock $clock)
     {
@@ -60,6 +69,7 @@ final class Heartbeats
         $this->meta = new Meta($store);
         $this->releases = new Releases($store);
         $this->commands = new CommandDelivery($store);
+        $this->power = new ClientPower($store);
     }
 
     public function receive(Client $client, HeartbeatRequest $heartbeat): HeartbeatResponse
@@ -77,6 +87,10 @@ final class Heartbeats
             $this->clients->recordHeartbeat($client->id, $now, $stored, $heartbeat->agentVersion);
             if ($heartbeat->info !== null) {
                 $this->clients->setInfo($client->id, $heartbeat->info->toArray(), $heartbeat->agentVersion);
+            }
+
+            if ($reason === null) {
+                $this->noteStart($client, $heartbeat, $now);
             }
 
             $m = $heartbeat->metrics;
@@ -112,6 +126,40 @@ final class Heartbeats
                 $this->agentTarget(),
             );
         });
+    }
+
+    /**
+     * H7: remembers when the client started or woke up, and whether its clock brought it back from `power_off`.
+     *
+     * @param Client $client as it was before this heartbeat
+     */
+    private function noteStart(Client $client, HeartbeatRequest $heartbeat, \DateTimeImmutable $now): void
+    {
+        $goodbye = $client->lastHeartbeat['goodbye'] ?? null;
+        $goodbye = is_array($goodbye) ? $goodbye : [];
+        $reason = $goodbye['reason'] ?? null;
+        // `info` comes with an agent's first heartbeat, also after its own restart, which is no start of the computer
+        $started = $reason === null ? $heartbeat->info !== null : $reason !== GoodbyeReason::Restart->value;
+        if (!$started && $this->power->get($client->id)['on_since'] !== null) {
+            return;
+        }
+        $this->power->started($client->id, $now);
+        $until = $goodbye['until'] ?? null;
+        if (!is_string($until) || !Time::isValid($until)) {
+            return;
+        }
+        $mode = (new Commands($this->store))->lastOfKind($client->id, CommandKind::PowerOff->value)?->args['mode'] ?? null;
+        $mode = PowerMode::tryFrom(is_string($mode) ? $mode : '');
+        $late = $now->getTimestamp() - Time::parse($until)->getTimestamp();
+        if ($mode === null || $late < -self::EARLY_S) {
+            return; // before its time: somebody pressed the button, which says nothing about the clock
+        }
+        if ($late <= ClientStatus::BACK_GRACE_S) {
+            $this->power->setCameBack($client->id, $mode, true);
+        } elseif (Sync::serverStart($this->meta, $now)->getTimestamp() < Time::parse($until)->getTimestamp()) {
+            // Not when the Mac slept meanwhile: it may have been on, with nobody to tell
+            $this->power->setCameBack($client->id, $mode, false);
+        }
     }
 
     private function settings(Client $client): ClientSettings
