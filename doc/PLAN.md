@@ -617,6 +617,8 @@ for games in vain, which means that it has all it will get.
 **Migration 003** (G1) makes `signatures` per project: the games share their harness, so two projects can have the same
 signature.
 **Migration 005** (J5d) adds the index `results_failure(failure_id)`: without it `farm project remove` reads every result for each failure it deletes.
+**Migration 006** adds the partial index `results_unexported(job_id) WHERE exported_at IS NULL`: without it the export reads every result ever stored,
+once per project on every tick, under the write lock.
 **Migration 004** (G4) adds `jobs.env`: a replay run's games have each their own environment, which counts instead of the
 run's. The lease's `env` (§4.3) and a failure's `env` are then the job's, and one worker process gets only games of one
 environment.

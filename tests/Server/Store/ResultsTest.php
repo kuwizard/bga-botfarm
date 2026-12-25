@@ -66,6 +66,16 @@ final class ResultsTest extends StoreTestCase
         self::assertSame('2026-12-05T12:00:05Z', Time::format($this->results->get(1)->exportedAt ?? $this->clock->now()->modify('-1 day')));
     }
 
+    /** The ticker asks every 5 s under the write lock: reading every result for it would hold up the agents. */
+    public function testLookingForUnexportedResultsUsesTheIndex(): void
+    {
+        // The query of Results::unexportedOf()
+        $plan = $this->store->all('EXPLAIN QUERY PLAN SELECT r.* FROM results r JOIN jobs j ON j.id = r.job_id JOIN runs u ON u.id = j.run_id
+             WHERE u.project_id = 1 AND r.exported_at IS NULL ORDER BY r.job_id LIMIT 500');
+
+        self::assertStringContainsString('results_unexported', implode(' ', array_map(static fn(array $r): string => is_string($r['detail']) ? $r['detail'] : '', $plan)));
+    }
+
     public function testDuplicates(): void
     {
         $id = $this->results->addDuplicate(1, $this->client, ResultStatus::Fail, ['seed' => 1, 'result' => 'fail'], true, $this->clock->now());
