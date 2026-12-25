@@ -197,6 +197,20 @@ final class UiApiTest extends BundlesTestCase
         self::assertSame(409, $this->post("{$path}/clients", ['clients' => ['nobody']])[0]);
     }
 
+    public function testIncludeAndExclude(): void
+    {
+        $this->enroll('mac');
+        $this->enroll('attic');
+        $this->post('runs', ['project' => 'nemesis']);
+        $path = 'runs/' . self::RUN;
+
+        self::assertSame(['attic'], $this->post("{$path}/exclude", ['client' => 'mac'])[1]['clients']);
+        [$status, $body] = $this->post("{$path}/exclude", ['client' => 'attic']);
+        self::assertSame([409, 'Cannot exclude attic from ' . self::RUN . ': no other client could play it'], [$status, $body['message']]);
+        self::assertSame(['attic', 'mac'], $this->post("{$path}/include", ['client' => 'mac'])[1]['clients']);
+        self::assertSame(400, $this->post("{$path}/include", [])[0]);
+    }
+
     public function testRestartOnCurrent(): void
     {
         $this->post('runs', ['project' => 'nemesis', 'seeds' => '4-5', 'note' => 'again']);
@@ -429,7 +443,7 @@ final class UiApiTest extends BundlesTestCase
         self::assertSame([$run], Json::decodeObject($first->body())['active']);
         self::assertSame([304, ''], [$get($run, $etag)->status, $get($run, $etag)->body()]);
 
-        $this->enroll('mac');
+        $this->register('other', $this->repo);
         self::assertSame(304, $get($run, $etag)->status, 'not this run\'s business');
         $this->post("runs/{$run}/pause");
         self::assertSame(200, $get($run, $etag)->status);

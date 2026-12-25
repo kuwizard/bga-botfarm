@@ -185,7 +185,8 @@ pending ──lease──▶ leased(client, attempt, lease_until)
    ▲                  │ result pass/fail ─────────▶ done
    │                  │ result error (crash|timeout|setup) ─▶ attempt < 3 ? pending : error
    │                  │ result error (memory)  ─▶ pending (doesn't count as an attempt; logged)
-   │                  │ result cancelled ─────────▶ cancelled
+   │                  │ result cancelled ─────────▶ run being stopped ? cancelled : pending
+   ├── taken back (§4.5 step 7) ◀──┤
    └── lease expired (client lost) ◀──┘
 ```
 - A heartbeat's `held` list extends `lease_until = now + 5 min` for each job it names.
@@ -246,6 +247,14 @@ On `lease {want}` from client C:
    Mac may be open with no network: every client then looks lost, but is playing. It ends by the
    button, or once the Mac has slept or lost every client and has then heard from clients for 10 min
    without a break. `started_at` becomes that moment, so clients get D-BF-11's 2 min to re-send `held`.
+7. **Changing an active run's clients** (Pavel, 2026-12-25). At once, games go back to `pending`
+   (`attempt` unchanged) and `cancel_jobs` goes to their holder: all of a client that may not play the
+   run any more, and what is above step 5's cap (step 4's, with offline hours) of one that may. So a
+   client that joins finds games, though the others held them all. The latest ids go first. Batches
+   being played stay and finish, going by the last heartbeat's `running` and the batch size; of an
+   excluded client that is gone, everything is taken. One that may play but is gone, paused or draining
+   keeps what it holds. The last client that could play the run by step 1 (online or not) can't be
+   excluded, and one that couldn't can't be included.
 
 ### 4.6 A structured failure
 
@@ -399,7 +408,8 @@ Details §4.2–§4.3 leave open, as the DTOs implement them:
   pass or fail re-sent by the client whose result was accepted isn't stored again. Otherwise it is
   `accepted`; both mean the agent can drop it. An `error` moves the job only when it comes from
   the job's current lease (that client, that attempt); otherwise it is only logged, once however
-  often it is re-sent. A `cancelled` likewise. A job that would go back to `pending` in a
+  often it is re-sent. A `cancelled` likewise; it ends the job only in a run being stopped, and
+  re-queues it in any other (§4.5 step 7). A job that would go back to `pending` in a
   `stopping` run is `cancelled` instead. A job's `finished_at` is the result's (the agent's time);
   `received_at` is the server's.
 

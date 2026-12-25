@@ -19,6 +19,7 @@ use Botfarm\Server\Ui\Template;
   <div id="details" hidden>
     <section aria-labelledby="clients-title">
       <h2 id="clients-title">Clients</h2>
+      <div id="players"></div>
       <div id="clients"></div>
     </section>
     <section aria-labelledby="tallies-title">

@@ -24,6 +24,18 @@ export function clients(data) {
   </table></div>`;
 }
 
+/** Who plays an active run, with the buttons that change it; nothing for one that ended. */
+export function players(data) {
+  const { players: all, run } = data;
+  const button = (action, label, p) => html`<button type="button" data-action="${action}" data-run="${run.id}" data-client="${p.client}">${label}</button>`;
+  const isLast = (p) => !all.some((o) => o.client !== p.client && o.plays && o.why_not === null);
+  const reason = (p) => (p.why_not !== null ? `can’t play it: ${p.why_not}` : p.plays && isLast(p) ? 'the only one that can play it' : null);
+  return html`${all.length > 0 && html`<ul class="players">${all.map((p) => html`<li class="${!p.plays && 'out'}">
+    <b>${p.client}</b> <span>${[p.plays ? 'plays' : 'doesn’t play', p.state, reason(p)].filter(Boolean).join(', ')}</span>
+    ${p.plays ? !isLast(p) && button('exclude', 'Exclude', p) : p.why_not === null && button('include', 'Include', p)}</li>`)}</ul>
+  <p class="hint">An excluded client ends the games it is playing. The rest it holds go to the others.</p>`}`;
+}
+
 // ---- Tallies
 
 /** `1 ×12, 2 ×40`, as `composer bot-report` prints it */

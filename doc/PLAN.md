@@ -456,7 +456,8 @@ pending ──lease──▶ leased(client, attempt, lease_until)
    ▲                  │ result pass/fail ─────────▶ done
    │                  │ result error (crash|timeout|setup) ─▶ attempt < 3 ? pending : error
    │                  │ result error (memory)  ─▶ pending (doesn't count as an attempt; logged)
-   │                  │ result cancelled ─────────▶ cancelled
+   │                  │ result cancelled ─────────▶ run being stopped ? cancelled : pending
+   ├── taken back (§4.5 step 7) ◀──┤
    └── lease expired (client lost) ◀──┘
 ```
 - A heartbeat's `held` list extends `lease_until = now + 5 min` for each job it names.
@@ -517,6 +518,14 @@ On `lease {want}` from client C:
    Mac may be open with no network: every client then looks lost, but is playing. It ends by the
    button, or once the Mac has slept or lost every client and has then heard from clients for 10 min
    without a break. `started_at` becomes that moment, so clients get D-BF-11's 2 min to re-send `held`.
+7. **Changing an active run's clients** (Pavel, 2026-12-25). At once, games go back to `pending`
+   (`attempt` unchanged) and `cancel_jobs` goes to their holder: all of a client that may not play the
+   run any more, and what is above step 5's cap (step 4's, with offline hours) of one that may. So a
+   client that joins finds games, though the others held them all. The latest ids go first. Batches
+   being played stay and finish, going by the last heartbeat's `running` and the batch size; of an
+   excluded client that is gone, everything is taken. One that may play but is gone, paused or draining
+   keeps what it holds. The last client that could play the run by step 1 (online or not) can't be
+   excluded, and one that couldn't can't be included.
 
 ### 4.6 A structured failure
 
@@ -670,7 +679,8 @@ Details §4.2–§4.3 leave open, as the DTOs implement them:
   pass or fail re-sent by the client whose result was accepted isn't stored again. Otherwise it is
   `accepted`; both mean the agent can drop it. An `error` moves the job only when it comes from
   the job's current lease (that client, that attempt); otherwise it is only logged, once however
-  often it is re-sent. A `cancelled` likewise. A job that would go back to `pending` in a
+  often it is re-sent. A `cancelled` likewise; it ends the job only in a run being stopped, and
+  re-queues it in any other (§4.5 step 7). A job that would go back to `pending` in a
   `stopping` run is `cancelled` instead. A job's `finished_at` is the result's (the agent's time);
   `received_at` is the server's.
 
@@ -1366,7 +1376,7 @@ phone). Load the `frontend-design` skill before F2.
   
   ETag is the max of change counters kept in `server_meta`, bumped on writes.
 - Actions are `POST /api/ui/...`:
-  - runs: `runs/{id}/stop|pause|resume|priority|clients`, `runs/{id}/restart-on-current` (C3
+  - runs: `runs/{id}/stop|pause|resume|priority|clients|include|exclude`, `runs/{id}/restart-on-current` (C3
     `--replace` with the same seeds and settings, on a new snapshot), `runs` (create: the same
     fields as `farm run`);
   - clients: `clients/{id}/settings`, `clients/{id}/command` (`drain|undrain|restart_agent|flush_spool|purge_workspace|restart_mysql|collect_diagnostics`),
@@ -1403,7 +1413,7 @@ phone). Load the `frontend-design` skill before F2.
   `ui.changes` is raised by SQL triggers (migration 002), so no writer can forget it. The ETag also hashes what
   time alone changes: each client's status, and the minute (rates, sparklines).
 - **Run ids are two path segments**: `POST /api/ui/runs/<project>/<time>/stop`. Bodies: `priority {priority}`,
-  `clients {clients: [names]|null}`, `runs {project, seeds?, env?, only?, clients?, priority?, weight?,
+  `clients {clients: [names]|null}`, `include {client}`, `exclude {client}`, `runs {project, seeds?, env?, only?, clients?, priority?, weight?,
   offline_hours?, replace?, note?}`, `settings` (only the keys to change), `command {kind, project?}` (`project` for
   `purge_workspace`), `update {version?, mode?}` (default: the target, `drain`), `agent/target {version|null}`. The
   rest need no body. A bad field is 400, something that doesn't apply is 409 `refused` with the CLI's message.
@@ -1468,6 +1478,7 @@ phone). Load the `frontend-design` skill before F2.
   ```
   {server: {time}, run: {as in the state, with all its clusters}, active: [ids of the project's active runs],
    clients: [{client, pass, fail, errors, games_per_min, mean_ms, peak_rss_mb}],
+   players: [{client, state, plays, why_not: text|null}] (every enrolled client; empty once the run ends or is stopping),
    tallies: {keys[], seeds, groups: [{label: null = all games, games, failed, counts: [[[value, games]]] per key}]},
    failures: [{key, cluster: {id, status}|null, title, message, count, games: [{id, name, message, client}]}],
    errors: {total, latest: [{id, name, client, attempt, kind, at, text}]},
@@ -1484,6 +1495,9 @@ phone). Load the `frontend-design` skill before F2.
 - The histogram's last bar takes the longest 1 % of games when they would flatten the rest.
 - `assets/page.js` has what pages share (drawing, polling, toasts, a run's buttons): F4 starts from it.
 - "Restart on current code" opens the new run's page.
+- **Include and Exclude** (2026-12-25, §4.5 step 7): a button per client while the run is active, and
+  `farm include|exclude <run> <client>`. Excluding from a run that any client may play leaves a list of the others,
+  so a client enrolled later isn't in it.
 - Measured: the biggest run in the history (7,336 games) takes 81 ms.
 
 **F4 · Client page** (`/clients/{id}`):

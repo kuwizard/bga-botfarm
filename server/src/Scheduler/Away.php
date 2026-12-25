@@ -92,6 +92,14 @@ final class Away
         }
     }
 
+    /** There may be games again for clients that asked in vain: who may play a run was changed. */
+    public function askAgain(): void
+    {
+        foreach (array_keys($this->meta->withPrefix(self::TOOK)) as $key) {
+            $this->meta->delete($key);
+        }
+    }
+
     /**
      * Called by each tick.
      *

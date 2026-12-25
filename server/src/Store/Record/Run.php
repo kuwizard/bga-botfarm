@@ -44,6 +44,12 @@ final readonly class Run
         return str_starts_with($this->origin ?? '', self::REPLAY);
     }
 
+    /** Whether the client is among those allowed to play it. */
+    public function isFor(string $client): bool
+    {
+        return $this->clients === null || in_array($client, $this->clients, true);
+    }
+
     /** @param array<string, mixed> $row */
     public static function fromRow(array $row): self
     {

@@ -320,12 +320,25 @@ final class ResultIngestTest extends SchedulerTestCase
         self::assertCount(1, $this->results->errors(1));
     }
 
+    /** Its client was taken out of the run and put back before `cancel_jobs` reached it: the game is still wanted. */
+    public function testCancelledInARunNotBeingStoppedGoesBackToTheQueue(): void
+    {
+        $this->makeRun('nemesis', 1);
+        $laptop = $this->agent('attic-laptop');
+        $this->leaseIds($laptop, 1);
+
+        self::assertSame([1], $this->send($laptop, $this->wire(1, 'cancelled'))->accepted);
+
+        self::assertSame([JobState::Pending, 1], [$this->job(1)->state, $this->job(1)->attempt]);
+    }
+
     public function testCancelledFromTheHolderEndsTheJob(): void
     {
-        $this->makeRun('nemesis', 2);
+        $run = $this->makeRun('nemesis', 2);
         $laptop = $this->agent('attic-laptop');
         $abroad = $this->agent('abroad');
         $this->leaseIds($laptop, 2);
+        $this->lifecycle->stop($run, $this->clock->now());
 
         $reply = $this->send($laptop, $this->wire(1, 'cancelled'));
         self::assertSame([1], $reply->accepted);
@@ -338,9 +351,10 @@ final class ResultIngestTest extends SchedulerTestCase
 
     public function testAGameResultForACancelledOrErrorJobIsStillTaken(): void
     {
-        $this->makeRun('nemesis', 1);
+        $run = $this->makeRun('nemesis', 1);
         $laptop = $this->agent('attic-laptop');
         $this->leaseIds($laptop, 1);
+        $this->lifecycle->stop($run, $this->clock->now());
         $this->send($laptop, $this->wire(1, 'cancelled'));
 
         self::assertSame([1], $this->send($laptop, $this->wire(1, 'fail'))->accepted, 'a game played is worth keeping');

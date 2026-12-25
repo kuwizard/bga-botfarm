@@ -6,6 +6,7 @@ namespace Botfarm\Tests\Server\Cli;
 
 use Botfarm\Common\Json;
 use Botfarm\Server\Cli\Farm;
+use Botfarm\Server\Clients\Enrollment;
 use Botfarm\Server\Store\Clients;
 use Botfarm\Tests\Server\Bundles\BundlesTestCase;
 use Botfarm\Tests\Server\Runs\FakeLister;
@@ -107,6 +108,19 @@ final class FarmRunTest extends BundlesTestCase
         self::assertSame(['run' => 'nemesis/20261205-120000', 'status' => 'stopped'], Json::decodeObject($out));
     }
 
+    public function testIncludeExclude(): void
+    {
+        foreach (['mac', 'attic'] as $name) {
+            (new Clients($this->store))->add($name, null, hash('sha256', $name), ['threads' => 4], Enrollment::DEFAULT_SETTINGS, $this->clock->now());
+        }
+        $this->farm(['run', 'nemesis']);
+        $run = 'nemesis/20261205-120000';
+
+        self::assertSame([0, "{$run} is played by attic\n", ''], $this->farm(['exclude', $run, 'mac']));
+        [, $out] = $this->farm(['include', $run, 'mac', '--json']);
+        self::assertSame(['run' => $run, 'status' => 'queued', 'clients' => ['attic', 'mac']], Json::decodeObject($out));
+    }
+
     /** @return iterable<string, array{list<string>, string}> */
     public static function failures(): iterable
     {
@@ -137,6 +151,8 @@ final class FarmRunTest extends BundlesTestCase
         yield 'bad priority' => [['run', 'nemesis', '--priority', '1.5'], '--priority must be a whole number, got "1.5"'];
         yield 'bad weight' => [['run', 'nemesis', '--weight', 'heavy'], '--weight must be a number, got "heavy"'];
         yield 'stop without a run' => [['stop'], 'stop needs a run id'];
+        yield 'include without a client' => [['include', 'nemesis/1'], 'include needs a run id and a client'];
+        yield 'exclude with an option for a client' => [['exclude', 'nemesis/1', '--json'], 'exclude needs a run id and a client'];
         yield 'pause with an option first' => [['pause', '--json'], 'pause needs a run id'];
         yield 'resume with a stray argument' => [['resume', 'nemesis/1', 'extra'], 'Unexpected argument: extra'];
     }

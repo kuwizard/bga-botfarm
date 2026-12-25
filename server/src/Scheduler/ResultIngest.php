@@ -48,7 +48,9 @@ use Botfarm\Server\Store\StoreException;
  * - An **error** is logged in `job_errors` (once, however often it is re-sent). It moves the job
  *   only when it comes from the job's current lease: crash, timeout and setup count as attempts
  *   (`pending` again, or `error` on the third); memory doesn't (§4.4, §13.4).
- * - **cancelled** from the current lease ends the job; from anyone else it changes nothing.
+ * - **cancelled** from the current lease ends the job when its run is being stopped. In any other run the
+ *   game is still wanted, and goes back to `pending`: the `cancel_jobs` was for an older lease (a
+ *   client taken out of the run and put back at once). From anyone else it changes nothing.
  * - **Rejected**: an unknown job, an attempt never leased, or an entry for another seed (§13.1).
  *
  * `finished_at` is the agent's own time (the result may have waited in its spool);
@@ -102,7 +104,7 @@ final class ResultIngest
                 $isDuplicate = match ($result->status) {
                     ResultStatus::Pass, ResultStatus::Fail => $this->game($client, $job, $run, $result, $now),
                     ResultStatus::Error => $this->error($client, $job, $run, $result, $now),
-                    ResultStatus::Cancelled => $this->cancelled($client, $job, $result),
+                    ResultStatus::Cancelled => $this->cancelled($client, $job, $run, $result),
                 };
                 if ($isDuplicate) {
                     $duplicate[] = $result->job;
@@ -205,10 +207,10 @@ final class ResultIngest
     }
 
     /** @return bool whether it is a duplicate (the job was done already) */
-    private function cancelled(Client $client, Job $job, JobResult $result): bool
+    private function cancelled(Client $client, Job $job, Run $run, JobResult $result): bool
     {
         if ($this->isCurrent($client, $job, $result)) {
-            $this->jobs->setState([$job->id], JobState::Cancelled, Time::parse($result->finishedAt));
+            $this->lifecycle->requeue($job, $run->status, countAttempt: true, at: Time::parse($result->finishedAt));
         }
 
         return $job->state === JobState::Done;

@@ -141,6 +141,9 @@ final class UiApi
             $id,
             self::names(Reader::of($r->json(), 'run', ['clients'], strict: true), 'clients', optional: false),
         ));
+        $name = static fn(Request $r): string => Reader::of($r->json(), 'run', ['client'], strict: true)->string('client');
+        $action('include', static fn(string $id, Request $r): Run => $service->includeClient($id, $name($r)));
+        $action('exclude', static fn(string $id, Request $r): Run => $service->excludeClient($id, $name($r)));
         $router->post(self::RUN . '/restart-on-current', Access::Ui, static function (Request $r, array $params) use ($service, $runs): Response {
             $id = self::runId($runs, $params);
 

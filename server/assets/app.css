@@ -177,6 +177,13 @@ td.title { white-space: normal; overflow-wrap: anywhere; min-width: 16rem; width
 /* Run page */
 .hint { font-size: 0.85rem; color: var(--soft); margin-top: 0.4rem; }
 .seeds { display: block; max-height: 6.5em; overflow-y: auto; overflow-wrap: anywhere; }
+#players:not(:empty) { margin-bottom: 0.8rem; }
+.players { list-style: none; background: var(--paper); border-radius: 8px; font-size: 0.9rem; }
+.players li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.1rem 0.7rem; min-height: 2.6rem; padding: 0.3rem 1rem; }
+.players li + li { border-top: 1px solid var(--edge); }
+.players span { color: var(--soft); }
+.players .out b { color: var(--soft); font-weight: 400; }
+.players button { margin-left: auto; }
 .hint .seeds { display: inline-block; vertical-align: top; max-width: 100%; }
 .tallies td:first-child { white-space: normal; min-width: 8rem; }
 td.tally { white-space: normal; min-width: 14rem; font-variant-numeric: tabular-nums; }

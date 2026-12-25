@@ -36,7 +36,9 @@ abstract class BundlesTestCase extends TempDirTestCase
         $this->codes = new Codes($this->store);
         $this->codeBundles = new CodeBundles(new Snapshotter(), new Bundler($this->bundles), $this->codes, $this->clock);
         $this->repo = $this->repoWithVendor();
-        $this->project = $this->register('nemesis', $this->repo, ['bundle' => ['exclude' => ['doc/']]]);
+        $this->project = $this->register('nemesis', $this->repo, [
+            'bundle' => ['exclude' => ['doc/']], 'bot' => ['batch_size' => 10, 'job_timeout_s' => 1800, 'worker_budget_mb' => 300],
+        ]);
     }
 
     /** @param array<string, mixed> $manifest */

@@ -13,7 +13,9 @@ use Botfarm\Server\Bundles\CodeBundles;
 use Botfarm\Server\Bundles\Pruner;
 use Botfarm\Server\Bundles\Snapshotter;
 use Botfarm\Server\Projects\ProjectRegistry;
+use Botfarm\Server\Scheduler\ProjectRules;
 use Botfarm\Server\Scheduler\RunLifecycle;
+use Botfarm\Server\Scheduler\Scheduler;
 use Botfarm\Server\Store\Clients;
 use Botfarm\Server\Store\Codes;
 use Botfarm\Server\Store\Jobs;
@@ -235,7 +237,8 @@ final class RunService
     }
 
     /**
-     * Which clients may play it, from the next lease on; the games already handed out finish.
+     * Which clients may play it. Games held by the others go back to the queue, except those being played
+     * ({@see Scheduler::takeBack()}).
      *
      * @param ?list<string> $clients names; null = any
      * @throws RunError
@@ -244,7 +247,75 @@ final class RunService
     {
         $this->checkClients($clients);
 
-        return $this->change($runId, 'change the clients of', fn(): bool => $this->whileActive($runId, fn() => $this->runs->setClients($runId, $clients)));
+        return $this->changeClients($runId, static fn(): ?array => $clients);
+    }
+
+    /**
+     * One more client for an active run. It gets its share at once, from what the others hold too.
+     *
+     * @throws RunError also when the client could play none of its games
+     */
+    public function includeClient(string $runId, string $name): Run
+    {
+        $this->checkClients([$name]);
+
+        return $this->changeClients($runId, function (Run $run) use ($name): array {
+            if ($run->clients === null || $run->isFor($name)) {
+                throw new RunError("{$name} may play {$run->id} already");
+            }
+            $why = $this->playersOf($run)[$name];
+
+            return $why === null ? [...$run->clients, $name] : throw new RunError("Cannot include {$name} in {$run->id}: {$why}");
+        });
+    }
+
+    /**
+     * One client less for an active run. A run any client may play then names the others, so one enrolled later
+     * isn't among them.
+     *
+     * @throws RunError also when no other client could play it
+     */
+    public function excludeClient(string $runId, string $name): Run
+    {
+        $this->checkClients([$name]);
+
+        return $this->changeClients($runId, function (Run $run) use ($name): array {
+            if (!$run->isFor($name)) {
+                throw new RunError("{$name} doesn't play {$run->id}");
+            }
+            $players = $this->playersOf($run);
+            $others = array_values(array_diff($run->clients ?? array_keys($players), [$name]));
+            if (!array_any($others, static fn(string $other): bool => array_key_exists($other, $players) && $players[$other] === null)) {
+                throw new RunError("Cannot exclude {$name} from {$run->id}: no other client could play it");
+            }
+
+            return $others;
+        });
+    }
+
+    /** @return array<string, ?string> each enrolled client, and why it could not play the run, if so */
+    private function playersOf(Run $run): array
+    {
+        $project = (new Projects($this->store))->get($run->projectId) ?? throw new \LogicException("Run {$run->id} has no project"); // a foreign key
+        $rules = ProjectRules::of($project);
+        $players = [];
+        foreach ($this->clients->all() as $client) {
+            $players[$client->name] = Scheduler::whyNot($client, $project->name, $rules);
+        }
+
+        return $players;
+    }
+
+    /**
+     * @param \Closure(Run): ?list<string> $choose called with the run as it is under the write lock
+     * @throws RunError
+     */
+    private function changeClients(string $runId, \Closure $choose): Run
+    {
+        return $this->change($runId, 'change the clients of', fn(): bool => $this->whileActive($runId, function () use ($runId, $choose): void {
+            $this->runs->setClients($runId, $choose($this->fetch($runId)));
+            (new Scheduler($this->store, $this->clock))->takeBack($runId);
+        }));
     }
 
     /** @param callable(): void $apply */

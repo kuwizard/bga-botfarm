@@ -7,16 +7,20 @@ namespace Botfarm\Server\Ui;
 use Botfarm\Common\Clock;
 use Botfarm\Common\Json;
 use Botfarm\Common\Time;
+use Botfarm\Server\Clients\ClientStatus;
 use Botfarm\Server\Runs\Durations;
 use Botfarm\Server\Runs\RunCommand;
 use Botfarm\Server\Runs\Tallies;
 use Botfarm\Server\Scheduler\ProjectRules;
+use Botfarm\Server\Scheduler\Scheduler;
 use Botfarm\Server\Store\Clients;
 use Botfarm\Server\Store\Clusters;
 use Botfarm\Server\Store\Failures;
 use Botfarm\Server\Store\Jobs;
+use Botfarm\Server\Store\Meta;
 use Botfarm\Server\Store\Metrics;
 use Botfarm\Server\Store\Projects;
+use Botfarm\Server\Store\Record\Client;
 use Botfarm\Server\Store\Record\Project;
 use Botfarm\Server\Store\Record\Run;
 use Botfarm\Server\Store\Results;
@@ -61,6 +65,7 @@ final class RunDetails
             $this->clusters->ofRuns([$run->id]),
             $this->runs->activeIds($run->projectId),
             $this->project($run)->manifest,
+            $this->players($run),
             // The rates and the ETA move with time, until the run ends
             $run->finishedAt === null ? Metrics::minute($this->clock->now()) : null,
         ], 'run etag')), 0, 16);
@@ -93,6 +98,7 @@ final class RunDetails
             // What "Restart on current code" would stop
             'active' => $this->runs->activeIds($run->projectId),
             'clients' => $this->clients($run, $names, $errorCounts),
+            'players' => $this->players($run),
             'tallies' => $tallies->toArray(),
             'failures' => $this->failures($run, $names),
             'errors' => [
@@ -142,6 +148,29 @@ final class RunDetails
                 'peak_rss_mb' => $s['peak_rss_mb'] ?? null,
             ];
         }, array_keys($stats + $errors));
+    }
+
+    /**
+     * Who plays the run and who could, for the Include and Exclude buttons.
+     *
+     * @return list<array{client: string, state: string, plays: bool, why_not: ?string}> none once its clients can't be changed
+     */
+    private function players(Run $run): array
+    {
+        if ($run->finishedAt !== null || $run->status === RunStatus::Stopping) {
+            return [];
+        }
+        $now = $this->clock->now();
+        $startedAt = Sync::serverStart(new Meta($this->store), $now);
+        $project = $this->project($run);
+        $rules = ProjectRules::of($project);
+
+        return array_map(static fn(Client $client): array => [
+            'client' => $client->name,
+            'state' => ClientStatus::of($client, $now, $startedAt)->state->value,
+            'plays' => $run->isFor($client->name),
+            'why_not' => Scheduler::whyNot($client, $project->name, $rules),
+        ], (new Clients($this->store))->all());
     }
 
     /**

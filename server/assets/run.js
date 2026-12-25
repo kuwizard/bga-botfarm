@@ -12,6 +12,7 @@ function render(fresh) {
   data = fresh;
   const at = Date.parse(data.server.time);
   draw($('run'), run(data.run, at, { isPage: true }));
+  draw($('players'), parts.players(data));
   draw($('clients'), parts.clients(data));
   draw($('tallies'), parts.tallies(data));
   drawList($('failures'), parts.failures(data));
@@ -21,8 +22,8 @@ function render(fresh) {
   $('details').hidden = false;
 }
 
-async function act(action) {
-  const answer = await runAction(action, data.run, data.active);
+async function act(action, client) {
+  const answer = await runAction(action, data.run, data.active, client === undefined ? {} : { client });
   // The restarted games are another run, with its own page
   if (action === 'restart-on-current' && answer !== null) location.assign(`/runs/${answer.run}`);
 }
@@ -31,7 +32,7 @@ document.addEventListener('click', (event) => {
   const button = event.target.closest('button[data-action]');
   if (button === null || data === null) return;
   if (button.dataset.action === 'copy') copy($('command'));
-  else if (button.dataset.run !== undefined) act(button.dataset.action);
+  else if (button.dataset.run !== undefined) act(button.dataset.action, button.dataset.client);
 });
 
 start((etag) => fetchRun(id, etag), render);

@@ -87,6 +87,9 @@ final class Farm
               --replace              stop the project's other active runs first
               --note "…"
           stop <run> | pause <run> | resume <run> [--json]
+          include <run> <client> | exclude <run> <client> [--json]
+              One client more or less for an active run. An excluded client ends the games it is playing; the rest
+              it holds go to the others. The last client that could play the run can't be excluded.
 
           export [--json]
               Append the results not exported yet to each project's runs.jsonl now (the ticker does it
@@ -181,6 +184,7 @@ final class Farm
                 'project' => $this->project($args),
                 'run' => $this->startRun($args),
                 'stop', 'pause', 'resume' => $this->change($command, $args),
+                'include', 'exclude' => $this->changeClients($command, $args),
                 'export' => $this->export(self::options($args, [], ['json'])),
                 'import' => $this->import($args),
                 'failures' => $this->failures($args),
@@ -278,6 +282,23 @@ final class Farm
             default => $service->resume($id),
         };
         fwrite($this->out, $json ? Json::encode(['run' => $run->id, 'status' => $run->status->value], 'run') . "\n" : "{$run->id} is {$run->status->value}\n");
+
+        return self::OK;
+    }
+
+    /** @param list<string> $args after `include` or `exclude` */
+    private function changeClients(string $verb, array $args): int
+    {
+        [$id, $client] = [array_shift($args), array_shift($args)];
+        if ($id === null || $client === null || str_starts_with($id, '--') || str_starts_with($client, '--')) {
+            throw new UsageError("{$verb} needs a run id and a client");
+        }
+        $json = isset(self::options($args, [], ['json'])['json']);
+        $service = $this->runService();
+        $run = $verb === 'include' ? $service->includeClient($id, $client) : $service->excludeClient($id, $client);
+        fwrite($this->out, $json
+            ? Json::encode(['run' => $run->id, 'status' => $run->status->value, 'clients' => $run->clients], 'run') . "\n"
+            : "{$run->id} is played by " . implode(', ', $run->clients ?? []) . "\n");
 
         return self::OK;
     }

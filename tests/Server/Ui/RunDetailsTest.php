@@ -52,7 +52,7 @@ final class RunDetailsTest extends SchedulerTestCase
 
         $page = $this->read($id);
 
-        self::assertSame(['server', 'run', 'active', 'clients', 'tallies', 'failures', 'errors', 'durations', 'command'], array_keys($page));
+        self::assertSame(['server', 'run', 'active', 'clients', 'players', 'tallies', 'failures', 'errors', 'durations', 'command'], array_keys($page));
         self::assertIsArray($page['run']);
         self::assertSame([$id, 'queued'], [$page['run']['id'], $page['run']['status']]);
         self::assertSame(['time' => '2026-12-05T12:00:00Z'], $page['server']);
@@ -60,6 +60,27 @@ final class RunDetailsTest extends SchedulerTestCase
             [$id], [], ['keys' => ['round', 'end'], 'seeds' => '', 'groups' => []], [], ['total' => 0, 'latest' => []], null,
             'bin/farm run nemesis --seeds 1-3',
         ], [$page['active'], $page['clients'], $page['tallies'], $page['failures'], $page['errors'], $page['durations'], $page['command']]);
+    }
+
+    public function testWhoPlaysItAndWhoCould(): void
+    {
+        $this->agent('attic-laptop');
+        $this->agent('mac');
+        $this->agent('paused', ['paused' => true]);
+        $id = $this->makeRun('nemesis', 3, ['clients' => ['mac']]);
+
+        self::assertSame([
+            ['client' => 'attic-laptop', 'state' => 'online', 'plays' => false, 'why_not' => null],
+            ['client' => 'mac', 'state' => 'online', 'plays' => true, 'why_not' => null],
+            ['client' => 'paused', 'state' => 'online', 'plays' => false, 'why_not' => 'it is paused'],
+        ], $this->read($id)['players']);
+
+        $before = $this->details->etag($this->getRun($id));
+        $this->clock->advance(20);
+        self::assertNotSame($before, $this->details->etag($this->getRun($id)), 'they are lagging now');
+
+        $this->lifecycle->stop($id, $this->clock->now());
+        self::assertSame([], $this->read($id)['players']);
     }
 
     public function testWhatEachClientDid(): void
@@ -224,11 +245,11 @@ final class RunDetailsTest extends SchedulerTestCase
         $last = $etag();
         self::assertMatchesRegularExpression('/^[0-9a-f]{16}$/D', $last);
         $this->bundledProject('robinson');
-        $this->agent('mac');
         self::assertSame($last, $etag(), 'nothing of this run');
 
         $jobs = [];
         $changes = [
+            'a client that could join' => fn() => $this->agent('mac'),
             'a lease' => function () use ($laptop, &$jobs): void {
                 $jobs = $this->leaseIds($laptop, 5);
             },

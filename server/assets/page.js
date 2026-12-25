@@ -145,16 +145,18 @@ const DONE = {
   stop: (r) => (r.status === 'stopping' ? `Stopping ${r.run}: clients are ending their games` : `Stopped ${r.run}`),
   pause: (r) => `Paused ${r.run}. Games already with clients finish`,
   resume: (r) => `Resumed ${r.run}`,
+  include: (r, { client }) => `${client} plays ${r.run} from now on`,
+  exclude: (r, { client }) => `Excluded ${client} from ${r.run}. It ends the games it is playing`,
   'restart-on-current': created,
 };
 
 /**
  * Asks when the action can't be taken back, does it, and polls.
  *
- * @param run as the state has it @param active the ids of its project's active runs
+ * @param run as the state has it @param active the ids of its project's active runs @param body what the action needs
  * @returns the server's answer, or null when it wasn't done
  */
-export async function runAction(action, run, active) {
+export async function runAction(action, run, active, body = {}) {
   const question = views.confirmation(action, run, active);
   if (question !== null && !(await confirmed(question))) return null;
   busy.add(run.id);
@@ -162,8 +164,8 @@ export async function runAction(action, run, active) {
   if (action === 'restart-on-current') toast(`Bundling ${run.project}’s current code…`);
   let answer = null;
   try {
-    answer = await post(`runs/${run.id}/${action}`);
-    toast(DONE[action](answer));
+    answer = await post(`runs/${run.id}/${action}`, body);
+    toast(DONE[action](answer, body));
   } catch (e) {
     toast(e.message, true);
   }

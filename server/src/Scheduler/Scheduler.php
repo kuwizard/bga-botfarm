@@ -8,19 +8,23 @@ use Botfarm\Common\Clock;
 use Botfarm\Common\Protocol\Bundle;
 use Botfarm\Common\Protocol\BundleFile;
 use Botfarm\Common\Protocol\ClientSettings;
+use Botfarm\Common\Protocol\CommandKind;
 use Botfarm\Common\Protocol\LeasedJob;
 use Botfarm\Common\Protocol\LeaseRequest;
 use Botfarm\Common\Protocol\LeaseResponse;
 use Botfarm\Common\Protocol\ProtocolException;
+use Botfarm\Server\Clients\ClientState;
 use Botfarm\Server\Clients\ClientStatus;
 use Botfarm\Server\Clients\Heartbeats;
 use Botfarm\Server\Store\Codes;
 use Botfarm\Server\Store\Clients;
+use Botfarm\Server\Store\Commands;
 use Botfarm\Server\Store\Jobs;
 use Botfarm\Server\Store\JobState;
 use Botfarm\Server\Store\Meta;
 use Botfarm\Server\Store\Projects;
 use Botfarm\Server\Store\Record\Client;
+use Botfarm\Server\Store\Record\Run;
 use Botfarm\Server\Store\Runs;
 use Botfarm\Server\Store\RunStatus;
 use Botfarm\Server\Store\Store;
@@ -58,6 +62,7 @@ final class Scheduler
     private readonly Projects $projects;
     private readonly Codes $codes;
     private readonly Clients $clients;
+    private readonly Commands $commands;
     private readonly Meta $meta;
     private readonly RunLifecycle $lifecycle;
     private readonly Away $away;
@@ -69,6 +74,7 @@ final class Scheduler
         $this->projects = new Projects($store);
         $this->codes = new Codes($store);
         $this->clients = new Clients($store);
+        $this->commands = new Commands($store);
         $this->meta = new Meta($store);
         $this->lifecycle = new RunLifecycle($store);
         $this->away = new Away($store, $clock);
@@ -96,10 +102,10 @@ final class Scheduler
             foreach ($candidates as $id => $candidate) {
                 if ($candidate->offlineHours !== null) {
                     // Going offline now, a share kept for a computer that is off would never be played
-                    $shares[$id] = $this->share($client, $this->eligible($candidate, $isAway ? $present : $members));
+                    $shares[$id] = $this->share($client, $this->eligible($candidate->run, $candidate->project, $candidate->rules, $isAway ? $present : $members));
                     continue;
                 }
-                $fleet = $this->eligible($candidate, $present);
+                $fleet = $this->eligible($candidate->run, $candidate->project, $candidate->rules, $present);
                 if (array_any($fleet, static fn(Client $member): bool => $member->id !== $client->id)) {
                     $caps[$id] = $this->heldCap($client, $settings, $fleet, $budgets[$id] ?? ['pending' => 0, 'leased' => 0]);
                 }
@@ -218,21 +224,124 @@ final class Scheduler
     }
 
     /**
-     * The members that may play the candidate's run, by step 1's rules.
+     * The members that may play the run, by step 1's rules.
      *
      * @param list<Client> $members
      * @return list<Client>
      */
-    private function eligible(Candidate $candidate, array $members): array
+    private function eligible(Run $run, string $project, ProjectRules $rules, array $members): array
     {
-        return array_values(array_filter($members, static function (Client $member) use ($candidate): bool {
-            $settings = self::settings($member);
+        return array_values(array_filter($members, static fn(Client $member): bool =>
+            $run->isFor($member->name) && self::whyNot($member, $project, $rules) === null));
+    }
 
-            return !$settings->paused && self::workers($member, $settings) > 0
-                && (in_array('*', $settings->projects, true) || in_array($candidate->project, $settings->projects, true))
-                && ($candidate->run->clients === null || in_array($member->name, $candidate->run->clients, true))
-                && $candidate->rules->requires->unmetBy($member->info) === null;
-        }));
+    /** Why the client could play no run of the project, by its settings and what it has installed; null when it could. */
+    public static function whyNot(Client $client, string $project, ProjectRules $rules): ?string
+    {
+        $settings = self::settings($client);
+
+        return match (true) {
+            !in_array('*', $settings->projects, true) && !in_array($project, $settings->projects, true) => "its settings don't allow {$project}",
+            $settings->paused => 'it is paused',
+            self::workers($client, $settings) === 0 => 'its max workers is 0',
+            default => $rules->requires->unmetBy($client->info),
+        };
+    }
+
+    /**
+     * After a change of who may play a run (§4.5 step 7): games held by a client that may not play it any more, or
+     * above what a client may hold now, go back to the queue. A client that had the run for itself holds an hour of
+     * it, so without this one that joins would find nothing to play.
+     *
+     * The batches being played are left to finish: `cancel_jobs` kills a worker with every game of its batch.
+     *
+     * @return list<int> the jobs taken back
+     */
+    public function takeBack(string $runId): array
+    {
+        return $this->store->transaction(function () use ($runId): array {
+            $run = $this->runs->get($runId) ?? throw new StoreException("No run {$runId}");
+            $project = $this->projects->get($run->projectId) ?? throw new StoreException("Run {$runId} has no project");
+            $rules = ProjectRules::of($project);
+            $now = $this->clock->now();
+            if ($this->away->isOn()) {
+                $this->away->askAgain();
+            }
+            $heldBy = $this->jobs->leasedByClient($runId);
+            $count = $this->jobs->leaseBudgetCounts([$runId], 0)[$runId] ?? ['pending' => 0, 'leased' => 0];
+            $members = $this->clients->all();
+            $taken = [];
+            foreach ($members as $client) {
+                $held = $heldBy[$client->id] ?? [];
+                if ($held === []) {
+                    continue;
+                }
+                $cap = $run->isFor($client->name) ? $this->capNow($client, $run, $project->name, $rules, $members, $count, $now) : 0;
+                if ($cap === null || count($held) <= $cap) {
+                    continue;
+                }
+                $ids = array_slice(array_values(array_diff($held, $this->playing($client, $held, $rules, $now))), $cap - count($held));
+                if ($ids === []) {
+                    continue;
+                }
+                // `attempt` stays, as when a lease expires: a result of the old lease is told from one of the next
+                $this->jobs->setState($ids, JobState::Pending);
+                $this->commands->add($client->id, CommandKind::CancelJobs->value, ['jobs' => $ids], $now);
+                $taken = [...$taken, ...$ids];
+            }
+
+            return $taken;
+        });
+    }
+
+    /**
+     * How many games of the run a client that may play it may hold, by the rule its next lease goes by; null = no limit.
+     *
+     * @param list<Client> $members
+     * @param array{pending: int, leased: int, ...} $count
+     */
+    private function capNow(Client $client, Run $run, string $project, ProjectRules $rules, array $members, array $count, \DateTimeImmutable $now): ?int
+    {
+        $here = $this->eligible($run, $project, $rules, $this->present($members, $now));
+        // One that is gone, or only finishing what it has, keeps it: its leases expire if it doesn't come back
+        if (!array_any($here, static fn(Client $member): bool => $member->id === $client->id)) {
+            return null;
+        }
+        $settings = self::settings($client);
+        $isAway = $this->away->isOn();
+        if ($isAway || $run->offlineHours !== null) {
+            $share = $this->share($client, $isAway ? $here : $this->eligible($run, $project, $rules, $members));
+
+            return max(self::workers($client, $settings), (int) ceil(($count['pending'] + $count['leased']) * $share));
+        }
+
+        return count($here) === 1 ? null : $this->heldCap($client, $settings, $here, $count);
+    }
+
+    /**
+     * The games in the client's running batches. A heartbeat names only the game each worker is at; the rest of its
+     * batch are the next ones held. One that started since the heartbeat is missed: it is cancelled, and played elsewhere.
+     *
+     * @param list<int> $held the client's games of one run, by id
+     * @return list<int>
+     */
+    private function playing(Client $client, array $held, ProjectRules $rules, \DateTimeImmutable $now): array
+    {
+        $state = ClientStatus::of($client, $now, Sync::serverStart($this->meta, $now))->state;
+        $running = $client->lastHeartbeat['running'] ?? null;
+        if (!is_array($running) || !in_array($state, [ClientState::Online, ClientState::Lagging], true)) {
+            return [];
+        }
+        $batchSize = self::settings($client)->batchSizeOverride ?? $rules->batchSize;
+        $playing = [];
+        foreach ($running as $game) {
+            $at = is_array($game) ? array_search($game['job'] ?? null, $held, true) : false;
+            if ($at !== false) {
+                $playing = [...$playing, ...array_slice($held, $at, $batchSize)];
+            }
+        }
+
+        return array_values(array_unique($playing));
     }
 
     /**
@@ -311,7 +420,7 @@ final class Scheduler
             if (!in_array('*', $settings->projects, true) && !in_array($project->name, $settings->projects, true)) {
                 continue;
             }
-            if ($run->clients !== null && !in_array($client->name, $run->clients, true)) {
+            if (!$run->isFor($client->name)) {
                 continue;
             }
             $rules = ProjectRules::of($project);

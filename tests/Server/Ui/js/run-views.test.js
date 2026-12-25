@@ -29,6 +29,22 @@ test('clients', () => {
   assert.match(text(views.clients(data({ clients: [] }))), /^No client/);
 });
 
+test('who plays it, with the buttons that change it', () => {
+  const player = (client, change = {}) => ({ client, state: 'online', plays: true, why_not: null, ...change });
+  const buttons = (html) => [...String(html).matchAll(/data-action="(\w+)" data-run="nemesis\/20261205-110000" data-client="(\w+)"/g)].map((m) => `${m[1]} ${m[2]}`);
+
+  const some = views.players(data({ players: [player('mac'), player('dell', { state: 'offline' }), player('msi', { plays: false }),
+    player('old', { plays: false, why_not: 'it is paused' })] }));
+  assert.deepEqual(buttons(some), ['exclude mac', 'exclude dell', 'include msi']);
+  assert.match(text(some), /^mac plays, online Exclude dell plays, offline Exclude msi doesn’t play, online Include old doesn’t play, online, can’t play it: it is paused An excluded/);
+
+  // One listed that can't play it doesn't keep the run going
+  const last = views.players(data({ players: [player('mac'), player('old', { why_not: 'it is paused' }), player('msi', { plays: false })] }));
+  assert.deepEqual(buttons(last), ['exclude old', 'include msi']);
+  assert.match(text(last), /mac plays, online, the only one that can play it old/);
+  assert.equal(String(views.players(data({ players: [] }))), '');
+});
+
 test('tallies read as bot-report prints them', () => {
   const shown = text(views.tallies(data()));
   assert.match(shown, /^Games Count Failed Round End All 10 1 2 ×4, \? ×6 allDead ×10 Branches 2 0 2 ×2 allDead ×2 Seeds played: 1-10 \.$/);
