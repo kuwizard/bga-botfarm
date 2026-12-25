@@ -41,8 +41,8 @@ final class ClientService
         CommandKind::PurgeWorkspace, CommandKind::RestartMysql, CommandKind::CollectDiagnostics,
     ];
 
-    /** H6: off for less isn't worth a start; and a clock takes a time of up to a month, far more than is needed. */
-    public const int MIN_OFF_S = 600;
+    /** H6: a clock that rings before the computer is off doesn't start it (Pavel chose 3 min); and a clock takes a time of up to a month, far more than is needed. */
+    public const int MIN_OFF_S = 180;
     public const int MAX_OFF_S = 7 * 86400;
 
     private readonly Clients $clients;
@@ -171,7 +171,7 @@ final class ClientService
         }
         $seconds = Time::parse($until)->getTimestamp() - $now->getTimestamp();
         if ($seconds < self::MIN_OFF_S || $seconds > self::MAX_OFF_S) {
-            throw new ClientError('It can be off for 10 minutes to 7 days');
+            throw new ClientError('It can be off for 3 minutes to 7 days');
         }
 
         return $this->send($id, CommandKind::PowerOff, ['until' => $until, 'mode' => $mode->value]);

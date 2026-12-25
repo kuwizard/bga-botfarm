@@ -94,13 +94,18 @@ test('switching off until a time', () => {
   const at = (day, h, m) => new Date(2026, 11, day, h, m).toISOString().replace('.000Z', 'Z');
   assert.equal(parts.nextTime('22:30', now), at(5, 22, 30));
   assert.equal(parts.nextTime('22:05', now), at(5, 22, 5));
-  assert.equal(parts.nextTime('22:00', now), at(6, 22, 0), 'less than 10 minutes away: tomorrow');
+  assert.equal(parts.nextTime('21:57', now), at(5, 21, 57), 'soon is still today');
+  assert.match(parts.powerRefusal(at(5, 21, 57), now), /^21:57 is less than 3 minutes away/);
+  assert.equal(parts.powerRefusal(at(5, 21, 58), now), null);
+  assert.equal(parts.nextTime('21:55', now), at(6, 21, 55), 'over: tomorrow');
   assert.equal(parts.nextTime('08:00', now), at(6, 8, 0));
 
   const off = parts.powerQuestion(ready({ power_off: 'off' }, { held: 3 }).client, at(5, 22, 30), now);
-  assert.equal(off.title, 'Switch attic-laptop off until 22:30?');
-  assert.match(off.text, /^It finishes the 3 games it holds first\. Then it switches off/);
-  assert.match(parts.powerQuestion(ready({ power_off: 'sleep' }).client, at(5, 22, 30), now).text, /^Then it sleeps/);
+  assert.equal(off.title, 'Switch attic-laptop off for 35 min?');
+  assert.match(off.text, /^Until today, 22:30\. It finishes the 3 games it holds first\. Then it switches off/);
+  assert.match(parts.powerQuestion(ready({ power_off: 'sleep' }).client, at(5, 22, 30), now).text, /^Until today, 22:30\. Then it sleeps/);
+  const next = parts.powerQuestion(ready({ power_off: 'off' }).client, at(6, 8, 0), now);
+  assert.match(`${next.title} ${next.text}`, /off for 10 h 5 min\? Until tomorrow, .*08:00\./);
 });
 
 test('the settings offer a way to go off only where there is one', () => {

@@ -1,5 +1,5 @@
 // The client page's parts as HTML, from `/api/ui/clients/<id>`. Pure functions, like views.js.
-import { ago, clock, count, gb, mb, plural } from './format.js';
+import { ago, clock, count, duration, gb, mb, plural } from './format.js';
 import { html } from './html.js';
 import { sentence } from './views.js';
 
@@ -126,20 +126,25 @@ export function powerForm({ client, info }) {
   return html`<label>Off until <input type="time" name="until" required></label><button>Switch off</button>`;
 }
 
-const MIN_OFF_MS = 10 * 60_000;
+/** As the server's ClientService::MIN_OFF_S */
+const MIN_OFF_MS = 3 * 60_000;
 
-/** @param time "22:00", this computer's zone @returns the next time it is that, in UTC as the server takes it; at least 10 min from now */
+/** @param time "22:00", this computer's zone @returns the next time it is that, in UTC as the server takes it */
 export function nextTime(time, now) {
   const [hours, minutes] = time.split(':').map(Number);
   const at = new Date(now);
   at.setHours(hours, minutes, 0, 0);
-  if (at.getTime() - now < MIN_OFF_MS) at.setDate(at.getDate() + 1);
+  if (at.getTime() <= now) at.setDate(at.getDate() + 1);
   return at.toISOString().replace('.000Z', 'Z');
 }
 
+/** @returns why it can't be off until then, or null. Said, never moved to tomorrow: that once switched three laptops off for a day */
+export const powerRefusal = (until, now) => (Date.parse(until) - now < MIN_OFF_MS
+  ? `${clock(until, now)} is less than 3 minutes away. Pick a later time` : null);
+
 export const powerQuestion = (client, until, now) => ({
-  title: `Switch ${client.name} off until ${clock(until, now)}?`,
-  text: `${client.held > 0 ? `It finishes the ${plural(client.held, 'game')} it holds first. ` : ''}${
+  title: `Switch ${client.name} off for ${duration((Date.parse(until) - now) / 1000)}?`,
+  text: `Until ${new Date(until).getDate() === new Date(now).getDate() ? 'today' : 'tomorrow'}, ${clock(until, now)}. ${client.held > 0 ? `It finishes the ${plural(client.held, 'game')} it holds first. ` : ''}${
     client.settings.power_off === 'sleep' ? 'Then it sleeps, and its clock wakes it.' : 'Then it switches off, and its clock starts it.'
   } Until then only its power button can bring it back.`,
   button: 'Switch off',

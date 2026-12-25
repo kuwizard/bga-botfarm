@@ -310,8 +310,8 @@ final class UiApiTest extends BundlesTestCase
         $clients->setInfo($id, ['power' => 'its clock is wrong'], '0.1.0');
         $refused("mac can't start itself again: its clock is wrong");
         $clients->setInfo($id, ['power' => 'ready'], '0.1.0');
-        $refused('It can be off for 10 minutes to 7 days', 599);
-        $refused('It can be off for 10 minutes to 7 days', 7 * 86400 + 1);
+        $refused('It can be off for 3 minutes to 7 days', 179);
+        $refused('It can be off for 3 minutes to 7 days', 7 * 86400 + 1);
         self::assertSame([], $this->commands($id));
 
         $until = $in(3600);

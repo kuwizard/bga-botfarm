@@ -174,6 +174,11 @@ $('power').addEventListener('submit', async (event) => {
   event.preventDefault();
   const now = Date.parse(data.server.time);
   const until = parts.nextTime(new FormData(event.target).get('until'), now);
+  const refusal = parts.powerRefusal(until, now);
+  if (refusal !== null) {
+    toast(refusal, true);
+    return;
+  }
   if (!(await confirmed(parts.powerQuestion(data.client, until, now)))) return;
   try {
     await post(`clients/${id}/power-off`, { until });

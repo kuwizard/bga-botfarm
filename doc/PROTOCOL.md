@@ -184,7 +184,7 @@ The whole sequence stays under 10 s, well inside systemd's 90 s stop timeout.
 The command `power_off {until, mode}` carries it as `mode`. The agent finishes and uploads what it holds, taking
 nothing new, sets the clock, says goodbye and goes. It is acked `done` when that is under way; what goes wrong later
 is a `power_off_failed` event, and the client plays on. `undrain` cancels it. The server sends it only to a client that
-is here, has the setting, reports `power: ready`, and for 10 min to 7 days. The agent refuses a time nearer than 5 min,
+is here, has the setting, reports `power: ready`, and for 3 min to 7 days. The agent refuses a time nearer than 2.5 min,
 so a command delivered twice can't switch it off again.
 
 **Command kinds:** `cancel_jobs {jobs}`, `drain` (finish held jobs, lease nothing), `undrain`,

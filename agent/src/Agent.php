@@ -72,8 +72,12 @@ final class Agent
     public const int UNREACHABLE_WARN_S = 60;
     /** The loop's pause while a task is under way: the transfer itself waits for its bytes */
     public const float BUSY_TICK_S = 0.01;
-    /** `power_off` is given up when its time is nearer than this by the time the games are finished */
-    public const int MIN_OFF_S = 300;
+    /**
+     * `power_off` is given up when its time is nearer than this by the time the games are finished. Less than the
+     * server's 3 min, as the command takes a few seconds to arrive; more than the root script's 2 min, which it
+     * checks again after the goodbye.
+     */
+    public const int MIN_OFF_S = 150;
     /** How long systemd's stop signal may take after the computer was told to go off */
     public const int OFF_WAIT_S = 120;
 

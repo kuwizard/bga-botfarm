@@ -26,7 +26,7 @@ address), `ServerCli` (`bin/botfarm-server start|stop|status|install-launchd|uni
 serve|tick`), `Caffeinate`, `Launchd`; `Notify` interface; `/` placeholder; D-BF-11 extended to
 sleep, §4.4 and §4.7 updated). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11). Q-BF-11 answered 2026-12-06. The **Milestone 1** check with Pavel (§12) was done before E5. (G5 goes with J.)
 
-**Current position:** H2 is built: `agent/install/install.sh`, the systemd user unit, `GET /install.sh` and `/install/release/…` (§9.2, *As built (H2)*; §4.3 gained the second). It works on `dell` (WSL, not a clean distro); clients use the Mac's Tailscale address now, not its name. H3 is dropped (Pavel, 2026-12-24): `dell` runs Ubuntu of its own instead of WSL (`doc/NETWORK.md` §6). H4 is postponed too (Pavel, 2026-12-24): he doesn't want the bot to run on the Mac. J1 is built (§10, *As built (J1)*), and waits for Pavel's checks: a night run from the dashboard on `dell`, and the mapped notes. J1b (51st State) is built too. J2 (Robinson) is built (§10, *As built (J2)*), and waits for Pavel: a push of this repo before Robinson's (its CI clones the kit from here), and the mapped notes. J3 is built: `doc/ADDING_A_PROJECT.md` (§10, *As built (J3)*), and waits for Pavel to read it. J3c (Bomb Busters) is built (§10, *As built (J3c)*), and waits for Pavel: a night run. H6 is built (§9.3, *As built (H6)*), and waits for Pavel: publish the agent, run the installer again on `lenovo`, `dell` and `msi`, and switch each off from its page. H5 is built (§9.3, *As built (H5)*), and waits for Pavel: the second of two nights off for `lenovo` and `dell` (the first passed, 2026-12-25). J3b (Trickerion and Andromeda's Edge: their scripts stay): Trickerion is built (§10, *As built (J3b, Trickerion)*), and waits for Pavel's commit there; Andromeda's Edge is done by Pavel with Claude there. The last step of BF is J5: the bot goes into kw-boilerplate. It is planned (§10, *J5*; four commits). J5a (the example game ends), J5b (the bot, `tools/bot/`) and J5c (`botfarm.json`, the commands, the texts) are built in kw-boilerplate (`128787b`), and J5d is done: the proof on a real client, and `farm project remove`, which deleted its trial project. J5 is complete. Before H2, H1 is built; its spike passed (a WSL restart, a Windows reboot, 11 min and a night of sleep) (§9.1, `doc/NETWORK.md` §5): `botfarm-server doctor`, `doc/NETWORK.md`, the heartbeat's `time` (§4.3). Before it, G4 is built: `farm cluster replay` and the cluster page's Replays panel (§10, *As built (G4)*; §4.7 gained `jobs.env`, migration 004; §4.9 gained `replays` and the command). Publish the agent before the first replay. Pavel's check is still to do: a real replay with an agent. Still to do from before: G3's check (notes and a merge from the page), F5's (`kill -9` of an agent) and F4's (changing max workers with a real agent).
+**Current position:** H2 is built: `agent/install/install.sh`, the systemd user unit, `GET /install.sh` and `/install/release/…` (§9.2, *As built (H2)*; §4.3 gained the second). It works on `dell` (WSL, not a clean distro); clients use the Mac's Tailscale address now, not its name. H3 is dropped (Pavel, 2026-12-24): `dell` runs Ubuntu of its own instead of WSL (`doc/NETWORK.md` §6). H4 is postponed too (Pavel, 2026-12-24): he doesn't want the bot to run on the Mac. J1 is built (§10, *As built (J1)*), and waits for Pavel's checks: a night run from the dashboard on `dell`, and the mapped notes. J1b (51st State) is built too. J2 (Robinson) is built (§10, *As built (J2)*), and waits for Pavel: a push of this repo before Robinson's (its CI clones the kit from here), and the mapped notes. J3 is built: `doc/ADDING_A_PROJECT.md` (§10, *As built (J3)*), and waits for Pavel to read it. J3c (Bomb Busters) is built (§10, *As built (J3c)*), and waits for Pavel: a night run. H6 is built (§9.3, *As built (H6)*), and waits for Pavel: publish the agent, run the installer again on `lenovo`, `dell` and `msi`, and switch each off from its page. H5 is built (§9.3, *As built (H5)*), and done: `lenovo` and `dell` came back by themselves twice, and so did `msi` from sleep (2026-12-25). J3b (Trickerion and Andromeda's Edge: their scripts stay): Trickerion is built (§10, *As built (J3b, Trickerion)*), and waits for Pavel's commit there; Andromeda's Edge is done by Pavel with Claude there. The last step of BF is J5: the bot goes into kw-boilerplate. It is planned (§10, *J5*; four commits). J5a (the example game ends), J5b (the bot, `tools/bot/`) and J5c (`botfarm.json`, the commands, the texts) are built in kw-boilerplate (`128787b`), and J5d is done: the proof on a real client, and `farm project remove`, which deleted its trial project. J5 is complete. Before H2, H1 is built; its spike passed (a WSL restart, a Windows reboot, 11 min and a night of sleep) (§9.1, `doc/NETWORK.md` §5): `botfarm-server doctor`, `doc/NETWORK.md`, the heartbeat's `time` (§4.3). Before it, G4 is built: `farm cluster replay` and the cluster page's Replays panel (§10, *As built (G4)*; §4.7 gained `jobs.env`, migration 004; §4.9 gained `replays` and the command). Publish the agent before the first replay. Pavel's check is still to do: a real replay with an agent. Still to do from before: G3's check (notes and a merge from the page), F5's (`kill -9` of an agent) and F4's (changing max workers with a real agent).
 
 ---
 
@@ -455,7 +455,7 @@ The whole sequence stays under 10 s, well inside systemd's 90 s stop timeout.
 The command `power_off {until, mode}` carries it as `mode`. The agent finishes and uploads what it holds, taking
 nothing new, sets the clock, says goodbye and goes. It is acked `done` when that is under way; what goes wrong later
 is a `power_off_failed` event, and the client plays on. `undrain` cancels it. The server sends it only to a client that
-is here, has the setting, reports `power: ready`, and for 10 min to 7 days. The agent refuses a time nearer than 5 min,
+is here, has the setting, reports `power: ready`, and for 3 min to 7 days. The agent refuses a time nearer than 2.5 min,
 so a command delivered twice can't switch it off again.
 
 **Command kinds:** `cancel_jobs {jobs}`, `drain` (finish held jobs, lease nothing), `undrain`,
@@ -1758,7 +1758,9 @@ gets it at its next start, or when somebody presses the button.
   | `msi`, asleep (`rtcwake -m mem`, 8 h 19 min) | 23:40:53 | 08:00:07 | awake 08:00:11 | 08:00:12 |
 
   All three clocks were right in the morning, `msi`'s too, and its Wi-Fi reconnected by itself.
-- **Still to check**: the second night off.
+- **The second time passed too** (2026-12-25, 11:10 to 20:00 UTC, by day; Pavel counts it as the second night). All three
+  goodbyes arrived. `dell`: kernel up 20:00:08, agent 20:00:20. `lenovo`: 20:00:54 and 20:01:17. `msi`, asleep for
+  8 h 50 min: awake 20:00:11, agent 20:00:12. **H5 is done.**
 
 **H6 · Off until a time, by hand.** A command `power_off {until}` and a button on the client page: the agent finishes its
 games (as `drain`), uploads everything, says goodbye with a new reason and the time it will be back, sets the clock and
@@ -1778,6 +1780,13 @@ start (`msi`'s went back to 2015) gives a warning, and isn't given a timed start
 - **`off` or `sleep` is a client setting**, off by default: Pavel picks what has worked on that computer.
 - **Agent** (`Agent::powerOffWhenDone`, `System\PowerSwitch`): clock first, then the goodbye, then off. After a sleep the
   same agent goes on. If the computer is still on 2 min after `off`, it says so and plays on.
+- **A time less than 3 min away is refused on the page** (Pavel, 2026-12-25; it was 10): an alarm that rings before the
+  computer is off is missed, and it stays off. At first such a time became the same time tomorrow, and the first real try
+  switched all three laptops off for a day (2026-12-25). The question now says for how long, and today or tomorrow.
+- **The first real try from the page** (2026-12-25, off at 20:25): `dell`, set for 20:32:00, had its kernel up at 20:32:08.
+  `msi`, asleep until 20:34:00 without the Wi-Fi wake setting, was awake at 20:34:03. `lenovo`, set for 20:32:00, had its
+  kernel up only at 20:33:56. Its earlier starts by the clock took 45 to 85 s, and Linux itself started as fast as ever, so
+  the extra time was before Linux; why isn't known. All within the 10 min before an alert.
 - **Not in reach of the tests:** sudo's and systemd's own behaviour, and `msi` asleep *without* the Wi-Fi wake setting that
   `wol-test.sh` turned on. The first real try on each computer is the check.
 
