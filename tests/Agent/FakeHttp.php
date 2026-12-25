@@ -17,7 +17,7 @@ final class FakeHttp implements HttpClient
     /** @var list<HttpReply|TransportError|\Closure(string, array<string, mixed>): HttpReply> */
     public array $replies = [];
     /** What an empty queue answers: a heartbeat reply with no commands */
-    public ?HttpReply $default = null;
+    public HttpReply|TransportError|null $default = null;
 
     public function post(string $url, array $headers, string $body, float $timeoutS): HttpReply
     {

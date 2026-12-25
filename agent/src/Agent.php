@@ -68,6 +68,8 @@ final class Agent
     public const float TICK_S = 0.25;
     public const int HEARTBEAT_EVERY_S = 5;
     public const float GOODBYE_TIMEOUT_S = 3.0;
+    /** The server unreachable for this long is a warning: the server calls a client lost after the same time */
+    public const int UNREACHABLE_WARN_S = 60;
     /** The loop's pause while a task is under way: the transfer itself waits for its bytes */
     public const float BUSY_TICK_S = 0.01;
     /** `power_off` is given up when its time is nearer than this by the time the games are finished */
@@ -91,6 +93,9 @@ final class Agent
     private ?string $lastBeatAt = null;
     private ?string $lastOkAt = null;
     private ?string $lastError = null;
+    /** When the first of the heartbeats that found no server was sent; null = the last one got an answer */
+    private ?int $unreachableSince = null;
+    private bool $unreachableWarned = false;
     /** @var array<string, mixed>|null */
     private ?array $settings = null;
     /** @var array<string, mixed>|null */
@@ -349,7 +354,7 @@ final class Agent
         try {
             $reply = $this->api->heartbeat($request);
         } catch (ApiException $e) {
-            $this->failed($e);
+            $this->failed($e, $now->getTimestamp());
             $this->nextBeatAt = $now->getTimestamp() + $this->backoff->next();
             $this->writeStatus($state);
 
@@ -362,6 +367,7 @@ final class Agent
             $this->log->info('server_back', 'The server answers again');
         }
         $this->lastError = null;
+        $this->unreachableSince = null;
         $this->lastOkAt = $this->lastBeatAt;
         $this->nextBeatAt = $now->getTimestamp() + self::HEARTBEAT_EVERY_S;
         $this->settings = $reply->settings->toArray();
@@ -374,14 +380,34 @@ final class Agent
     /**
      * Logged once per kind of failure, not on every retry: a night without the server would
      * otherwise fill the log, and the events, with the same line.
+     *
+     * A server that can't be reached is a warning only after UNREACHABLE_WARN_S. A connection over the
+     * internet drops for a few seconds a few times a day, and the next try gets through: that is only
+     * in the agent's own log (an info line is no event).
      */
-    private function failed(ApiException $e): void
+    private function failed(ApiException $e, int $now): void
     {
         $what = "{$e->errorCode}" . ($e->status > 0 ? " ({$e->status})" : '');
-        if ($this->lastError === $what) {
+        $isNew = $this->lastError !== $what;
+        $this->lastError = $what;
+        if ($e->errorCode === 'unreachable') {
+            if ($this->unreachableSince === null) {
+                $this->unreachableSince = $now;
+                $this->unreachableWarned = false;
+                $this->log->info('heartbeat_missed', "Heartbeat missed, trying again: {$e->getMessage()}");
+            }
+            $away = $now - $this->unreachableSince;
+            if ($away >= self::UNREACHABLE_WARN_S && !$this->unreachableWarned) {
+                $this->unreachableWarned = true;
+                $this->log->warn('heartbeat_failed', "Heartbeats failed for {$away} s: {$what}: {$e->getMessage()}");
+            }
+
             return;
         }
-        $this->lastError = $what;
+        $this->unreachableSince = null;
+        if (!$isNew) {
+            return;
+        }
         $this->log->warn('heartbeat_failed', "Heartbeat failed: {$what}: {$e->getMessage()}");
     }
 

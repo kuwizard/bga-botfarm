@@ -1110,7 +1110,8 @@ Files live under `~/.botfarm/agent/`: `agent.json` (server URL, client id, token
 `releases/<version>/`, `current` (symlink), `previous`, `workspaces/`, `mysql/`, `spool/`,
 `logs/`. Everything is non-blocking: `proc_open` workers, `curl_multi` HTTP with a 10 s timeout,
 and a failure backs off at 1 s, 2 s, 4 s … up to 30 s. A server that can't be reached never stops
-the games.
+the games. It is a warning (`heartbeat_failed`) only after 60 s without it, when the server calls the client
+lost too: a shorter gap is a `heartbeat_missed` line in the agent's own log. Any other error is a warning at once.
 
 **E1 · Skeleton.**
 - `botfarm-agent enroll --server URL --token T --name N [--location L]` gathers the §4.3 enroll

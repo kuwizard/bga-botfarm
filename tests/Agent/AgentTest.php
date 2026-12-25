@@ -140,16 +140,62 @@ final class AgentTest extends TestCase
         // t=0 fails (retry in 1 s), t=1 (2 s), t=3 (4 s), t=7 (8 s), t=15 works; then every 5 s: 20, 25, 30, 35; goodbye at 40
         self::assertCount(10, $this->beats());
 
-        // Said once, not four times; every try after it carried it, and the one that got through drained it
-        $beats = $this->beats();
-        self::assertSame([0, 1, 1, 1, 1, 0], array_map(fn(array $b) => count($b['events']), array_slice($beats, 0, 6)));
-        self::assertSame('heartbeat_failed', $beats[4]['events'][0]['kind']);
+        // Away for 15 s: in the agent's own log, once, and no warning for the server
+        self::assertSame([], array_merge(...array_column($this->beats(), 'events')));
         self::assertSame([], $this->events->pending());
+        $log = (string) file_get_contents("{$this->dir}/agent.log");
+        self::assertSame(1, substr_count($log, 'heartbeat_missed'));
+        self::assertSame(1, substr_count($log, 'server_back'));
+    }
+
+    public function testAServerAwayForAMinuteIsOneWarning(): void
+    {
+        $this->http->default = new TransportError('Connection refused');
+        $this->tickAt(0, 1, 3, 7, 15, 31);
+        self::assertSame([], $this->events->pending());
+        self::assertSame('unreachable', $this->saved()['last_error'], 'the status file says so at once');
+
+        $this->tickAt(61, 91, 121);
+        self::assertCount(1, $this->events->pending());
+        self::assertSame('heartbeat_failed', $this->events->pending()[0]->kind);
+        self::assertStringContainsString('failed for 61 s: unreachable: ', $this->events->pending()[0]->text);
+
+        // The one that gets through carries it; the next outage counts from its own start
+        $this->http->default = FakeHttp::json(200, FakeHttp::heartbeatReply());
+        $this->tickAt(151);
+        self::assertSame([], $this->events->pending());
+        $this->http->default = new TransportError('Connection refused');
+        $this->tickAt(156, 157, 159, 163, 171, 187);
+        self::assertSame([], $this->events->pending());
+        $this->tickAt(217);
+        self::assertCount(1, $this->events->pending());
+    }
+
+    public function testAnAnswerInBetweenStartsTheMinuteAgain(): void
+    {
+        $down = new TransportError('down');
+        $this->http->replies = [$down, $down, $down, $down, $down, new HttpReply(502, 'bad gateway'), $down];
+        $this->tickAt(0, 1, 3, 7, 15, 31, 61);
+
+        self::assertSame(['Heartbeat failed: bad_reply (502)'], array_map(
+            static fn($e) => substr($e->text, 0, 33),
+            $this->events->pending(),
+        ));
+    }
+
+    /** One tick at each of these seconds after the start */
+    private function tickAt(int ...$seconds): void
+    {
+        $start = new \DateTimeImmutable('2026-12-06T10:00:00Z')->getTimestamp();
+        foreach ($seconds as $s) {
+            $this->clock->advance($start + $s - $this->clock->now()->getTimestamp());
+            $this->agent->tick();
+        }
     }
 
     public function testEventsAreKeptUntilAHeartbeatIsAccepted(): void
     {
-        $this->http->replies = [new TransportError('down')];
+        $this->http->replies = [new HttpReply(502, 'bad gateway')];
         $this->agent->tick();
         self::assertCount(1, $this->events->pending());
         self::assertSame('heartbeat_failed', $this->events->pending()[0]->kind);
@@ -253,7 +299,7 @@ final class AgentTest extends TestCase
 
     public function testTheGoodbyeCarriesWhatTheServerNeverSaw(): void
     {
-        $this->http->replies = [new TransportError('down')];
+        $this->http->replies = [new HttpReply(502, 'bad gateway')];
         $this->runtime->stopAfter = 1;
         $this->agent->run();
 
