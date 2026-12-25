@@ -53,11 +53,12 @@ final class Signature
      * `Validate after actConfirmTurn` → `validate after …`: the harness checks the whole table after
      * every request, so which one came first after the table broke says nothing about the bug (Nemesis's
      * cluster A was found after two different ones, B after three). The rule id tells them apart.
+     * Trickerion's names the checks that ran with it (`Validate/Rules/Undo after …`), more of them over time: the same to all.
      */
     public static function normalize(string $message): string
     {
         $message = (string) preg_replace("/(?<!\w)'[^']*'(?!\w)/u", "'…'", $message);
-        $message = (string) preg_replace('/^(Validate|Payloads) after \w+/', '$1 after …', $message);
+        $message = (string) preg_replace('/^(Validate|Payloads)(?:\/\w+)* after \w+/', '$1 after …', $message);
         $message = (string) preg_replace('/#\d+/', '#N', $message);
         $message = (string) preg_replace('/\b\d+\b/', 'N', $message);
 

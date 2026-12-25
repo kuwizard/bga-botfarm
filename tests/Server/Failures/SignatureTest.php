@@ -51,6 +51,8 @@ final class SignatureTest extends TestCase
     public function testTheRequestAValidateRanAfterIsLeftOut(): void
     {
         self::assertSame('validate after …', Signature::normalize('Validate after actConfirmTurn'));
+        self::assertSame('validate after …', Signature::normalize('Validate/Rules after actHireCharacter'));
+        self::assertSame('validate after …', Signature::normalize('Validate/Rules/Undo after actHireCharacter'));
         self::assertSame('payloads after …', Signature::normalize('Payloads after actPass'));
         self::assertSame('look after actpass', Signature::normalize('Look after actPass'));
     }

@@ -27,6 +27,11 @@ final class LegacyFailureTest extends TestCase
                 ['kind' => 'validate', 'check' => $id, 'move' => 215],
             ];
         }
+        yield "a failure of Trickerion's checks, whose rule ids have up to two letters" => [
+            '2 players standard, seed 7, move 90: Validate/Rules after actPrepareTrick',
+            "+Array &0 [\n+    0 => 'PR2: player 2001 prepared trick 12',\n+]",
+            ['kind' => 'validate', 'message' => 'Validate/Rules after actPrepareTrick', 'check' => 'PR2', 'move' => 90],
+        ];
         yield 'a quoted word before a colon is no rule id' => [
             'Scenario 4, 4p, seed 1, move 2: Validate after actContinue',
             "+    0 => 'Rope: missing',\n",

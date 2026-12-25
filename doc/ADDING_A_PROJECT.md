@@ -126,7 +126,7 @@ What to change for another game:
 | `requires` | what the game code and the harness need; a client that lacks it isn't given this game |
 | `bundle.exclude` | big folders the server code doesn't read. Git-ignored files are never sent; untracked ones are |
 | `bot.list` | the test class, its provider, and the index of the seed in the data set, from 0 |
-| `bot.schema_prefix` | the one `tools/bot.php` used (`HARNESS_DB_SCHEMA`), different from the tests' own. **No other game may have it, and the farm doesn't check**: `grep schema_prefix ~/BGA/*/botfarm.json`. Taken: `bga_harness_nemesis_bot`, `bga_harness_fs_bot`, `bga_harness_robinson_bot`, `bga_harness_bb_bot` (Bomb Busters). Meant for: `bga_harness_tr_bot` (Trickerion), `bga_harness_ae_bot` (Andromeda's Edge) |
+| `bot.schema_prefix` | the one `tools/bot.php` used (`HARNESS_DB_SCHEMA`), different from the tests' own. **No other game may have it, and the farm doesn't check**: `grep schema_prefix ~/BGA/*/botfarm.json`. Taken: `bga_harness_nemesis_bot`, `bga_harness_fs_bot`, `bga_harness_robinson_bot`, `bga_harness_bb_bot` (Bomb Busters). `bga_harness_tr_bot` (Trickerion). Meant for: `bga_harness_ae_bot` (Andromeda's Edge) |
 | `bot.env_allowed` | every variable the bot reads, `BOT_SEEDS` aside. **One that stands in a failure's `Replay:` line and is missing here makes `farm cluster replay` refuse the cluster** |
 | `results.tally`, `splits` | keys of the log line counted on the run page. Splits know `==`, `!=` and `&&` (§4.1) |
 | `results.import` | how `bot.list` names a game, from the fields of an old log line. `labels` and `[…]` for values that read differently in the name (51st State, Robinson) |
@@ -206,15 +206,15 @@ BOT_SEEDS=new:2 composer bot-farm                               # in the game's 
 
 ## Games with other developers
 
-Trickerion and Andromeda's Edge (PLAN.md §10, *J3b*). The others have no farm, so the farm comes **next to** the scripts. Nothing they run may
+Trickerion and Andromeda's Edge (PLAN.md §10, *J3b*). **Trickerion was moved by this table (2026-12-25): copy from it.** The others have no farm, so the farm comes **next to** the scripts. Nothing they run may
 need `bga-botfarm`: not `composer install`, not the autoloader, not a test.
 
 | Step | What is different |
 |---|---|
-| 1, `composer.json` | **Not the path repository**: `composer install` fails without `../bga-botfarm`. *Open: Q-BF-12.* Proposed: the kit becomes a public repository of its own, required through `{"type": "vcs", "url": …}`. The kit needs PHP 8.4, and so will everyone's `composer install` |
+| 1, `composer.json` | **Not the path repository**: `composer install` fails without `../bga-botfarm`. The kit is copied instead (Q-BF-12): `packages/bot-kit/src` and `bin` to `tools/botfarm-kit/`, with Trickerion's `tools/botfarm-kit/autoload.php`, which `RandomPlayTest.php` requires. Add the game to `tests/Kit/CopiesTest.php` |
 | 2, `BotRuns.php` | the `entry()` split is the same. `replayCommand()` stays `composer bot -- --filter …`, which works for everyone. The farm reads only its variables |
-| 3, `RandomPlayTest.php` | the same. Without `BOTFARM_JOBS` and `BOTFARM_RESULTS` it must log as before. Trickerion's `BOT_REPLAY` branch stays in `gamesFromSeeds()`, and its `kind` has to match `Validate/Rules after` |
-| 4, `botfarm.json` | both games: `--seed-arg 2`, `"import": {"name": "{players}p {variant}, seed {seed}", "data": ["players", "variant", "seed"]}`, `env_allowed` with `BOT_FULL_DIFF`. Leave out what only makes sense at the computer that plays: `BOT_REPLAY`, `BOT_KEEP_FAILED`, `BOT_TIMING`, `BOT_STOP_AFTER` |
+| 3, `RandomPlayTest.php` | the same. Without `BOTFARM_JOBS` and `BOTFARM_RESULTS` it must log as before. Trickerion's `BOT_REPLAY` branch stays in `gamesFromSeeds()`, and its `kind` has to match `Validate/`, as more checks join the list (`Validate/Rules/Undo after`) |
+| 4, `botfarm.json` | `bot.list` runs `tools/botfarm-kit/bin/botfarm-kit`; both games: `--seed-arg 2`, `"import": {"name": "{players}p {variant}, seed {seed}", "data": ["players", "variant", "seed"]}`, `env_allowed` with `BOT_FULL_DIFF`. Leave out what only makes sense at the computer that plays: `BOT_REPLAY`, `BOT_KEEP_FAILED`, `BOT_TIMING`, `BOT_STOP_AFTER` |
 | 6, `tools/bot.php`, `composer.json` | only **add** `--farm` and `bot-farm`. Nothing is removed: `bot`, `bot-remote`, `BotRemote.php`, `replay-failures.sh`, `setup-bot-linux.sh` stay. `farm()` says so when there is no farm next to the repository |
 | 7, `tools/README.md` | the scripts first, then the farm as Pavel's addition |
 | 9, import | a game Pavel plays with a script is only in `runs.jsonl`: run `farm import <name>` again before a `new:` run on the farm |

@@ -289,7 +289,8 @@ The kit builds it from the failing test (D2):
 ```
 **Signature** (G1) = `sha1(kind | class | normalize(message) | frame-without-line | check)`.
 `normalize` replaces numbers, ids and quoted values with placeholders
-(`/\b\d+\b/ → N`, `'…' → '…'`, `#\d+ → #N`), drops the action of `Validate after <action>` and `Payloads after <action>`,
+(`/\b\d+\b/ → N`, `'…' → '…'`, `#\d+ → #N`), drops the action of `Validate after <action>` and `Payloads after <action>`
+(`Validate/Rules/Undo after <action>`, as in Trickerion, reads as `Validate after <action>`),
 lowercases and squeezes whitespace. A PHPUnit class counts as no class (G1). Pavel can merge
 and split clusters by hand (G2). The signature only gives the first grouping.
 

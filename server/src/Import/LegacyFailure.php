@@ -15,7 +15,7 @@ use Botfarm\Common\Protocol\FailureKind;
  * would be two clusters.
  *
  * The first line is `<n> players <variant>, seed <s>, move <m>: <what>`; `<what>` is
- * - `Validate after <action>`: a `validate` failure, its rule id (`C2`) read from the text;
+ * - `Validate after <action>` (Trickerion: `Validate/Rules/Undo after <action>`): a `validate` failure, its rule id (`C2`) read from the text;
  * - `Payloads …`: a `payload` failure;
  * - `<Class>: <message> in <file>:<line>`: an `exception`; its frame is the first one inside the game's
  *   code, from there or from the text's stack trace, null when it never was in the game;
@@ -28,8 +28,8 @@ final class LegacyFailure
     /** Where the game's code is: the kit's `FailureReport::DEFAULT_GAME_DIR`. */
     private const string GAME_DIR = '/modules/php/';
 
-    /** `'C2: …'` as Nemesis writes a broken rule; `E8.4.3`, `E4.7b`, `6` and `CP` as Robinson does. */
-    private const string RULE_ID = "/['\"]([A-Z]{1,2}|[A-Z]?\\d+(?:\\.\\d+)*[a-z]?): /";
+    /** `'C2: …'` as Nemesis writes a broken rule; `E8.4.3`, `E4.7b`, `6` and `CP` as Robinson does, `PR2` as Trickerion does. */
+    private const string RULE_ID = "/['\"]([A-Z]{1,2}|[A-Z]{0,2}\\d+(?:\\.\\d+)*[a-z]?): /";
 
     /**
      * @param string $firstLine the log line's `failure`

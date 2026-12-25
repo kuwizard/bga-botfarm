@@ -26,7 +26,7 @@ address), `ServerCli` (`bin/botfarm-server start|stop|status|install-launchd|uni
 serve|tick`), `Caffeinate`, `Launchd`; `Notify` interface; `/` placeholder; D-BF-11 extended to
 sleep, §4.4 and §4.7 updated). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11). Q-BF-11 answered 2026-12-06. The **Milestone 1** check with Pavel (§12) was done before E5. (G5 goes with J.)
 
-**Current position:** H2 is built: `agent/install/install.sh`, the systemd user unit, `GET /install.sh` and `/install/release/…` (§9.2, *As built (H2)*; §4.3 gained the second). It works on `dell` (WSL, not a clean distro); clients use the Mac's Tailscale address now, not its name. H3 is dropped (Pavel, 2026-12-24): `dell` runs Ubuntu of its own instead of WSL (`doc/NETWORK.md` §6). H4 is postponed too (Pavel, 2026-12-24): he doesn't want the bot to run on the Mac. J1 is built (§10, *As built (J1)*), and waits for Pavel's checks: a night run from the dashboard on `dell`, and the mapped notes. J1b (51st State) is built too. J2 (Robinson) is built (§10, *As built (J2)*), and waits for Pavel: a push of this repo before Robinson's (its CI clones the kit from here), and the mapped notes. J3 is built: `doc/ADDING_A_PROJECT.md` (§10, *As built (J3)*), and waits for Pavel to read it. J3c (Bomb Busters) is built (§10, *As built (J3c)*), and waits for Pavel: a night run. H6 is built (§9.3, *As built (H6)*), and waits for Pavel: publish the agent, run the installer again on `lenovo`, `dell` and `msi`, and switch each off from its page. H5 is built (§9.3, *As built (H5)*), and waits for Pavel: the second of two nights off for `lenovo` and `dell` (the first passed, 2026-12-25). J3b (Trickerion and Andromeda's Edge: the latest bot updates, their scripts stay) is done by Pavel with Claude in those repositories, not from here. The last step of BF is J5: the bot goes into kw-boilerplate. It is planned (§10, *J5*; four commits). J5a (the example game ends), J5b (the bot, `tools/bot/`) and J5c (`botfarm.json`, the commands, the texts) are built in kw-boilerplate (`128787b`), and J5d is done: the proof on a real client, and `farm project remove`, which deleted its trial project. J5 is complete. Before H2, H1 is built; its spike passed (a WSL restart, a Windows reboot, 11 min and a night of sleep) (§9.1, `doc/NETWORK.md` §5): `botfarm-server doctor`, `doc/NETWORK.md`, the heartbeat's `time` (§4.3). Before it, G4 is built: `farm cluster replay` and the cluster page's Replays panel (§10, *As built (G4)*; §4.7 gained `jobs.env`, migration 004; §4.9 gained `replays` and the command). Publish the agent before the first replay. Pavel's check is still to do: a real replay with an agent. Still to do from before: G3's check (notes and a merge from the page), F5's (`kill -9` of an agent) and F4's (changing max workers with a real agent).
+**Current position:** H2 is built: `agent/install/install.sh`, the systemd user unit, `GET /install.sh` and `/install/release/…` (§9.2, *As built (H2)*; §4.3 gained the second). It works on `dell` (WSL, not a clean distro); clients use the Mac's Tailscale address now, not its name. H3 is dropped (Pavel, 2026-12-24): `dell` runs Ubuntu of its own instead of WSL (`doc/NETWORK.md` §6). H4 is postponed too (Pavel, 2026-12-24): he doesn't want the bot to run on the Mac. J1 is built (§10, *As built (J1)*), and waits for Pavel's checks: a night run from the dashboard on `dell`, and the mapped notes. J1b (51st State) is built too. J2 (Robinson) is built (§10, *As built (J2)*), and waits for Pavel: a push of this repo before Robinson's (its CI clones the kit from here), and the mapped notes. J3 is built: `doc/ADDING_A_PROJECT.md` (§10, *As built (J3)*), and waits for Pavel to read it. J3c (Bomb Busters) is built (§10, *As built (J3c)*), and waits for Pavel: a night run. H6 is built (§9.3, *As built (H6)*), and waits for Pavel: publish the agent, run the installer again on `lenovo`, `dell` and `msi`, and switch each off from its page. H5 is built (§9.3, *As built (H5)*), and waits for Pavel: the second of two nights off for `lenovo` and `dell` (the first passed, 2026-12-25). J3b (Trickerion and Andromeda's Edge: their scripts stay): Trickerion is built (§10, *As built (J3b, Trickerion)*), and waits for Pavel's commit there; Andromeda's Edge is done by Pavel with Claude there. The last step of BF is J5: the bot goes into kw-boilerplate. It is planned (§10, *J5*; four commits). J5a (the example game ends), J5b (the bot, `tools/bot/`) and J5c (`botfarm.json`, the commands, the texts) are built in kw-boilerplate (`128787b`), and J5d is done: the proof on a real client, and `farm project remove`, which deleted its trial project. J5 is complete. Before H2, H1 is built; its spike passed (a WSL restart, a Windows reboot, 11 min and a night of sleep) (§9.1, `doc/NETWORK.md` §5): `botfarm-server doctor`, `doc/NETWORK.md`, the heartbeat's `time` (§4.3). Before it, G4 is built: `farm cluster replay` and the cluster page's Replays panel (§10, *As built (G4)*; §4.7 gained `jobs.env`, migration 004; §4.9 gained `replays` and the command). Publish the agent before the first replay. Pavel's check is still to do: a real replay with an agent. Still to do from before: G3's check (notes and a merge from the page), F5's (`kill -9` of an agent) and F4's (changing max workers with a real agent).
 
 ---
 
@@ -560,7 +560,8 @@ The kit builds it from the failing test (D2):
 ```
 **Signature** (G1) = `sha1(kind | class | normalize(message) | frame-without-line | check)`.
 `normalize` replaces numbers, ids and quoted values with placeholders
-(`/\b\d+\b/ → N`, `'…' → '…'`, `#\d+ → #N`), drops the action of `Validate after <action>` and `Payloads after <action>`,
+(`/\b\d+\b/ → N`, `'…' → '…'`, `#\d+ → #N`), drops the action of `Validate after <action>` and `Payloads after <action>`
+(`Validate/Rules/Undo after <action>`, as in Trickerion, reads as `Validate after <action>`),
 lowercases and squeezes whitespace. A PHPUnit class counts as no class (G1). Pavel can merge
 and split clusters by hand (G2). The signature only gives the first grouping.
 
@@ -2005,10 +2006,19 @@ already and are to get the latest updates.* Leaving the scripts for the farm is 
 and Andromeda's Edge have other developers, who have no farm:
 - Nothing of the old way is removed or changes its behaviour, and nothing they run may need `bga-botfarm`: not `composer install`,
   not the autoloader, not a test. Without `BOTFARM_JOBS` and `BOTFARM_RESULTS`, a game is logged by `BotRuns::record` as now.
-- **The kit can't be a path repository there** (D-BF-6): `composer install` fails when `../bga-botfarm` is missing. Q-BF-12.
+- **The kit can't be a path repository there** (D-BF-6): `composer install` fails when `../bga-botfarm` is missing. It is copied (Q-BF-12).
 - A failure's `Replay:` line keeps `composer bot -- --filter …`, which works for everyone; the farm reads only its environment.
 - A game played by a script on Pavel's Mac is in `runs.jsonl` only: the farm's `new:` knows it after `farm import`.
 - `tools/README.md` describes the scripts first, then the farm as Pavel's own addition.
+
+*As built (J3b, Trickerion)* (2026-12-25; Andromeda's Edge is not done):
+- **The kit is copied** (Q-BF-12) to `tools/botfarm-kit/`, with an `autoload.php` that `RandomPlayTest` requires: no Composer change but the script
+  `bot-farm`, so nobody has to run `composer install` after a pull. `CopiesTest` compares the copy with the kit.
+- **Playing a failure again** works both ways: `composer bot-replay` and `tools/replay-failures.sh` read the files the farm exports too.
+- **Its messages** name the checks that ran: `Validate/Rules after …`, then `Validate/Rules/Undo after …`. `Signature` reads any such list as
+  `Validate after …`; `LegacyFailure` knows rule ids of two letters and a number (`PR2`).
+- **Tried**: a clone with no farm next to it (`composer install`, `bot`, `bot-replay`, `replay-failures.sh`); 18 games the same as without the change.
+- **Imported**: 56,991 games and 149 failures, clusters 96 to 108.
 
 **J5 · The bot in kw-boilerplate.** *Planned 2026-12-24. Four commits, J5a to J5d, in `~/BGA/kw-boilerplate` but for J5d's texts here.
 Q-BF-13 to Q-BF-15 (§11) are answered.*
@@ -2147,9 +2157,8 @@ games becomes a pointer to the boilerplate's README, and *As built (J5)*.
   Robinson's), or start empty? Proposed: import, since `new:` needs it.
 - **Q-BF-10** (block K): start the shared harness package right after J, or after a few weeks of
   the farm in use?
-- **Q-BF-12** (J3b): how do Trickerion and Andromeda's Edge get the kit, when other developers have no `bga-botfarm`? Proposed:
-  publish `packages/bot-kit` as a repository of its own that anyone can install, and require it normally. Otherwise: copy the kit's
-  few classes into those games (they drift, as the scripts did), or load it only where it exists (every use needs a guard).
+- ~~**Q-BF-12**~~ CLOSED 2026-12-25 (Pavel): the kit is copied into those games, as `tools/botfarm-kit/`, with an `autoload.php` of its own, so their
+  `composer.json` gets no dependency. `tests/Kit/CopiesTest` fails when a copy on this computer isn't the kit any more.
 - ~~**Q-BF-13**~~ CLOSED 2026-12-24 (Pavel): the bot's shared code lives in `tools/bot/` in kw-boilerplate, free of game code, copied whole by a
   sync and moved into a package by block K. Not in the kit: a change there could break every game's bot on the same day.
 - ~~**Q-BF-14**~~ CLOSED 2026-12-24 (Pavel): yes, the example game ends at 10 points.
