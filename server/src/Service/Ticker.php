@@ -11,6 +11,7 @@ use Botfarm\Common\Time;
 use Botfarm\Server\Clients\ClientStatus;
 use Botfarm\Server\Export\Exporter;
 use Botfarm\Server\Notify\Notify;
+use Botfarm\Server\Scheduler\Away;
 use Botfarm\Server\Scheduler\RunLifecycle;
 use Botfarm\Server\Scheduler\Scheduler;
 use Botfarm\Server\Store\Clients;
@@ -59,6 +60,7 @@ final class Ticker
     private readonly Metrics $metrics;
     private readonly Scheduler $scheduler;
     private readonly RunLifecycle $lifecycle;
+    private readonly Away $away;
     private readonly Exporter $exporter;
     private ?\DateTimeImmutable $lastTick = null;
     private ?\DateTimeImmutable $lastPrune = null;
@@ -78,6 +80,7 @@ final class Ticker
         $this->metrics = new Metrics($store);
         $this->scheduler = new Scheduler($store, $clock);
         $this->lifecycle = new RunLifecycle($store);
+        $this->away = new Away($store, $clock);
         $this->exporter = new Exporter($store, $clock, $log);
     }
 
@@ -121,6 +124,10 @@ final class Ticker
         $now = $this->clock->now();
         [$startedAt, $woke] = $this->startedAt($now);
         $this->lastTick = $now;
+        if ($this->away->tick($woke, $startedAt)) {
+            $startedAt = $now;
+            $this->log->info('away_ended', 'The Mac is back online: games are handed out as usual again');
+        }
 
         $expired = $this->scheduler->expireLeases($startedAt);
         $finished = $this->refreshRuns($now);

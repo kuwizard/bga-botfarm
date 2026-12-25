@@ -1,7 +1,7 @@
 // The overview page: draws the state, and sends the buttons' actions.
 import { fetchState, post } from './api.js';
 import { plural } from './format.js';
-import { $, created, draw, drawList, poll, runAction, start, toast } from './page.js';
+import { $, confirmed, created, draw, drawList, poll, runAction, start, toast } from './page.js';
 import * as views from './views.js';
 
 let state = null;
@@ -11,6 +11,10 @@ function render(data) {
   const at = Date.parse(state.server.time);
   draw($('totals'), views.totals(state));
   draw($('sync'), views.lastSync(state.last_sync, at));
+  $('away').hidden = state.away === null;
+  $('away').classList.toggle('ready', state.away !== null && views.isReady(state.away));
+  draw($('away'), state.away === null ? '' : views.away(state.away));
+  document.querySelector('[data-action="go-away"]').disabled = state.away !== null;
   drawList($('clients'), views.clients(state, at));
   drawList($('runs'), views.runs(state, at));
   draw($('clusters'), views.clusters(state.new_clusters, at));
@@ -32,6 +36,16 @@ async function sync(button) {
   }
   await poll();
   button.disabled = false;
+}
+
+async function setAway(on) {
+  if (on && !(await confirmed(views.goAwayQuestion(state)))) return;
+  try {
+    await post('away', { on });
+  } catch (e) {
+    toast(e.message, true);
+  }
+  await poll();
 }
 
 function openNewRun() {
@@ -66,6 +80,8 @@ document.addEventListener('click', (event) => {
   const { action, run } = button.dataset;
   if (run !== undefined) actOn(action, run);
   else if (action === 'sync') sync(button);
+  else if (action === 'go-away') setAway(true);
+  else if (action === 'come-back') setAway(false);
   else if (action === 'new-run') openNewRun();
   else if (action === 'close') button.closest('dialog').close();
 });

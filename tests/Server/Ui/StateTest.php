@@ -10,6 +10,7 @@ use Botfarm\Common\Protocol\HeartbeatRequest;
 use Botfarm\Common\Time;
 use Botfarm\Server\Clients\Heartbeats;
 use Botfarm\Server\Releases\TargetVersion;
+use Botfarm\Server\Scheduler\Away;
 use Botfarm\Server\Service\Ticker;
 use Botfarm\Server\Store\Clients;
 use Botfarm\Server\Store\Clusters;
@@ -79,7 +80,7 @@ final class StateTest extends SchedulerTestCase
             'server' => ['time' => '2026-12-05T12:00:00Z', 'started_at' => '2026-12-05T11:00:00Z', 'last_tick' => null],
             'agent_target' => null,
             'totals' => ['games_per_min' => 0, 'games_today' => 0, 'active_runs' => 0, 'clients_online' => 0, 'clients' => 0],
-            'projects' => [], 'clients' => [], 'runs' => [], 'new_clusters' => [], 'last_sync' => null,
+            'projects' => [], 'clients' => [], 'runs' => [], 'new_clusters' => [], 'away' => null, 'last_sync' => null,
         ], array_replace($this->read(), ['totals' => array_map(intval(...), $this->totals())]));
     }
 
@@ -194,7 +195,7 @@ final class StateTest extends SchedulerTestCase
             $client['games_per_min'], $client['held'], $client['running'], $client['spooled'], $client['on_target'], $client['last_seen'],
         ]);
         self::assertEquals([
-            'max_workers' => null, 'projects' => ['*'], 'paused' => true, 'mem_floor_pct' => 12, 'offline_buffer_min' => 60,
+            'max_workers' => null, 'projects' => ['*'], 'paused' => true, 'mem_floor_pct' => 12, 'offline_buffer_min' => 10,
             'batch_size_override' => 5, 'auto_update' => true,
         ], $client['settings']);
         $metrics = Fixtures::heartbeat()['metrics'];
@@ -314,6 +315,7 @@ final class StateTest extends SchedulerTestCase
             'a new client' => fn() => $this->agent('mac'),
             'a new cluster' => fn() => $this->store->execute("INSERT INTO clusters (project_id, title) VALUES (1, 'c')"),
             'a triaged cluster' => fn() => $this->store->execute("UPDATE clusters SET status = 'fixed'"),
+            'going offline' => fn() => (new Away($this->store, $this->clock))->start(),
             'a sync' => fn() => $meta->set(Sync::LAST_KEY, '{}'),
             'a target' => fn() => $meta->set(Heartbeats::TARGET_KEY, 'aaaaaaaaaa'),
             'a server start' => fn() => $meta->set(Ticker::STARTED_KEY, Time::format($this->clock->now())),

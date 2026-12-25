@@ -13,6 +13,7 @@ use Botfarm\Server\Clients\ClientState;
 use Botfarm\Server\Clients\ClientStatus;
 use Botfarm\Server\Clients\Heartbeats;
 use Botfarm\Server\Releases\TargetVersion;
+use Botfarm\Server\Scheduler\Away;
 use Botfarm\Server\Service\Ticker;
 use Botfarm\Server\Store\Clients;
 use Botfarm\Server\Store\Clusters;
@@ -89,6 +90,7 @@ final class State
             $this->meta->get(Ticker::STARTED_KEY),
             $this->meta->get(Heartbeats::TARGET_KEY),
             $this->meta->get(Sync::LAST_KEY),
+            $this->meta->withPrefix(Away::PREFIX),
         ];
         foreach ($this->clients->all() as $client) {
             $status = ClientStatus::of($client, $now, $startedAt);
@@ -129,6 +131,7 @@ final class State
             'clients' => $clients,
             'runs' => $runs,
             'new_clusters' => $this->clusters->withNewFailures($now->modify('-24 hours'), self::NEW_CLUSTERS),
+            'away' => (new Away($this->store, $this->clock))->toArray(),
             'last_sync' => $lastSync === null ? null : self::lastSync($lastSync),
         ];
     }

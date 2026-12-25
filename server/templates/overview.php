@@ -7,11 +7,13 @@
   <h1>Botfarm</h1>
   <div id="totals" class="totals"></div>
   <div class="sync">
+    <button type="button" data-action="go-away" disabled>I’m going offline</button>
     <button type="button" data-action="sync">Sync</button>
     <div id="sync" class="sync-result"></div>
   </div>
 </header>
 <div id="problem" class="problem" role="alert" hidden></div>
+<div id="away" class="away" role="status" hidden></div>
 <main>
   <noscript><p class="empty">The dashboard needs JavaScript.</p></noscript>
   <section aria-labelledby="clients-title">

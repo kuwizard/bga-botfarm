@@ -75,6 +75,12 @@ button:disabled { opacity: 0.5; cursor: default; }
 .sync-result { font-size: 0.85rem; line-height: 1.35; color: var(--soft); max-width: 22rem; }
 .problem { margin-top: var(--gap); padding: 0.6rem 0.9rem; background: var(--paper); border-left: 4px solid var(--red); }
 
+.away {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1.5rem;
+  margin-top: var(--gap); padding: 0.6rem 0.9rem; background: var(--paper); border-left: 4px solid var(--amber);
+}
+.away.ready { border-left-color: var(--green); }
+
 section { margin-top: 1.75rem; }
 section > h2, .section-head { margin-bottom: 0.6rem; }
 .section-head { display: flex; justify-content: space-between; align-items: center; }

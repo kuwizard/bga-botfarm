@@ -222,13 +222,30 @@ On `lease {want}` from client C:
    Within a run, the lowest job ids go first (seed order), so a stopped run has played a
    contiguous prefix.
 4. `want` is the agent's free capacity plus prefetch target (§7.6); ordinary demand is not capped
-   by worker count. (`BATCHES_PER_WORKER` was removed, so larger client prefetches apply to all
+   by worker count, only by step 5. (`BATCHES_PER_WORKER` was removed, so larger client prefetches apply to all
    runs.) `max_workers` null (auto) is `2 × threads` from enroll (§7.4). Offline-hours demand is
    separately budgeted for those runs and capped by each eligible client's measured throughput
    share (legacy fallback: workers × 2 games/minute). Its cap is
    `ceil((pending + leased) × client_rate / eligible_fleet_rate)`, less this client's existing
    leases. Pending plus leased keeps shares stable as pending work shrinks; ceiling handles
    indivisible jobs. This clarifies B4's earlier pending-only cap wording (Pavel, 2026-12-09).
+5. While other clients could play a run too, C may hold at most half of its share of it:
+   `ceil((pending + leased) × client_rate / fleet_rate × 0.5)`, less what it holds of the run already,
+   and always a game per worker or 30 s of work, whichever is more. The fleet is the clients that
+   meet step 1, aren't paused, draining or out of memory, have workers, and aren't `lost`, `offline` or stopped (§4.3). A client
+   alone has no cap. A cap may cut a batch short, and what a capped run can't give goes to the next
+   run. The other half stays pending and goes out as games finish, so a first guess of a speed
+   (workers × 2 games/minute) corrects itself and the clients finish together. Without it the first
+   two clients to ask took a whole run of 3500 games for their hour of buffer, and the third got
+   none (2026-12-25). So a run too small to give every client its buffer leaves each with less than
+   `offline_buffer_min` of work. Runs with offline hours keep step 4's cap instead: they hand
+   out everything at once, because the server is expected to go away.
+6. **Going offline** (Pavel, 2026-12-25; the dashboard's button, for a plane). While it is on, every
+   active run is leased by step 4's rule as if it had 24 offline hours (or its own, if more), with the
+   shares counted among the clients that may lease now (step 5's fleet). No lease expires, because the
+   Mac may be open with no network: every client then looks lost, but is playing. It ends by the
+   button, or once the Mac has slept or lost every client and has then heard from clients for 10 min
+   without a break. `started_at` becomes that moment, so clients get D-BF-11's 2 min to re-send `held`.
 
 ### 4.6 A structured failure
 
@@ -320,6 +337,9 @@ The server's processes (B5) keep their state there too: `started_at` (when `serv
 the ticker saw the Mac wake: D-BF-11's grace counts from it), `ticker.last_tick`,
 `ticker.caffeinate_pid`, and `server.listen` (`{"<address>:<port>": <pid>}` of the running `php -S`
 listeners).
+`away.since`, `away.left_at`, `away.back_since` and `away.took.<client id>` exist only while the Mac is going or is offline (§4.5
+step 6): when it was turned on, when the Mac left, since when clients are heard from again, and when each client last asked
+for games in vain, which means that it has all it will get.
 **Migration 002** (F1) adds triggers on `runs`, `jobs` (its `state`), `clients`, `events`, `projects` and
 `clusters` that raise `ui.changes` in `server_meta` on every write (§8, the state's ETag), and the indexes
 `results_received(received_at)` and `events_client(client_id, id)`. `ui.last_sync` is the last Sync's report.

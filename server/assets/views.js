@@ -28,6 +28,26 @@ export function lastSync(sync, now) {
     failed.map(([project, why]) => html`<br><span class="error">${project}: ${why}</span>`)}`;
 }
 
+// ---- Going offline
+
+export const isReady = (away) => away.left || away.waiting.length === 0;
+
+/** What the bar under the top says while the Mac is going offline, or was. @param away the state's, not null */
+export function away(a) {
+  const left = a.pending > 0 && html` ${plural(a.pending, 'game')} stay here until you are back.`;
+  let text;
+  if (a.left) text = html`<b>You were offline.</b> Clients send their results by themselves. The farm goes back to normal after 10 minutes online.`;
+  else if (a.waiting.length > 0) text = html`<b>Keep the Mac on and online.</b> Still handing out games to ${a.waiting.join(', ')}.`;
+  else text = html`<b>You can go offline now.</b> The clients that are online have their games.${left}`;
+  return html`<p>${text}</p><button type="button" data-action="come-back">${a.left ? 'I’m back' : 'I’m staying'}</button>`;
+}
+
+export const goAwayQuestion = (state) => ({
+  title: 'Go offline?', button: 'Hand out the games',
+  text: `${state.totals.active_runs === 0 ? 'There is no active run, so start one first if the clients should play meanwhile. ' : ''
+  }Every game of the active runs goes to the clients now, up to 24 hours of work each. Wait for the green bar before you close the Mac.`,
+});
+
 // ---- Clients
 
 /** What the client is doing, the most important first; the first one picks the marker. */

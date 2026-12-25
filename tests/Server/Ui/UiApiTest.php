@@ -215,7 +215,7 @@ final class UiApiTest extends BundlesTestCase
         [$status, $body] = $this->post("clients/{$id}/settings", ['max_workers' => 6, 'projects' => ['nemesis'], 'auto_update' => false]);
 
         $expected = [
-            'max_workers' => 6, 'projects' => ['nemesis'], 'paused' => false, 'mem_floor_pct' => 12, 'offline_buffer_min' => 60,
+            'max_workers' => 6, 'projects' => ['nemesis'], 'paused' => false, 'mem_floor_pct' => 12, 'offline_buffer_min' => 10,
             'batch_size_override' => null, 'auto_update' => false,
         ];
         self::assertSame(200, $status);
@@ -386,6 +386,16 @@ final class UiApiTest extends BundlesTestCase
         self::assertStringContainsString('"client":"mac"', (string) file_get_contents("{$this->repo}/tools/bot-runs/runs.jsonl"));
         self::assertEquals($expected, Json::decodeObject($this->state()->body())['last_sync']);
         self::assertStringContainsString('"export":{"errors":{},', $this->state()->body(), 'no errors is {}, as in the answer to the sync');
+    }
+
+    public function testGoingOfflineAndComingBack(): void
+    {
+        $expected = ['since' => '2026-12-05T12:00:00Z', 'left' => false, 'waiting' => [], 'pending' => 0];
+
+        self::assertSame([200, ['away' => $expected]], $this->post('away', ['on' => true]));
+        self::assertSame($expected, Json::decodeObject($this->state()->body())['away']);
+        self::assertSame([200, ['away' => null]], $this->post('away', ['on' => false]));
+        self::assertSame(400, $this->post('away', ['on' => 'yes'])[0]);
     }
 
     public function testTheAgentTarget(): void

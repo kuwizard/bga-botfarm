@@ -220,6 +220,8 @@ PHP,
 
     public function testLeasesAndResultsRemainIdempotentAcrossServerRestart(): void
     {
+        // Enough workers that each may hold half of the run (§4.5 step 5)
+        $this->store->execute("UPDATE clients SET settings = json_set(settings, '$.max_workers', 100)");
         $a = $this->leasedJobs($this->post('agent-a', '/api/agent/lease', ['want' => 100, 'projects_ready' => []])['jobs'] ?? null);
         $b = $this->leasedJobs($this->post('agent-b', '/api/agent/lease', ['want' => 100, 'projects_ready' => []])['jobs'] ?? null);
         self::assertCount(100, $a);

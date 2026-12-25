@@ -8,6 +8,7 @@ use Botfarm\Common\Log;
 use Botfarm\Common\Protocol\EventLevel;
 use Botfarm\Common\Time;
 use Botfarm\Server\Notify\Notify;
+use Botfarm\Server\Scheduler\Away;
 use Botfarm\Server\Service\Caffeinate;
 use Botfarm\Server\Service\Ticker;
 use Botfarm\Server\Service\TickReport;
@@ -172,6 +173,29 @@ final class TickerTest extends SchedulerTestCase
         self::assertSame($ids, self::expired($reports));
         self::assertSame([['attic-laptop']], array_values(array_filter(array_map(static fn(TickReport $r): array => $r->lost, $reports))));
         self::assertFalse(array_any($reports, static fn(TickReport $r): bool => $r->woke), 'ticks 30 s apart are no wake');
+    }
+
+    public function testComingBackOnlineEndsAway(): void
+    {
+        $client = $this->agent('attic-laptop');
+        $beat = fn() => (new Clients($this->store))->recordHeartbeat($client->id, $this->clock->now(), ['state' => 'working'], '0.1.0');
+        $this->makeRun('nemesis', 10);
+        $away = new Away($this->store, $this->clock);
+        $away->start();
+        $this->leaseIds($client, 0);
+        $beat();
+        $this->ticker->tick();
+        $this->clock->advance(3600);
+
+        for ($s = 0; $s <= Away::BACK_AFTER_S; $s += 10) {
+            self::assertTrue($away->isOn());
+            $beat();
+            self::assertSame([], $this->ticker->tick()->expired);
+            $this->clock->advance(10);
+        }
+
+        self::assertFalse($away->isOn());
+        self::assertContains('away_ended', $this->kinds());
     }
 
     public function testFinishesRunsThatResultsDidNot(): void

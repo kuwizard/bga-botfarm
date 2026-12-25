@@ -24,6 +24,7 @@ use Botfarm\Server\Runs\CreatedRun;
 use Botfarm\Server\Runs\RunError;
 use Botfarm\Server\Runs\RunOptions;
 use Botfarm\Server\Runs\RunService;
+use Botfarm\Server\Scheduler\Away;
 use Botfarm\Server\Store\Clients;
 use Botfarm\Server\Store\Record\Client;
 use Botfarm\Server\Store\Record\Run;
@@ -67,6 +68,13 @@ final class UiApi
 
         $sync = new Sync($store, $clock, $log);
         $router->post('/api/ui/sync', Access::Ui, static fn(): Response => Response::json($sync->run()));
+
+        $away = new Away($store, $clock);
+        $router->post('/api/ui/away', Access::Ui, static function (Request $r) use ($away): Response {
+            Reader::of($r->json(), 'away', ['on'], strict: true)->bool('on') ? $away->start() : $away->stop();
+
+            return Response::json(['away' => $away->toArray()]);
+        });
 
         $target = new TargetVersion($store, $clock);
         $releases = new Releases($store);

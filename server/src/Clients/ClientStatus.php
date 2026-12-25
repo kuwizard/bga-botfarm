@@ -87,6 +87,13 @@ final readonly class ClientStatus
         return $status($now->getTimestamp() - $lostSince > self::OFFLINE_AFTER_LOST_S ? ClientState::Offline : ClientState::Lost, lostSince: $lostSince);
     }
 
+    /** It may ask for games: it is here, and neither paused nor finishing what it holds. */
+    public function mayLease(): bool
+    {
+        return in_array($this->state, [ClientState::Online, ClientState::Lagging], true)
+            && !$this->paused && !$this->draining && !$this->memoryPaused;
+    }
+
     private static function time(mixed $value): ?\DateTimeImmutable
     {
         return is_string($value) && Time::isValid($value) ? Time::parse($value) : null;

@@ -26,7 +26,7 @@ address), `ServerCli` (`bin/botfarm-server start|stop|status|install-launchd|uni
 serve|tick`), `Caffeinate`, `Launchd`; `Notify` interface; `/` placeholder; D-BF-11 extended to
 sleep, §4.4 and §4.7 updated). Q-BF-1…Q-BF-5 answered 2026-12-05 (§11). Q-BF-11 answered 2026-12-06. The **Milestone 1** check with Pavel (§12) was done before E5. (G5 goes with J.)
 
-**Current position:** H2 is built: `agent/install/install.sh`, the systemd user unit, `GET /install.sh` and `/install/release/…` (§9.2, *As built (H2)*; §4.3 gained the second). It works on `dell` (WSL, not a clean distro); clients use the Mac's Tailscale address now, not its name. H3 is dropped (Pavel, 2026-12-24): `dell` runs Ubuntu of its own instead of WSL (`doc/NETWORK.md` §6). H4 is postponed too (Pavel, 2026-12-24): he doesn't want the bot to run on the Mac. J1 is built (§10, *As built (J1)*), and waits for Pavel's checks: a night run from the dashboard on `dell`, and the mapped notes. J1b (51st State) is built too. J2 (Robinson) is built (§10, *As built (J2)*), and waits for Pavel: a push of this repo before Robinson's (its CI clones the kit from here), and the mapped notes. J3 is built: `doc/ADDING_A_PROJECT.md` (§10, *As built (J3)*), and waits for Pavel to read it. J3c (Bomb Busters) is built (§10, *As built (J3c)*), and waits for Pavel: a night run. H5 is built (§9.3, *As built (H5)*), and waits for Pavel: two nights off for `lenovo` and `dell`. J3b (Trickerion and Andromeda's Edge: the latest bot updates, their scripts stay) is done by Pavel with Claude in those repositories, not from here. The last step of BF is J5: the bot goes into kw-boilerplate. It is planned (§10, *J5*; four commits). J5a (the example game ends), J5b (the bot, `tools/bot/`) and J5c (`botfarm.json`, the commands, the texts) are built in kw-boilerplate (`128787b`), and J5d is done: the proof on a real client, and `farm project remove`, which deleted its trial project. J5 is complete. Before H2, H1 is built; its spike passed (a WSL restart, a Windows reboot, 11 min and a night of sleep) (§9.1, `doc/NETWORK.md` §5): `botfarm-server doctor`, `doc/NETWORK.md`, the heartbeat's `time` (§4.3). Before it, G4 is built: `farm cluster replay` and the cluster page's Replays panel (§10, *As built (G4)*; §4.7 gained `jobs.env`, migration 004; §4.9 gained `replays` and the command). Publish the agent before the first replay. Pavel's check is still to do: a real replay with an agent. Still to do from before: G3's check (notes and a merge from the page), F5's (`kill -9` of an agent) and F4's (changing max workers with a real agent).
+**Current position:** H2 is built: `agent/install/install.sh`, the systemd user unit, `GET /install.sh` and `/install/release/…` (§9.2, *As built (H2)*; §4.3 gained the second). It works on `dell` (WSL, not a clean distro); clients use the Mac's Tailscale address now, not its name. H3 is dropped (Pavel, 2026-12-24): `dell` runs Ubuntu of its own instead of WSL (`doc/NETWORK.md` §6). H4 is postponed too (Pavel, 2026-12-24): he doesn't want the bot to run on the Mac. J1 is built (§10, *As built (J1)*), and waits for Pavel's checks: a night run from the dashboard on `dell`, and the mapped notes. J1b (51st State) is built too. J2 (Robinson) is built (§10, *As built (J2)*), and waits for Pavel: a push of this repo before Robinson's (its CI clones the kit from here), and the mapped notes. J3 is built: `doc/ADDING_A_PROJECT.md` (§10, *As built (J3)*), and waits for Pavel to read it. J3c (Bomb Busters) is built (§10, *As built (J3c)*), and waits for Pavel: a night run. H5 is built (§9.3, *As built (H5)*), and waits for Pavel: the second of two nights off for `lenovo` and `dell` (the first passed, 2026-12-25). J3b (Trickerion and Andromeda's Edge: the latest bot updates, their scripts stay) is done by Pavel with Claude in those repositories, not from here. The last step of BF is J5: the bot goes into kw-boilerplate. It is planned (§10, *J5*; four commits). J5a (the example game ends), J5b (the bot, `tools/bot/`) and J5c (`botfarm.json`, the commands, the texts) are built in kw-boilerplate (`128787b`), and J5d is done: the proof on a real client, and `farm project remove`, which deleted its trial project. J5 is complete. Before H2, H1 is built; its spike passed (a WSL restart, a Windows reboot, 11 min and a night of sleep) (§9.1, `doc/NETWORK.md` §5): `botfarm-server doctor`, `doc/NETWORK.md`, the heartbeat's `time` (§4.3). Before it, G4 is built: `farm cluster replay` and the cluster page's Replays panel (§10, *As built (G4)*; §4.7 gained `jobs.env`, migration 004; §4.9 gained `replays` and the command). Publish the agent before the first replay. Pavel's check is still to do: a real replay with an agent. Still to do from before: G3's check (notes and a merge from the page), F5's (`kill -9` of an agent) and F4's (changing max workers with a real agent).
 
 ---
 
@@ -493,13 +493,30 @@ On `lease {want}` from client C:
    Within a run, the lowest job ids go first (seed order), so a stopped run has played a
    contiguous prefix.
 4. `want` is the agent's free capacity plus prefetch target (§7.6); ordinary demand is not capped
-   by worker count. (`BATCHES_PER_WORKER` was removed, so larger client prefetches apply to all
+   by worker count, only by step 5. (`BATCHES_PER_WORKER` was removed, so larger client prefetches apply to all
    runs.) `max_workers` null (auto) is `2 × threads` from enroll (§7.4). Offline-hours demand is
    separately budgeted for those runs and capped by each eligible client's measured throughput
    share (legacy fallback: workers × 2 games/minute). Its cap is
    `ceil((pending + leased) × client_rate / eligible_fleet_rate)`, less this client's existing
    leases. Pending plus leased keeps shares stable as pending work shrinks; ceiling handles
    indivisible jobs. This clarifies B4's earlier pending-only cap wording (Pavel, 2026-12-09).
+5. While other clients could play a run too, C may hold at most half of its share of it:
+   `ceil((pending + leased) × client_rate / fleet_rate × 0.5)`, less what it holds of the run already,
+   and always a game per worker or 30 s of work, whichever is more. The fleet is the clients that
+   meet step 1, aren't paused, draining or out of memory, have workers, and aren't `lost`, `offline` or stopped (§4.3). A client
+   alone has no cap. A cap may cut a batch short, and what a capped run can't give goes to the next
+   run. The other half stays pending and goes out as games finish, so a first guess of a speed
+   (workers × 2 games/minute) corrects itself and the clients finish together. Without it the first
+   two clients to ask took a whole run of 3500 games for their hour of buffer, and the third got
+   none (2026-12-25). So a run too small to give every client its buffer leaves each with less than
+   `offline_buffer_min` of work. Runs with offline hours keep step 4's cap instead: they hand
+   out everything at once, because the server is expected to go away.
+6. **Going offline** (Pavel, 2026-12-25; the dashboard's button, for a plane). While it is on, every
+   active run is leased by step 4's rule as if it had 24 offline hours (or its own, if more), with the
+   shares counted among the clients that may lease now (step 5's fleet). No lease expires, because the
+   Mac may be open with no network: every client then looks lost, but is playing. It ends by the
+   button, or once the Mac has slept or lost every client and has then heard from clients for 10 min
+   without a break. `started_at` becomes that moment, so clients get D-BF-11's 2 min to re-send `held`.
 
 ### 4.6 A structured failure
 
@@ -591,6 +608,9 @@ The server's processes (B5) keep their state there too: `started_at` (when `serv
 the ticker saw the Mac wake: D-BF-11's grace counts from it), `ticker.last_tick`,
 `ticker.caffeinate_pid`, and `server.listen` (`{"<address>:<port>": <pid>}` of the running `php -S`
 listeners).
+`away.since`, `away.left_at`, `away.back_since` and `away.took.<client id>` exist only while the Mac is going or is offline (§4.5
+step 6): when it was turned on, when the Mac left, since when clients are heard from again, and when each client last asked
+for games in vain, which means that it has all it will get.
 **Migration 002** (F1) adds triggers on `runs`, `jobs` (its `state`), `clients`, `events`, `projects` and
 `clusters` that raise `ui.changes` in `server_meta` on every write (§8, the state's ETag), and the indexes
 `results_received(received_at)` and `events_client(client_id, id)`. `ui.last_sync` is the last Sync's report.
@@ -757,7 +777,7 @@ socket in unit tests.
 **B3 · Enrollment, heartbeat, commands.**
 - `farm enroll-token [--ttl 24h]` prints a one-time token and the install one-liner (§9.2).
 - `/enroll` consumes the token and creates the client with default settings
-  `{max_workers: null (= auto), projects: ["*"], paused: false, mem_floor_pct: 12, offline_buffer_min: 60}`.
+  `{max_workers: null (= auto), projects: ["*"], paused: false, mem_floor_pct: 12, offline_buffer_min: 10}` (60 until 2026-12-25: an hour was too much, Pavel).
 - `/heartbeat` stores `last_seen`, `last_heartbeat` and the metrics rollup (upserting the current
   minute's row, with `games` accumulated from results), events, and lease extensions (§4.4). It
   returns settings, unsent commands (marked `sent_at`) and `agent_target`.
@@ -1243,7 +1263,7 @@ uses `vm_stat` and `top` and has no previous-boot journal check.
 **E6 · Offline and spool.**
 - **Prefetch**: held jobs ≥ running games plus `ceil(rate_per_min × offline_buffer_min)`, where rate
   is measured over up to 10 minutes and persisted across restarts (before any measurement:
-  `target × 2`). Outbox results do not count as held jobs.
+  `target × 2`). This is what the agent asks for; the server may give less (§4.5 step 5). Outbox results do not count as held jobs.
 - **Offline-hours demand**: request up to `rate_per_min × 60 × offline_hours` per offline run,
   less jobs already held for that run. This extra demand applies only to offline runs. The server
   caps this client's total held plus newly leased jobs at
@@ -1345,6 +1365,7 @@ phone). Load the `frontend-design` skill before F2.
     `clients/{id}/update`, `clients/{id}/retire`;
   - `sync` (D-BF-7: `flush_spool` to every online client, then `Exporter::pending()` now, replying
     with the counts);
+  - `away {on}` (§4.5 step 6);
   - `agent/target`.
   
   Every action goes through the same services as the CLI. Tests: the shape of `state` against a
@@ -1365,7 +1386,8 @@ phone). Load the `frontend-design` skill before F2.
    runs: [{id, project, code, status, priority, weight, seeds, env, only, clients, offline_hours, origin, note,
            created_at, started_at, finished_at, total, counts: {pass, fail, error, leased, pending, cancelled},
            by_client: [{client, pass, fail}], rate_per_min, eta, clusters: [{id, title, status, count}]}],
-   new_clusters: [{id, project, title, status, count, new, last_seen}], last_sync: {at, clients[], export}|null}
+   new_clusters: [{id, project, title, status, count, new, last_seen}],
+   away: {since, left, waiting: [client names still taking games], pending}|null, last_sync: {at, clients[], export}|null}
   ```
   Runs are the active ones, newest first, then the last 10 that ended. `by_client.client` null = imported.
   `metrics` of a client that is gone are its last known ones. Clusters stay empty until G1.
@@ -1659,10 +1681,11 @@ on Wi-Fi only, 2026-12-24, one test each:
 | **`lenovo`: off, `rtcwake -m off -s 600`** | **Passed.** Off at 18:15:05, clock set for 18:25:01, kernel up at 18:26:24, online in the farm at 18:26:53, nobody touched it |
 | **`dell`: off, the same command** | **Passed.** Off at 20:15:51, clock set for 20:25:48, kernel up at 20:25:56, agent and MySQL up at 20:26:12. Its goodbye arrived |
 | `msi`: off, the same command (MSI GE65, Ubuntu 26.04, kernel 7.0.0-48) | **Failed.** Off at 22:36:18, clock set for 22:46:14, still off at 22:50; the power button started it. The clock was right and still held the alarm, so the firmware ignored it. Its ACPI alarm device reports `caps` 0xB7: wake from hibernation (S4), not from off (S5) |
-| `msi`: sleep, woken by a magic packet over Wi-Fi (Intel AX200) | **Sleep works, the packet doesn't.** 200 s of broadcast packets from two computers did nothing. The clock woke it on time after 10 min, without a freeze; Wi-Fi had stayed connected to the router all the while, and it was in the farm again at once |
+| `msi`: sleep, woken by a magic packet over Wi-Fi (Intel AX200) | **Sleep works, the packet doesn't.** 200 s of broadcast packets from two computers did nothing. The clock woke it on time after 10 min, without a freeze; Wi-Fi had stayed connected to the router all the while, and it was in the farm again at once. A second test, 5 min, any packet addressed to it alone set to wake it (static ARP on the Mac): the same, nothing for 227 s, then the clock. Whether the router or the laptop loses the packets isn't known |
 
 So: **no sleep, no wake over the network; off, and on by the clock, on a computer that has passed this test.** `msi` hasn't:
-it stays on, unless a BIOS setting changes that. It is the only one that has slept and woken by its clock properly (once). Its clock also went back to 2015 twice on the day it was taken apart
+it stays on, unless a BIOS setting changes that. It is the only one that has slept and woken by its clock properly (twice, then a whole night), so
+for it *off* could mean asleep (`rtcwake -m mem`): a setting per client, `off` or `sleep`, given only to a computer that passed that test. Its clock also went back to 2015 twice on the day it was taken apart
 (Pavel), and its battery is faulty, so a power cut may lose a set start. Each start is a normal boot, which already brings
 Wi-Fi, the agent and MySQL back. The price: a client that is off can't be called back early. A run started at 15:00
 gets it at its next start, or when somebody presses the button.
@@ -1688,14 +1711,24 @@ gets it at its next start, or when somebody presses the button.
   `tailscaled.service.d/botfarm.conf` with `After=network.target`, stops it before the Wi-Fi.
   Checked by a second restart (21:46 UTC): goodbye sent, `tailscaled` stopped in 1 s, playing again 35 s after the goodbye.
 - Both drop-ins are on all four clients (`lenovo`, `dell`, `msi`, `oracle`).
-- **Still to check**: the two nights off.
+- **The first night off passed** (2026-12-24 to 25, nobody touched them; the times are UTC):
+
+  | | Goodbye arrived | Clock set for | Kernel up | Agent up |
+  |---|---|---|---|---|
+  | `lenovo`, off | 23:40:45 | 08:00 | 08:00:45 | 08:01:08 |
+  | `dell`, off | 23:40:50 | 08:00 | 08:00:08 | 08:00:19 |
+  | `msi`, asleep (`rtcwake -m mem`, 8 h 19 min) | 23:40:53 | 08:00:07 | awake 08:00:11 | 08:00:12 |
+
+  All three clocks were right in the morning, `msi`'s too, and its Wi-Fi reconnected by itself.
+- **Still to check**: the second night off.
 
 **H6 · Off until a time, by hand.** A command `power_off {until}` and a button on the client page: the agent finishes its
 games (as `drain`), uploads everything, says goodbye with a new reason and the time it will be back, sets the clock and
 switches off. The dashboard shows *off until 22:00*, not *offline*; no "lost" alert. If it isn't back 10 min after that
 time, one alert. Setting the clock and switching off need root: the installer allows the agent exactly that and nothing
 more, in a root-owned script that checks its one argument. The agent tells the server whether its computer can do it
-(no on WSL, macOS and rented servers), and the button is there only then.
+(no on WSL, macOS and rented servers), and the button is there only then. A client whose clock was reset since its last
+start (`msi`'s went back to 2015) gives a warning, and isn't given a timed start until its clock has been checked.
 
 **H7 · By itself.** Client settings: the start times (`22:00`, or every N hours), and off after N idle minutes (default 15; empty:
 never). The server decides, since it knows what is queued: no job this client may play, nothing held or spooled, no

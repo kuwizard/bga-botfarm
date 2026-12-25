@@ -37,6 +37,20 @@ test('the last sync says what it did and what went wrong', () => {
   assert.equal(text(views.lastSync(bad, NOW)), '1 min ago : 0 results exported, no client online to ask Waiting for a missing repo: robinson nemesis: disk full');
 });
 
+test('going offline: wait, go, come back', () => {
+  const a = { since: '2026-12-05T11:59:00Z', left: false, waiting: ['dell', 'msi'], pending: 40 };
+  assert.equal(views.isReady(a), false);
+  assert.equal(text(views.away(a)), 'Keep the Mac on and online. Still handing out games to dell, msi. I’m staying');
+  const ready = { ...a, waiting: [], pending: 0 };
+  assert.equal(views.isReady(ready), true);
+  assert.equal(text(views.away(ready)), 'You can go offline now. The clients that are online have their games. I’m staying');
+  assert.match(text(views.away({ ...ready, pending: 1560 })), /1,560 games stay here until you are back\./);
+  assert.match(text(views.away({ ...a, left: true })), /^You were offline\..* I’m back$/);
+  assert.equal(views.isReady({ ...a, left: true }), true);
+  assert.doesNotMatch(views.goAwayQuestion({ totals: { active_runs: 1 } }).text, /no active run/);
+  assert.match(views.goAwayQuestion({ totals: { active_runs: 0 } }).text, /^There is no active run/);
+});
+
 test('a client’s status: being gone comes before what it did last', () => {
   const of = (change) => views.clientStatus(client(change));
   assert.deepEqual(of({}), ['online']);

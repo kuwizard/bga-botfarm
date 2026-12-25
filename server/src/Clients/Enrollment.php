@@ -34,7 +34,7 @@ final class Enrollment
         'projects' => ['*'],
         'paused' => false,
         'mem_floor_pct' => 12,
-        'offline_buffer_min' => 60,
+        'offline_buffer_min' => 10,
     ];
 
     /** The enroll fields that have a column of their own, or are a secret, and so stay out of `info`. */

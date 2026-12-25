@@ -21,6 +21,8 @@ final class Candidate
         /** The manifest's, or the client's `batch_size_override` */
         public readonly int $batchSize,
         public readonly Bundle $bundle,
+        /** The run's, or {@see Away}'s; null = an ordinary run */
+        public readonly ?float $offlineHours,
     ) {
     }
 
