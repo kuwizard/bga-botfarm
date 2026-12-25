@@ -184,6 +184,7 @@ final class State
                 'name' => $client->name,
                 'location' => $client->location,
                 'state' => $status->state->value,
+                'off_until' => $status->state === ClientState::Off ? self::time($status->offUntil) : null,
                 'restarting' => $status->restarting,
                 'paused' => $status->paused,
                 'draining' => $status->draining,

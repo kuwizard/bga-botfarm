@@ -8,6 +8,7 @@ use Botfarm\Common\Json;
 use Botfarm\Common\Log;
 use Botfarm\Common\Protocol\EventLevel;
 use Botfarm\Common\Protocol\HeartbeatRequest;
+use Botfarm\Common\Time;
 use Botfarm\Common\Protocol\ResultStatus;
 use Botfarm\Server\Clients\Enrollment;
 use Botfarm\Server\Clients\ClientError;
@@ -230,7 +231,7 @@ final class UiApiTest extends BundlesTestCase
 
         $expected = [
             'max_workers' => 6, 'projects' => ['nemesis'], 'paused' => false, 'mem_floor_pct' => 12, 'offline_buffer_min' => 10,
-            'batch_size_override' => null, 'auto_update' => false,
+            'batch_size_override' => null, 'auto_update' => false, 'power_off' => null,
         ];
         self::assertSame(200, $status);
         self::assertEquals($expected, $body['settings']);
@@ -254,6 +255,10 @@ final class UiApiTest extends BundlesTestCase
         yield 'null paused' => ['settings', ['paused' => null], 'settings.paused: must not be null'];
         yield 'floor over 100' => ['settings', ['mem_floor_pct' => 101], 'settings.mem_floor_pct: expected at most 100, got 101'];
         yield 'unknown project' => ['settings', ['projects' => ['*', 'nope']], 'settings.projects: no project named "nope"'];
+        yield 'a way to go off that there isn\'t' => ['settings', ['power_off' => 'hibernate'], 'settings.power_off: expected one of off|sleep, got "hibernate"'];
+        yield 'off until nothing' => ['power-off', [], 'power_off.until: missing'];
+        yield 'off until a bad time' => ['power-off', ['until' => '22:00'], 'power_off.until: expected a UTC time like 2026-12-05T12:00:00Z, got "22:00"'];
+        yield 'power_off as a plain command' => ['command', ['kind' => 'power_off'], 'command.kind: power_off is not sent by hand'];
         yield 'no kind' => ['command', [], 'command.kind: missing'];
         yield 'not by hand' => ['command', ['kind' => 'cancel_jobs'], 'command.kind: cancel_jobs is not sent by hand'];
         yield 'a project for drain' => ['command', ['kind' => 'drain', 'project' => 'nemesis'], 'command.project: only with purge_workspace, not drain'];
@@ -288,6 +293,41 @@ final class UiApiTest extends BundlesTestCase
         $this->post("clients/{$id}/command", ['kind' => 'purge_workspace', 'project' => 'nemesis']);
 
         self::assertSame([...array_map(static fn(string $k): array => [$k, []], $kinds), ['purge_workspace', ['project' => 'nemesis']]], $this->commands($id));
+    }
+
+    public function testPowerOffIsSentOnlyToAClientThatCan(): void
+    {
+        $id = $this->enroll('mac');
+        $clients = new Clients($this->store);
+        $in = fn(int $seconds): array => ['until' => Time::format($this->clock->now()->modify("+{$seconds} seconds"))];
+        $refused = function (string $why, int $seconds = 3600) use ($id, $in): void {
+            [$status, $body] = $this->post("clients/{$id}/power-off", $in($seconds));
+            self::assertSame([409, $why], [$status, $body['message']]);
+        };
+        $refused('mac is set to stay on: choose in its settings how it goes off');
+        $this->post("clients/{$id}/settings", ['power_off' => 'sleep']);
+        $refused("mac can't start itself again: run the installer on it once more");
+        $clients->setInfo($id, ['power' => 'its clock is wrong'], '0.1.0');
+        $refused("mac can't start itself again: its clock is wrong");
+        $clients->setInfo($id, ['power' => 'ready'], '0.1.0');
+        $refused('It can be off for 10 minutes to 7 days', 599);
+        $refused('It can be off for 10 minutes to 7 days', 7 * 86400 + 1);
+        self::assertSame([], $this->commands($id));
+
+        $until = $in(3600);
+        [$status, $body] = $this->post("clients/{$id}/power-off", $until);
+        self::assertSame(200, $status);
+        self::assertIsInt($body['command']);
+        self::assertSame([['power_off', $until + ['mode' => 'sleep']]], $this->commands($id));
+
+        $client = $clients->get($id);
+        self::assertNotNull($client);
+        (new Heartbeats($this->store, $this->clock))->receive($client, HeartbeatRequest::fromArray(
+            ['held' => [], 'events' => [], 'state' => 'stopping', 'goodbye' => ['reason' => 'power_off'] + $until] + Fixtures::heartbeat(),
+        ));
+        $refused('mac is off');
+        $shown = (array) ((array) Json::decodeObject($this->state()->body())['clients'])[0];
+        self::assertSame(['off', $until['until']], [$shown['state'], $shown['off_until']]);
     }
 
     public function testUpdateSendsTheTargetOrTheVersionAskedFor(): void

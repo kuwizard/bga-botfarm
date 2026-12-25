@@ -39,6 +39,8 @@ final class Work
     /** Results to send one at a time, after the server refused a whole request */
     private int $oneByOne = 0;
     private bool $draining = false;
+    /** Before `power_off`: as draining, but apart from it, so that giving up leaves a `drain` in force */
+    private bool $finishing = false;
     private bool $standBy = false;
     private ?float $currentRatePerMinute = null;
     private readonly Backoff $leaseBackoff;
@@ -92,7 +94,7 @@ final class Work
         if ($this->outbox->count() > 0 && $now >= $this->nextPostAt) {
             $tasks->start('results', fn() => $this->post());
         }
-        if ($settings === null || $settings->paused || $target === 0 || $this->draining || $this->standBy || !$mayLease || !$mysqlUp
+        if ($settings === null || $settings->paused || $target === 0 || $this->draining || $this->finishing || $this->standBy || !$mayLease || !$mysqlUp
             || ($this->guard !== null && !$this->guard->allowsLeasing()) || $now < $this->nextLeaseAt) {
             return;
         }
@@ -120,6 +122,12 @@ final class Work
     public function drain(bool $drain): void
     {
         $this->draining = $drain;
+    }
+
+    /** H6: finish what is held and take nothing new, because the computer is about to go off. */
+    public function finish(bool $finish): void
+    {
+        $this->finishing = $finish;
     }
 
     /**
@@ -157,7 +165,7 @@ final class Work
 
         return match (true) {
             $this->workspaces->preparing() !== null && $this->pool->pids() === [] => AgentState::Preparing,
-            $held && $this->draining => AgentState::Draining,
+            $held && ($this->draining || $this->finishing) => AgentState::Draining,
             $held => AgentState::Working,
             default => AgentState::Idle,
         };

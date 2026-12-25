@@ -140,6 +140,9 @@ final readonly class Doctor
             return self::warn($client->name, 'enrolled, but its agent has never called');
         }
         $ago = Time::duration(max(0, $now->getTimestamp() - $client->lastSeen->getTimestamp())) . ' ago';
+        if ($state === ClientState::Off) {
+            return self::ok($client->name, "switched off from the dashboard, last heartbeat {$ago}");
+        }
         if ($state === ClientState::Offline) {
             return self::warn($client->name, "offline, last heartbeat {$ago}");
         }
@@ -186,7 +189,7 @@ final readonly class Doctor
         if (strcasecmp($device->name(), $client->name) !== 0) {
             $checks[] = self::warn($client->name, "the tailnet calls it {$device->name()}, so the dashboard's ssh command doesn't work: {$rename}");
         }
-        if ($state !== ClientState::Offline) {
+        if ($state !== ClientState::Offline && $state !== ClientState::Off) {
             $answer = $this->tailscale->ping($device->ip);
             $checks[] = $answer === null
                 ? self::fail($client->name, "{$device->ip} doesn't answer `tailscale ping`")

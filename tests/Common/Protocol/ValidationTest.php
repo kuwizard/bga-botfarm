@@ -49,7 +49,17 @@ final class ValidationTest extends TestCase
         yield 'a goodbye with an unknown reason' => [
             HeartbeatRequest::class,
             array_replace($heartbeat, ['state' => 'stopping', 'goodbye' => ['reason' => 'tired']]),
-            'heartbeat.goodbye.reason: expected one of shutdown|restart, got "tired"',
+            'heartbeat.goodbye.reason: expected one of shutdown|restart|power_off, got "tired"',
+        ];
+        yield 'off without a time' => [
+            HeartbeatRequest::class,
+            array_replace($heartbeat, ['state' => 'stopping', 'goodbye' => ['reason' => 'power_off']]),
+            'heartbeat.goodbye.until: missing; a power_off goodbye says when the computer is back',
+        ];
+        yield 'a time without off' => [
+            HeartbeatRequest::class,
+            array_replace($heartbeat, ['state' => 'stopping', 'goodbye' => ['reason' => 'restart', 'until' => '2026-12-05T22:00:00Z']]),
+            'heartbeat.goodbye.until: only with reason power_off, got reason restart',
         ];
         yield 'a goodbye with an unknown key' => [
             HeartbeatRequest::class,

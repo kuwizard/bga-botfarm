@@ -18,4 +18,11 @@ enum GoodbyeReason: string
      * resumes what it holds, so the server keeps its leases and shows it `restarting`.
      */
     case Restart = 'restart';
+
+    /**
+     * The `power_off` command (H6): the computer goes off, or to sleep, until the goodbye's `until`.
+     * The server treats its leases as on a shutdown, shows it `off`, and calls it lost only when it
+     * isn't back 10 min after that time.
+     */
+    case PowerOff = 'power_off';
 }

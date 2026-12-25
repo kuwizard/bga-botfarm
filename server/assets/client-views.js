@@ -22,7 +22,10 @@ export function running(data, now) {
 
 // ---- Settings
 
+const POWER = [['', 'Not offered: it stays on'], ['off', 'Switches off'], ['sleep', 'Sleeps']];
+
 export function settings(data) {
+  const { power } = data.info;
   const s = data.client.settings;
   const { workers, worker_budget_mb: budget } = data.auto;
   const isAuto = s.max_workers === null;
@@ -43,6 +46,13 @@ export function settings(data) {
     <label>Offline buffer, minutes<input name="offline_buffer_min" type="number" min="0" step="1" required value="${s.offline_buffer_min}"></label>
   </div>
   <small>Below the floor of available memory it takes no new games. The buffer is how long it can go on playing without the server.</small>
+  <fieldset><legend>When you switch it off from here</legend>
+    ${power === 'ready' || s.power_off !== null
+      ? POWER.map(([value, label]) => html`<label class="check"><input type="radio" name="power_off" value="${value}" ${(s.power_off ?? '') === value && html`checked`}>${label}</label>`)
+      : ''}
+    <small>${power === 'ready'
+      ? 'Its own clock starts it again. Pick only what has worked on this computer: not every clock can start it from off.'
+      : power === undefined ? 'It can’t be switched off from here: the installer hasn’t allowed it on this computer.' : `It can’t be switched off from here: ${power}.`}</small></fieldset>
   <fieldset>
     ${check('paused', 'yes', s.paused, 'Paused: takes no new games')}
     ${check('auto_update', 'yes', s.auto_update, 'Updates its agent by itself')}</fieldset>
@@ -65,6 +75,8 @@ export function settingsChange(form, current) {
     offline_buffer_min: Number(form.get('offline_buffer_min')),
     paused: form.has('paused'),
     auto_update: form.has('auto_update'),
+    // Not in the form of a computer that can't
+    power_off: form.has('power_off') ? form.get('power_off') || null : current.power_off,
   };
   const same = (a, b) => JSON.stringify(Array.isArray(a) ? [...a].sort() : a) === JSON.stringify(Array.isArray(b) ? [...b].sort() : b);
   return Object.fromEntries(Object.entries(wanted).filter(([key, value]) => !same(value, current[key])));
@@ -87,12 +99,13 @@ const COMMANDS = {
   restart_mysql: { label: 'Restart MySQL', ask: 'The games it is playing now will fail with an error and be played again.' },
   restart_agent: { label: 'Restart agent', ask: 'The games it is playing now start over once it is back.' },
   update_agent: { label: 'Update agent' },
+  power_off: { label: 'Switch off' },
   cancel_jobs: { label: 'Cancel games' }, // the scheduler's own
 };
 
 const HINTS = {
   drain: 'Finish the games it holds and take no new ones',
-  undrain: 'Take new games again',
+  undrain: 'Take new games again; also cancels a Switch off that waits for games',
   flush_spool: 'Send the results that wait on its disk',
   collect_diagnostics: 'Memory, the biggest processes and the kernel’s journal, as an event below',
   purge_workspace: 'Delete the unpacked game code',
@@ -106,6 +119,31 @@ export function buttons(data) {
   return html`${['drain', 'undrain', 'flush_spool', 'collect_diagnostics', 'purge_workspace', 'restart_mysql', 'restart_agent'].map((kind) => button(kind, commandLabel(kind)))}${
     !client.on_target && button('update_agent', `Update agent to ${target}`)}`;
 }
+
+/** The field and button of `power_off`; nothing for a client that isn't here, can't do it or is set to stay on. */
+export function powerForm({ client, info }) {
+  if (!isHere(client) || info.power !== 'ready' || client.settings.power_off === null) return '';
+  return html`<label>Off until <input type="time" name="until" required></label><button>Switch off</button>`;
+}
+
+const MIN_OFF_MS = 10 * 60_000;
+
+/** @param time "22:00", this computer's zone @returns the next time it is that, in UTC as the server takes it; at least 10 min from now */
+export function nextTime(time, now) {
+  const [hours, minutes] = time.split(':').map(Number);
+  const at = new Date(now);
+  at.setHours(hours, minutes, 0, 0);
+  if (at.getTime() - now < MIN_OFF_MS) at.setDate(at.getDate() + 1);
+  return at.toISOString().replace('.000Z', 'Z');
+}
+
+export const powerQuestion = (client, until, now) => ({
+  title: `Switch ${client.name} off until ${clock(until, now)}?`,
+  text: `${client.held > 0 ? `It finishes the ${plural(client.held, 'game')} it holds first. ` : ''}${
+    client.settings.power_off === 'sleep' ? 'Then it sleeps, and its clock wakes it.' : 'Then it switches off, and its clock starts it.'
+  } Until then only its power button can bring it back.`,
+  button: 'Switch off',
+});
 
 /** @returns what the dialog asks before this command, or null = it needs no question */
 export function commandQuestion(kind, client) {

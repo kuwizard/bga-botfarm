@@ -263,6 +263,18 @@ final class TickerTest extends SchedulerTestCase
         self::assertSame('silent is lost: never heard from', $this->events('client_lost')[0]->text);
     }
 
+    public function testAClientThatDoesNotComeBackFromOffIsLostOnce(): void
+    {
+        $client = $this->agent('attic-laptop');
+        (new Clients($this->store))->recordHeartbeat($client->id, $this->clock->now(), ['state' => 'stopping', 'goodbye' => ['reason' => 'power_off', 'until' => '2026-12-05T12:30:00Z']], '0.1.0');
+        $this->meta->set(Ticker::STARTED_KEY, '2026-12-05T11:00:00Z');
+
+        $this->tickFor(2400);
+        self::assertSame([], $this->events('client_lost'));
+        $this->tickFor(120);
+        self::assertSame(['attic-laptop did not come back: it was off until 2026-12-05T12:30:00Z'], array_map(static fn($e): string => $e->text, $this->events('client_lost')));
+    }
+
     public function testPrunesOldMetricsAndEventsHourly(): void
     {
         $client = $this->agent('attic-laptop');

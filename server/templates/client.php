@@ -35,6 +35,7 @@ use Botfarm\Server\Ui\Template;
       <section aria-labelledby="commands-title">
         <h2 id="commands-title">Commands</h2>
         <div id="buttons" class="commands"></div>
+        <form id="power" class="commands power"></form>
         <div id="commands"></div>
       </section>
     </div>

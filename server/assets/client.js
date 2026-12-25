@@ -22,6 +22,7 @@ function render(fresh) {
   draw($('running'), parts.running(data, at));
   if (!isEdited) drawSettings();
   draw($('buttons'), parts.buttons(data));
+  draw($('power'), parts.powerForm(data));
   draw($('commands'), parts.commands(data, at));
   draw($('events'), parts.events(data.events, $('level').value, at));
   draw($('computer'), parts.computer(data, at));
@@ -168,6 +169,20 @@ async function send(button) {
   await poll();
   button.disabled = false;
 }
+
+$('power').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const now = Date.parse(data.server.time);
+  const until = parts.nextTime(new FormData(event.target).get('until'), now);
+  if (!(await confirmed(parts.powerQuestion(data.client, until, now)))) return;
+  try {
+    await post(`clients/${id}/power-off`, { until });
+    toast(parts.commandSent('power_off', data.client));
+  } catch (e) {
+    toast(e.message, true);
+  }
+  await poll();
+});
 
 document.addEventListener('click', (event) => {
   const button = event.target.closest('button');

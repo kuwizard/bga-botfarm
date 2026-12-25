@@ -86,12 +86,16 @@ final class Heartbeats
                 $this->events->add($client->id, null, $event->level, $event->kind, $event->text, Time::parse($event->time));
             }
 
-            if ($reason === GoodbyeReason::Shutdown) {
+            if ($reason === GoodbyeReason::Shutdown || $reason === GoodbyeReason::PowerOff) {
                 // The agent killed its workers and won't resume what it held: back to the queue at
                 // once, rather than after the 5-min lease. client_stopped, not client_lost: no alert
                 $released = $this->jobs->releaseClient($client->id);
-                $this->events->add($client->id, null, EventLevel::Info, 'client_stopped',
-                    "{$client->name} stopped; " . count($released) . ' leased jobs back to pending', $now);
+                $back = '; ' . count($released) . ' leased jobs back to pending';
+                if ($heartbeat->goodbye->until !== null) {
+                    $this->events->add($client->id, null, EventLevel::Info, 'client_off', "{$client->name} is off until {$heartbeat->goodbye->until}{$back}", $now);
+                } else {
+                    $this->events->add($client->id, null, EventLevel::Info, 'client_stopped', "{$client->name} stopped{$back}", $now);
+                }
             } else {
                 // A restart goodbye extends them too, once: the agent resumes them when it is back
                 $this->jobs->extendLeases($client->id, $heartbeat->held, $now->modify('+' . self::LEASE_EXTENSION_S . ' seconds'));
@@ -128,6 +132,7 @@ final class Heartbeats
             $stored->batchSizeOverride,
             self::workerBudget($this->store, $stored->projects),
             $stored->autoUpdate,
+            $stored->powerOff,
         );
     }
 

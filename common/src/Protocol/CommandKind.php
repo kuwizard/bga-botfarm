@@ -15,5 +15,6 @@ enum CommandKind: string
     case FlushSpool = 'flush_spool';
     case PurgeWorkspace = 'purge_workspace';
     case RestartMysql = 'restart_mysql';
+    case PowerOff = 'power_off';
     case CollectDiagnostics = 'collect_diagnostics';
 }

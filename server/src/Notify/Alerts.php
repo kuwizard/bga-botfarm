@@ -134,7 +134,10 @@ final class Alerts implements Notify
             $reported = isset($this->lost[$client->id]);
             if ($last?->kind === AlertKind::ClientLost->value && !$reported) {
                 $silent = $now->getTimestamp() - ($client->lastSeen ?? $client->enrolledAt)->getTimestamp();
-                if ($silent >= self::LOST_AFTER_S && $this->add(AlertKind::ClientLost, (string) $client->id, "No heartbeat from {$client->name} for " . Time::duration($silent), $now)) {
+                // Silent on purpose until its clock should have started it (H6): the event says so
+                $wasOff = isset($client->lastHeartbeat['goodbye']['until']);
+                $message = $wasOff ? $last->text : "No heartbeat from {$client->name} for " . Time::duration($silent);
+                if ($silent >= self::LOST_AFTER_S && $this->add(AlertKind::ClientLost, (string) $client->id, $message, $now)) {
                     $this->lost[$client->id] = true;
                 }
             } elseif ($last?->kind === AlertKind::ClientBack->value && $reported && $this->add(AlertKind::ClientBack, (string) $client->id, $last->text, $now)) {

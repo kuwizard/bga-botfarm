@@ -99,6 +99,24 @@ final class ClientStatusTest extends TestCase
         self::assertSame(ClientState::Offline, ClientStatus::of($client, Time::parse(self::NOW), Time::parse(self::NOW))->state);
     }
 
+    public function testAPowerOffGoodbyeIsOffUntilTenMinutesAfterItsTimeThenLost(): void
+    {
+        $client = self::client(0, ['state' => 'stopping', 'goodbye' => ['reason' => 'power_off', 'until' => '2026-12-05T22:00:00Z']]);
+        $up = Time::parse(self::LONG_UP);
+        $hours = 10 * 3600;
+
+        foreach ([0, 61, 7200, $hours, $hours + 600] as $after) {
+            $status = ClientStatus::of($client, self::at(self::NOW, $after), $up);
+            self::assertSame([ClientState::Off, null, false], [$status->state, $status->lostSince, $status->mayLease()], "{$after} s after the goodbye");
+        }
+        $lost = ClientStatus::of($client, self::at(self::NOW, $hours + 601), $up);
+        self::assertSame([ClientState::Lost, '2026-12-05T22:10:00Z', '2026-12-05T22:00:00Z'], [$lost->state,
+            Time::format($lost->lostSince ?? throw new \LogicException()), Time::format($lost->offUntil ?? throw new \LogicException())]);
+        self::assertSame(ClientState::Offline, ClientStatus::of($client, self::at(self::NOW, $hours + 600 + 1801), $up)->state);
+        // A Mac that has just woken gives it time to call in
+        self::assertSame(ClientState::Lagging, ClientStatus::of($client, self::at(self::NOW, $hours + 601), self::at(self::NOW, $hours + 590))->state);
+    }
+
     public function testARestartGoodbyeIsRestartingForTwoMinutesThenLost(): void
     {
         $client = self::client(0, ['state' => 'stopping', 'goodbye' => ['reason' => 'restart'], 'restarting_until' => '2026-12-05T12:02:00Z']);

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Botfarm\Agent\Config;
 
 use Botfarm\Agent\Metrics\Parse;
+use Botfarm\Agent\System\PowerSwitch;
 use Botfarm\Agent\System\System;
 use Botfarm\Common\Protocol\ClientInfo;
 
@@ -26,6 +27,8 @@ final readonly class HostInfo
         public array $phpExtensions,
         public ?string $mysqlVersion,
         public ?string $user = null,
+        /** {@see PowerSwitch::state()} */
+        public ?string $power = null,
     ) {
     }
 
@@ -59,6 +62,7 @@ final readonly class HostInfo
             $mysqlVersion,
             // systemd and launchd set it too, for their users' services
             $system->env('USER') ?? $system->env('LOGNAME'),
+            (new PowerSwitch($system))->state(),
         );
     }
 
@@ -66,7 +70,7 @@ final readonly class HostInfo
     {
         return new ClientInfo(
             $this->hostname, $this->os, $this->arch, $this->wsl, $this->cpus, $this->threads,
-            $this->memTotalMb, $this->phpVersion, $this->phpExtensions, $this->mysqlVersion, $this->user,
+            $this->memTotalMb, $this->phpVersion, $this->phpExtensions, $this->mysqlVersion, $this->user, $this->power,
         );
     }
 

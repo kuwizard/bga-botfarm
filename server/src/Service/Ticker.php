@@ -198,12 +198,16 @@ final class Ticker
         $lost = [];
         $back = [];
         foreach ($this->clients->all() as $client) {
-            $isLost = ClientStatus::of($client, $now, $startedAt)->lostSince !== null;
+            $status = ClientStatus::of($client, $now, $startedAt);
+            $isLost = $status->lostSince !== null;
             $last = $this->events->lastOfKinds($client->id, self::LOST_KINDS);
             $knownLost = $last?->kind === 'client_lost';
             if ($isLost && !$knownLost) {
                 $seen = $client->lastSeen === null ? 'never heard from' : 'last seen ' . Time::format($client->lastSeen);
-                $this->events->add($client->id, null, EventLevel::Warn, 'client_lost', "{$client->name} is lost: {$seen}", $now);
+                $text = $status->offUntil === null
+                    ? "{$client->name} is lost: {$seen}"
+                    : "{$client->name} did not come back: it was off until " . Time::format($status->offUntil);
+                $this->events->add($client->id, null, EventLevel::Warn, 'client_lost', $text, $now);
                 $lost[] = $client->name;
             } elseif (!$isLost && $last !== null && $knownLost) {
                 $minutes = intdiv($now->getTimestamp() - $last->at->getTimestamp(), 60);

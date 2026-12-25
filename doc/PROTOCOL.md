@@ -100,7 +100,7 @@ idempotency key.
 | Endpoint | Body | Reply |
 |---|---|---|
 | `POST /api/agent/enroll` (no bearer; `enroll_token` in body) | `{enroll_token, name, location, hostname, os, arch, wsl: bool, cpus, threads, mem_total_mb, php_version, php_extensions[], mysql_version, agent_version, user?}` | `{client_id, token}` (token shown once, stored hashed) |
-| `POST /api/agent/heartbeat` every 5 s, and once more on stop (the goodbye, below) | `{agent_version, state: "idle\|working\|draining\|updating\|preparing\|memory_paused\|stopping", goodbye?: {reason: "shutdown\|restart"}, metrics: {cpu_pct, load1, mem_total_mb, mem_avail_mb, swap_total_mb, swap_used_mb, disk_free_mb, php_rss_mb, mysql_rss_mb, workers, host?: {mem_avail_mb, mem_total_mb}}, held: [job ids queued or running], running: [{job, pid, rss_mb, started_at}], projects_ready: [{project, code}], events: [{time, level: "info\|warn\|error", kind, text}], spooled: n, rate_per_min?: number, info?: {…}, time?}` | `{server_time, settings: {max_workers, projects[], paused, mem_floor_pct, offline_buffer_min, batch_size_override?, worker_budget_mb?, auto_update?: bool}, commands: [{id, kind, args}], agent_target: {version, sha256} \| null}` |
+| `POST /api/agent/heartbeat` every 5 s, and once more on stop (the goodbye, below) | `{agent_version, state: "idle\|working\|draining\|updating\|preparing\|memory_paused\|stopping", goodbye?: {reason: "shutdown\|restart\|power_off", until?}, metrics: {cpu_pct, load1, mem_total_mb, mem_avail_mb, swap_total_mb, swap_used_mb, disk_free_mb, php_rss_mb, mysql_rss_mb, workers, host?: {mem_avail_mb, mem_total_mb}}, held: [job ids queued or running], running: [{job, pid, rss_mb, started_at}], projects_ready: [{project, code}], events: [{time, level: "info\|warn\|error", kind, text}], spooled: n, rate_per_min?: number, info?: {…}, time?}` | `{server_time, settings: {max_workers, projects[], paused, mem_floor_pct, offline_buffer_min, batch_size_override?, worker_budget_mb?, auto_update?: bool, power_off?: "off\|sleep"}, commands: [{id, kind, args}], agent_target: {version, sha256} \| null}` |
 | `POST /api/agent/lease` | `{want, projects_ready}` | `{jobs: [{job, run, project, code, name, data, seed, env, batch_size, job_timeout_s, attempt, priority?, weight?}], bundles: {"<project>/<code>": {src: {url, sha256, bytes}, vendor: {url, sha256, bytes}}}}` |
 | `POST /api/agent/results` | `{results: [{job, attempt, status: "pass\|fail\|error\|cancelled", entry?, failure?, error?: {kind: "crash\|timeout\|memory\|setup", text}, peak_mb?, rss_mb?, duration_ms?, finished_at}]}` (batched, up to 200) | `{accepted: [job…], duplicate: [job…], rejected: [{job, reason}]}` |
 | `POST /api/agent/ack` | `{command_ids: [...], outcome: {id: "done\|failed: …"}}` | `{}` |
@@ -119,10 +119,12 @@ across restarts and including pass, fail, error, and cancelled results. Older ag
 the server then estimates `workers × 2` games/minute.
 
 `info` is the computer as enroll describes it: `{hostname, os, arch, wsl, cpus, threads, mem_total_mb,
-php_version, php_extensions[], mysql_version, user?}`. `user` is who the agent runs as, for the client page's
+php_version, php_extensions[], mysql_version, user?, power?}`. `user` is who the agent runs as, for the client page's
 `ssh` command; left out when unknown. *(Added in F4.)* The agent sends it from each start until one heartbeat
 is accepted, and it replaces the client's stored info, so §4.5's `requires` check sees a PHP or MySQL
 installed after enroll. The server must be the newer side: one without `info` refuses the unknown key.
+`power` is `ready` when the computer can go off until a time (`power_off` below), or why it can't; left out where
+the installer didn't allow it (WSL, macOS, a rented server). *(Added in H6; the same rule: the server first.)*
 
 `time` is the agent's own clock when it sent the heartbeat (UTC). *(Added in H1.)* The server decides nothing by
 it: `botfarm-server doctor` compares it with the receive time (`last_seen`) and warns over 30 s (§13.9).
@@ -144,7 +146,9 @@ the launcher didn't start (§7.7).
 - `online`: under 15 s;
 - `lagging`: 15–60 s;
 - `lost`: over 60 s while the server has been up for more than 2 min (D-BF-11);
-- `offline`: lost for over 30 min, or the agent said goodbye with `reason: shutdown`.
+- `offline`: lost for over 30 min, or the agent said goodbye with `reason: shutdown`;
+- `off` *(H6)*: it said goodbye with `reason: power_off`, until 10 min after its `until`. A client that isn't back
+  by then is `lost` from that moment, with the usual `client_lost` event and alert.
 
 `restarting` is shown alongside, as `paused` is: the agent said goodbye with `reason: restart`.
 
@@ -168,14 +172,24 @@ The whole sequence stays under 10 s, well inside systemd's 90 s stop timeout.
   agent keeps `held.json` and resumes it on start (§7.2 E6). The server keeps the leases and
   extends them by 5 min once. It shows `restarting` instead of `lagging` or `lost` for up to 2 min.
   After that the normal statuses apply.
+- `reason: power_off` *(H6)*: the `power_off` command. It carries `until`, the time its clock starts it (only this
+  reason has it). The leases are treated as on `shutdown`; the event is `client_off`. The agent sends it with nothing
+  held and its clock already set, and nothing after it: if the goodbye isn't accepted, the computer stays on.
 - A crash, a kill -9, or a power cut sends no goodbye. That is the normal `lagging → lost →
   offline` path, with leases expiring 5 min after the last heartbeat.
 
 `paused`, `memory_paused`, `draining` and `updating` are shown alongside.
 
+**Off until a time (H6).** `settings.power_off` is a stored client setting: `off`, `sleep`, or left out (it stays on).
+The command `power_off {until, mode}` carries it as `mode`. The agent finishes and uploads what it holds, taking
+nothing new, sets the clock, says goodbye and goes. It is acked `done` when that is under way; what goes wrong later
+is a `power_off_failed` event, and the client plays on. `undrain` cancels it. The server sends it only to a client that
+is here, has the setting, reports `power: ready`, and for 10 min to 7 days. The agent refuses a time nearer than 5 min,
+so a command delivered twice can't switch it off again.
+
 **Command kinds:** `cancel_jobs {jobs}`, `drain` (finish held jobs, lease nothing), `undrain`,
 `update_agent {version, sha256, mode: "drain|now"}`, `restart_agent`, `flush_spool`,
-`purge_workspace {project?}`, `restart_mysql`, `collect_diagnostics` (§7.2: journal excerpt,
+`purge_workspace {project?}`, `restart_mysql`, `power_off {until, mode: "off|sleep"}`, `collect_diagnostics` (§7.2: journal excerpt,
 `free -m`, top processes; the result comes back as an event).
 
 ### 4.4 Job lifecycle

@@ -14,6 +14,7 @@ use Botfarm\Agent\Http\ServerApi;
 use Botfarm\Agent\Http\TransportError;
 use Botfarm\Agent\Metrics\MetricsCollector;
 use Botfarm\Agent\System\LocalSystem;
+use Botfarm\Agent\System\PowerSwitch;
 use Botfarm\Agent\Tasks;
 use Botfarm\Agent\Update\Updater;
 use Botfarm\Agent\Workers\Work;
@@ -21,6 +22,7 @@ use Botfarm\Agent\Workspace\Workspaces;
 use Botfarm\Common\Json;
 use Botfarm\Common\Protocol\AgentTarget;
 use Botfarm\Common\Protocol\LeasedJob;
+use Botfarm\Common\Time;
 use Botfarm\Tests\Agent\FakeHttp;
 use Botfarm\Tests\Agent\FakeRuntime;
 use Botfarm\Tests\Agent\FakeSystem;
@@ -282,6 +284,8 @@ final class UpdaterTest extends WorkerTestCase
     private function agent(array $games = []): Agent
     {
         $system = FakeSystem::linux();
+        $system->executables = [PowerSwitch::SCRIPT];
+        $system->commands['sudo -n ' . PowerSwitch::SCRIPT . ' check'] = "ok\n";
         $code = "{$this->dir}/workspaces/nemesis/" . self::CODE;
         mkdir("{$code}/vendor", 0700, true);
         file_put_contents("{$code}/.ready", str_repeat('a', 40));
@@ -296,7 +300,7 @@ final class UpdaterTest extends WorkerTestCase
 
         return new Agent(
             $this->api(), new MetricsCollector($system, '/nonexistent', fn() => [], fn() => null), new Events(), new StatusFile($this->home->statusFile()),
-            $this->runtime, $this->clock, $this->log, null, $workspaces, $work, updater: $this->updater,
+            $this->runtime, $this->clock, $this->log, null, $workspaces, $work, updater: $this->updater, power: new PowerSwitch($system),
         );
     }
 
@@ -421,6 +425,23 @@ final class UpdaterTest extends WorkerTestCase
 
         self::assertSame(0, $agent->run());
         self::assertSame(['reason' => 'shutdown'], $this->goodbye()['goodbye']);
+    }
+
+    public function testGoingOffAndRestartingDoNotMix(): void
+    {
+        $off = ['id' => 1, 'kind' => 'power_off', 'args' => ['until' => Time::format($this->clock->now()->modify('+8 hours')), 'mode' => 'off']];
+        $agent = $this->agent(['hang']); // so the switch waits
+        $this->answer(null, [$off, ...self::RESTART]);
+        $agent->tick();
+        self::assertSame(['1' => 'done', '7' => 'failed: it is about to go off; End drain cancels that'], $this->bodies('/ack')[0]['outcome']);
+
+        $this->http->calls = [];
+        self::assertNull($this->updater->request($this->serve(self::NEW), false));
+        $this->settle();
+        $this->answer(null, [['id' => 8] + $off]);
+        $this->clock->advance(5);
+        $agent->tick();
+        self::assertSame(['8' => 'failed: an update is under way; try again in a minute'], $this->bodies('/ack')[0]['outcome']);
     }
 
     public function testCommandsThatCannotBeDone(): void

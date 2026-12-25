@@ -13,6 +13,7 @@ use Botfarm\Agent\Http\ServerApi;
 use Botfarm\Agent\Metrics\MetricsCollector;
 use Botfarm\Agent\Mysql\MysqlManager;
 use Botfarm\Agent\Runtime\Runtime;
+use Botfarm\Agent\System\PowerSwitch;
 use Botfarm\Agent\Update\Updater;
 use Botfarm\Agent\Workers\Work;
 use Botfarm\Agent\Workspace\Workspaces;
@@ -21,6 +22,7 @@ use Botfarm\Common\Log;
 use Botfarm\Common\Protocol\AckRequest;
 use Botfarm\Common\Protocol\AgentState;
 use Botfarm\Common\Protocol\AgentTarget;
+use Botfarm\Common\Protocol\ClientInfo;
 use Botfarm\Common\Protocol\ClientSettings;
 use Botfarm\Common\Protocol\Command;
 use Botfarm\Common\Protocol\CommandKind;
@@ -30,6 +32,7 @@ use Botfarm\Common\Protocol\HeartbeatRequest;
 use Botfarm\Common\Protocol\HeartbeatResponse;
 use Botfarm\Common\Protocol\Metrics;
 use Botfarm\Common\Protocol\Patterns;
+use Botfarm\Common\Protocol\PowerMode;
 use Botfarm\Common\Time;
 use Botfarm\Common\Version;
 
@@ -50,6 +53,9 @@ use Botfarm\Common\Version;
  *   batch starts, and when the running ones are done (`mode: now`: at once) the agent switches to
  *   it, says goodbye with `reason: restart` and exits 75, for the launcher to start the new one.
  *   `restart_agent` does the same without a new release.
+ * - `power_off` (H6): the held games are finished and sent, the clock is set, the goodbye says until when,
+ *   and the {@see PowerSwitch} does the rest. Whatever goes wrong before the goodbye, the computer stays on
+ *   and plays on. After a sleep the same agent goes on; after an off, the next start is a normal one.
  * - The other commands are acked `failed: …`: this agent doesn't know them yet (§4.8). An id
  *   that comes again is acked with the same outcome.
  * - On SIGTERM/SIGINT it stops the workers, sends the finished results and then the goodbye
@@ -64,6 +70,10 @@ final class Agent
     public const float GOODBYE_TIMEOUT_S = 3.0;
     /** The loop's pause while a task is under way: the transfer itself waits for its bytes */
     public const float BUSY_TICK_S = 0.01;
+    /** `power_off` is given up when its time is nearer than this by the time the games are finished */
+    public const int MIN_OFF_S = 300;
+    /** How long systemd's stop signal may take after the computer was told to go off */
+    public const int OFF_WAIT_S = 120;
 
     private bool $stopRequested = false;
     /** Stopping by itself, to be started again. A stop signal wins over it */
@@ -71,6 +81,10 @@ final class Agent
     private bool $signalled = false;
     /** `restart_agent` waits for its ack: unacked, the server would send it again after the restart */
     private bool $restartAsked = false;
+    /** @var ?array{until: \DateTimeImmutable, mode: PowerMode} a `power_off` waiting for the held games */
+    private ?array $powerOff = null;
+    /** The server knows it is off: a second goodbye would say it is merely stopped */
+    private bool $saidOff = false;
     private int $nextBeatAt = 0;
     private readonly Backoff $backoff;
     private readonly string $startedAt;
@@ -109,6 +123,7 @@ final class Agent
         private readonly ?Updater $updater = null,
         /** Sent until a heartbeat is accepted: PHP or MySQL may have changed since the last start (§4.5) */
         private ?HostInfo $unsentInfo = null,
+        private readonly ?PowerSwitch $power = null,
     ) {
         $this->tasks = new Tasks();
         $this->backoff = new Backoff();
@@ -133,6 +148,11 @@ final class Agent
                 $this->runtime->sleep($this->tasks->any() ? self::BUSY_TICK_S : self::TICK_S);
             }
         }
+        if ($this->saidOff) {
+            $this->log->info('agent_stop', 'Agent stopped: the computer goes off');
+
+            return 0;
+        }
         $restart = $this->restarting && !$this->signalled;
         $this->goodbye($restart ? GoodbyeReason::Restart : GoodbyeReason::Shutdown);
 
@@ -149,7 +169,11 @@ final class Agent
         if ($this->clock->now()->getTimestamp() >= $this->nextBeatAt) {
             $this->tasks->start('heartbeat', fn() => $this->heartbeat());
         }
-        $this->update();
+        if ($this->powerOff === null) {
+            $this->update();
+        } else {
+            $this->powerOffWhenDone($this->powerOff['until'], $this->powerOff['mode']);
+        }
         if (!$this->stopRequested) {
             $this->work?->tick(
                 $this->clientSettings,
@@ -159,6 +183,103 @@ final class Agent
                 fn(): bool => $this->stopRequested,
             );
         }
+    }
+
+    /** H6: nothing held, nothing to send, nothing on its way: set the clock, say goodbye, go. */
+    private function powerOffWhenDone(\DateTimeImmutable $until, PowerMode $mode): void
+    {
+        if ($this->power === null || ($this->work?->held() ?? []) !== []
+            || $this->tasks->running('lease') || $this->tasks->running('results') || $this->tasks->running('heartbeat')) {
+            return;
+        }
+        $back = Time::format($until);
+        if ($until->getTimestamp() - $this->clock->now()->getTimestamp() < self::MIN_OFF_S) {
+            $this->stayOn("The games it held took until now, and it was to be back at {$back}");
+
+            return;
+        }
+        $why = $this->power->set($until->getTimestamp());
+        if ($why !== null) {
+            $this->stayOn($why);
+
+            return;
+        }
+        $events = $this->events->pending();
+        try {
+            $this->api->heartbeat($this->request(AgentState::Stopping, new Goodbye(GoodbyeReason::PowerOff, $back), $events), self::GOODBYE_TIMEOUT_S);
+        } catch (ApiException $e) {
+            // Off without a word it would be a lost client
+            $this->stayOn("The server did not take the goodbye: {$e->errorCode}");
+
+            return;
+        }
+        $this->events->sent(count($events));
+        $this->writeStatus(AgentState::Stopping);
+        $this->log->info('power_off', "Going off ({$mode->value}) until {$back}");
+        $this->saidOff = true;
+        $why = $this->power->go($mode, $until->getTimestamp());
+        // No heartbeat while it waits: that would tell the server it is back
+        // Also a while after an error: the stop signal ends the script too, and may reach it first
+        $wait = $mode === PowerMode::Sleep ? 0 : ($why === null ? self::OFF_WAIT_S : 5);
+        for ($waited = 0; $waited < $wait && !$this->signalled(); $waited++) {
+            $this->runtime->sleep(1.0);
+        }
+        if ($mode === PowerMode::Off) {
+            $why ??= 'It was told to switch off, and did not';
+        }
+        if ($this->signalled()) {
+            return;
+        }
+        $this->saidOff = false;
+        $this->nextBeatAt = 0;
+        if ($why !== null) {
+            $this->stayOn($why);
+
+            return;
+        }
+        $this->powerOff = null;
+        $this->work?->finish(false);
+        $this->log->info('power_back', 'Awake again');
+    }
+
+    /** A method, not the property: the signal handler changes it behind the loop's back. */
+    private function signalled(): bool
+    {
+        return $this->signalled;
+    }
+
+    private function stayOn(string $why): void
+    {
+        $this->powerOff = null;
+        $this->work?->finish(false);
+        $this->log->warn('power_off_failed', "Not switched off, and playing on: {$why}");
+    }
+
+    /** @return ?string null = under way; else why not */
+    private function startPowerOff(Command $command): ?string
+    {
+        $until = $command->args['until'] ?? null;
+        $mode = PowerMode::tryFrom(is_string($command->args['mode'] ?? null) ? $command->args['mode'] : '');
+        if ($mode === null || !is_string($until) || !Time::isValid($until)) {
+            return 'power_off needs a time, and mode off or sleep';
+        }
+        if ($this->updater?->ready() ?? false) {
+            return 'an update is under way; try again in a minute';
+        }
+        $until = Time::parse($until);
+        // Also a command that comes again after the computer was off
+        if ($until->getTimestamp() - $this->clock->now()->getTimestamp() < self::MIN_OFF_S) {
+            return "it was to be back at {$command->args['until']}, which is too soon";
+        }
+        // Asked now, not when the games are finished: the page can say so at once
+        $state = $this->power?->state() ?? 'the installer did not allow it on this computer';
+        if ($state !== ClientInfo::POWER_READY) {
+            return $state;
+        }
+        $this->powerOff = ['until' => $until, 'mode' => $mode];
+        $this->work?->finish(true);
+
+        return null;
     }
 
     /** §7.7: fetch what is wanted, then hand over once the workers are done. */
@@ -355,14 +476,28 @@ final class Agent
                 $outcome = "failed: {$why}";
             }
         } elseif ($command->knownKind() === CommandKind::RestartAgent && $this->updater !== null) {
-            if ($this->updater->supervised()) {
+            if ($this->powerOff !== null) {
+                $outcome = 'failed: it is about to go off; End drain cancels that';
+            } elseif ($this->updater->supervised()) {
                 $this->restartAsked = true;
 
                 return 'done';
+            } else {
+                $outcome = 'failed: this agent was not started by the launcher, so nothing would start it again';
             }
-            $outcome = 'failed: this agent was not started by the launcher, so nothing would start it again';
+        } elseif ($command->knownKind() === CommandKind::PowerOff && $this->power !== null) {
+            $why = $this->startPowerOff($command);
+            if ($why === null) {
+                return 'done';
+            }
+            $outcome = "failed: {$why}";
         } elseif (in_array($command->knownKind(), [CommandKind::Drain, CommandKind::Undrain], true) && $this->work !== null) {
             $this->work->drain($command->knownKind() === CommandKind::Drain);
+            if ($command->knownKind() === CommandKind::Undrain && $this->powerOff !== null) {
+                $this->powerOff = null;
+                $this->work->finish(false);
+                $this->log->info('power_off_cancelled', 'It stays on: `undrain` cancelled the power_off');
+            }
 
             return 'done';
         } else {

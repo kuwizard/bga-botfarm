@@ -175,6 +175,7 @@ final class InstallScriptTest extends FarmCheckoutTestCase
         self::assertStringContainsString("[Unit]\nAfter=tailscaled.service\n[Service]\nTimeoutStopSec=20\n", (string) file_get_contents($dropIn));
         self::assertStringContainsString("[Unit]\nAfter=network.target\n", (string) file_get_contents("{$this->dir}/root/etc/systemd/system/tailscaled.service.d/botfarm.conf"));
         self::assertStringContainsString("sudo systemctl daemon-reload\n", $calls);
+        self::assertFileDoesNotExist("{$this->dir}/root/etc/sudoers.d/botfarm-power", 'WSL cannot start itself');
         self::assertLessThan(strpos($calls, 'mysql.com'), strrpos($calls, 'sudo '), 'no password is wanted after the long download');
         self::assertSame('/lib/aarch64-linux-gnu/libaio.so.1t64', readlink("{$this->dir}/home/.botfarm/mysql/lib/libaio.so.1"));
         self::assertFileEquals("{$agent}/current/agent/install/botfarm-agent.service", "{$this->dir}/home/.config/systemd/user/botfarm-agent.service");
@@ -203,6 +204,33 @@ final class InstallScriptTest extends FarmCheckoutTestCase
         self::assertStringContainsString('enrolling again', $out);
         self::assertSame(["releases/{$second->version}", $first], [readlink("{$agent}/current"), readlink("{$agent}/previous")]);
         self::assertSame([$client->id, $second->version], [(new Clients($this->store))->byName('attic')?->id, (new Clients($this->store))->byName('attic')?->agentVersion]);
+    }
+
+    public function testARealComputerMaySwitchItselfOff(): void
+    {
+        // Stops at the MySQL that isn't one: far enough
+        $this->write($this->dir, [
+            'empty/x' => '', 'root/proc/version' => "Linux version 7\n", 'root/sys/class/rtc/rtc0/wakealarm' => '', 'root/etc/sudoers.d/README' => '',
+            'bin/systemd-detect-virt' => "#!/bin/sh\necho \"\${FAKE_VIRT:-none}\"\n[ -n \"\$FAKE_VIRT\" ]\n",
+            'bin/visudo' => "#!/bin/sh\necho \"visudo \$*\" >>\"\$HOME/calls\"\nexit \${FAKE_VISUDO:-0}\n",
+        ]);
+        chmod("{$this->dir}/bin/systemd-detect-virt", 0755);
+        chmod("{$this->dir}/bin/visudo", 0755);
+        Command::run(['tar', '-cJf', "{$this->dir}/mysql.tar.xz", '-C', "{$this->dir}/empty", '.']);
+        $script = "{$this->dir}/root/usr/local/sbin/botfarm-power";
+        $rule = "{$this->dir}/root/etc/sudoers.d/botfarm-power";
+
+        $this->install('', ['FAKE_VIRT' => 'kvm']);
+        self::assertFileDoesNotExist($script, 'a rented server');
+        self::assertStringContainsString('the sudo rule for botfarm-power is not valid here', $this->install('', ['FAKE_VISUDO' => '1'])[1]);
+        self::assertSame([false, false], [is_file($rule), is_file("{$rule}.new")]);
+
+        [, $out] = $this->install();
+        self::assertStringContainsString('mysqld does not run', $out);
+        self::assertStringContainsString('Can it? this computer has no clock that can start it', $out, 'it ran: the test has no /sys');
+        self::assertStringStartsWith("#!/bin/bash\n# Botfarm: switches", (string) file_get_contents($script));
+        self::assertStringContainsString(" ALL=(root) NOPASSWD: /usr/local/sbin/botfarm-power\n", (string) file_get_contents($rule));
+        self::assertSame([0755, 0440], [fileperms($script) & 0777, fileperms($rule) & 0777]);
     }
 
     public function testUbuntusOwnPhpIsTakenWhenItIsNewEnough(): void

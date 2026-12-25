@@ -184,7 +184,7 @@ final class StateTest extends SchedulerTestCase
         $client = $this->item('clients');
 
         self::assertSame(
-            ['id', 'name', 'location', 'state', 'restarting', 'paused', 'draining', 'updating', 'memory_paused', 'last_seen', 'agent_version', 'agent_label', 'on_target',
+            ['id', 'name', 'location', 'state', 'off_until', 'restarting', 'paused', 'draining', 'updating', 'memory_paused', 'last_seen', 'agent_version', 'agent_label', 'on_target',
                 'settings', 'metrics', 'games_per_min', 'held', 'running', 'spooled', 'sparkline', 'last_event', 'last_warning'],
             array_keys($client),
         );
@@ -197,7 +197,7 @@ final class StateTest extends SchedulerTestCase
         ]);
         self::assertEquals([
             'max_workers' => null, 'projects' => ['*'], 'paused' => true, 'mem_floor_pct' => 12, 'offline_buffer_min' => 10,
-            'batch_size_override' => 5, 'auto_update' => true,
+            'batch_size_override' => 5, 'auto_update' => true, 'power_off' => null,
         ], $client['settings']);
         $metrics = Fixtures::heartbeat()['metrics'];
         self::assertIsArray($metrics);

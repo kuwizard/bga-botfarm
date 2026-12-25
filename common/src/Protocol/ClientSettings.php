@@ -23,13 +23,15 @@ final readonly class ClientSettings implements Dto
         public ?int $workerBudgetMb = null,
         /** E7: whether the agent follows `agent_target` by itself; left out on the wire when true. */
         public bool $autoUpdate = true,
+        /** H6: how it goes off when asked to; null = it stays on, and `power_off` is not offered. */
+        public ?PowerMode $powerOff = null,
     ) {
     }
 
     public static function fromArray(mixed $data, ?string $path = null): static
     {
         $r = Reader::of($data, $path ?? 'settings', [
-            'max_workers', 'projects', 'paused', 'mem_floor_pct', 'offline_buffer_min', 'batch_size_override', 'worker_budget_mb', 'auto_update',
+            'max_workers', 'projects', 'paused', 'mem_floor_pct', 'offline_buffer_min', 'batch_size_override', 'worker_budget_mb', 'auto_update', 'power_off',
         ], strict: false);
 
         return new static(
@@ -41,6 +43,7 @@ final readonly class ClientSettings implements Dto
             $r->intOrNull('batch_size_override', optional: true, min: 1),
             $r->intOrNull('worker_budget_mb', optional: true, min: 1),
             $r->boolOrNull('auto_update', optional: true) ?? true,
+            $r->stringOrNull('power_off', optional: true) === null ? null : $r->enum('power_off', PowerMode::class),
         );
     }
 
@@ -61,6 +64,9 @@ final readonly class ClientSettings implements Dto
         }
         if (!$this->autoUpdate) {
             $array['auto_update'] = false;
+        }
+        if ($this->powerOff !== null) {
+            $array['power_off'] = $this->powerOff->value;
         }
 
         return $array;

@@ -25,6 +25,7 @@ use Botfarm\Agent\Mysql\MysqlProbe;
 use Botfarm\Agent\Runtime\Runtime;
 use Botfarm\Agent\Runtime\SystemRuntime;
 use Botfarm\Agent\System\LocalSystem;
+use Botfarm\Agent\System\PowerSwitch;
 use Botfarm\Agent\System\System;
 use Botfarm\Agent\Update\SelfTest;
 use Botfarm\Agent\Update\Updater;
@@ -211,7 +212,7 @@ final class AgentCli
         $work = new Work($this->pool, $outbox, $workspaces, $api, $host, $this->clock, $log, $guard);
         $updater = new Updater($home, $this->system, $api, $this->clock, $log, Version::CURRENT);
 
-        return (new Agent($api, $collector, $events, $statusFile, $this->runtime, $this->clock, $log, $mysql, $workspaces, $work, $guard, $diagnostics, $updater, $host))->run();
+        return (new Agent($api, $collector, $events, $statusFile, $this->runtime, $this->clock, $log, $mysql, $workspaces, $work, $guard, $diagnostics, $updater, $host, new PowerSwitch($this->system)))->run();
     }
 
     /** @param array<string, string|true> $options */

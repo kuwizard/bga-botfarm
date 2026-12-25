@@ -198,6 +198,9 @@ final class UiApi
 
             return ['command' => $service->update($id, $read->stringOrNull('version', optional: true), $read->stringOrNull('mode', optional: true) ?? 'drain')];
         });
+        $action('power-off', static function (int $id, array $body) use ($service): array {
+            return ['command' => $service->powerOff($id, Reader::of($body, 'power_off', ['until'], strict: true)->string('until'))];
+        });
         $action('retire', static function (int $id, array $body) use ($service): array {
             Reader::of($body, 'retire', [], strict: true);
 

@@ -152,6 +152,18 @@ final class AlertsTest extends SchedulerTestCase
         self::assertSame([], $this->sent());
     }
 
+    public function testOffUntilATimeAlertsOnceWhenItDoesNotComeBack(): void
+    {
+        $client = $this->agent('attic-laptop');
+        $this->heartbeat($client, ['state' => 'stopping', 'goodbye' => ['reason' => 'power_off', 'until' => '2026-12-05T12:30:00Z']]);
+        $this->ticker->tick();
+
+        $this->tickFor(2400);
+        self::assertSame([], $this->sent());
+        $this->tickFor(900);
+        self::assertSame(['Client lost | attic-laptop did not come back: it was off until 2026-12-05T12:30:00Z'], $this->sent());
+    }
+
     public function testAFlappingClientIsReportedOnceIn10MinAndTheLastWordIsRight(): void
     {
         $client = $this->agent('attic-laptop');

@@ -11,6 +11,8 @@ namespace Botfarm\Common\Protocol;
  */
 final readonly class ClientInfo implements Dto
 {
+    public const string POWER_READY = 'ready';
+
     /** @param list<string> $phpExtensions */
     public function __construct(
         public string $hostname,
@@ -25,13 +27,15 @@ final readonly class ClientInfo implements Dto
         public ?string $mysqlVersion,
         /** F4: who the agent runs as, for the client page's `ssh` command; left out when unknown */
         public ?string $user = null,
+        /** H6: {@see POWER_READY}, or why it can't go off until a time; left out when the installer didn't allow it */
+        public ?string $power = null,
     ) {
     }
 
     public static function fromArray(mixed $data, ?string $path = null): static
     {
         $r = Reader::of($data, $path ?? 'info', [
-            'hostname', 'os', 'arch', 'wsl', 'cpus', 'threads', 'mem_total_mb', 'php_version', 'php_extensions', 'mysql_version', 'user',
+            'hostname', 'os', 'arch', 'wsl', 'cpus', 'threads', 'mem_total_mb', 'php_version', 'php_extensions', 'mysql_version', 'user', 'power',
         ], strict: true);
 
         return new static(
@@ -46,6 +50,7 @@ final readonly class ClientInfo implements Dto
             $r->stringList('php_extensions'),
             $r->stringOrNull('mysql_version'),
             $r->stringOrNull('user', optional: true),
+            $r->stringOrNull('power', optional: true),
         );
     }
 
@@ -62,6 +67,7 @@ final readonly class ClientInfo implements Dto
             'php_version' => $this->phpVersion,
             'php_extensions' => $this->phpExtensions,
             'mysql_version' => $this->mysqlVersion,
-        ] + ($this->user === null ? [] : ['user' => $this->user]);
+        ] + ($this->user === null ? [] : ['user' => $this->user])
+            + ($this->power === null ? [] : ['power' => $this->power]);
     }
 }

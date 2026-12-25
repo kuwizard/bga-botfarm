@@ -379,6 +379,19 @@ final class AgentApiTest extends StoreTestCase
         self::assertSame(ClientState::Online, ClientStatus::of($this->getClient($id), $this->clock->now(), Time::parse('2026-12-05T10:00:00Z'))->state);
     }
 
+    public function testAPowerOffGoodbyeReleasesTheLeasesAndSaysUntilWhen(): void
+    {
+        [$id, $token] = $this->enroll();
+        $jobs = $this->leasedJobs($id, 1);
+
+        $this->heartbeat($token, ['state' => 'stopping', 'goodbye' => ['reason' => 'power_off', 'until' => '2026-12-05T22:00:00Z'], 'held' => $jobs]);
+
+        self::assertSame(JobState::Pending, (new Jobs($this->store))->byIds($jobs)[0]->state);
+        $event = (new Events($this->store))->recent(1, $id)[0];
+        self::assertSame(['client_off', 'attic-laptop is off until 2026-12-05T22:00:00Z; 1 leased jobs back to pending'], [$event->kind, $event->text]);
+        self::assertSame(ClientState::Off, ClientStatus::of($this->getClient($id), $this->clock->now(), Time::parse('2026-12-05T10:00:00Z'))->state);
+    }
+
     public function testARestartGoodbyeKeepsAndExtendsTheLeases(): void
     {
         [$id, $token] = $this->enroll();

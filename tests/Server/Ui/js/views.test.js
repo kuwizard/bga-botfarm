@@ -63,9 +63,16 @@ test('a client’s status: being gone comes before what it did last', () => {
   assert.deepEqual(of({ state: 'offline' }), ['offline']);
 });
 
+test('a client that is off says until when', () => {
+  const off = client({ state: 'off', off_until: '2026-12-05T22:00:00Z', paused: true });
+  assert.match(views.statusText(off, NOW), /^Off until .*\d\d:\d\d, paused$/);
+  assert.match(text(views.client(off, null, NOW)), /Off until/);
+  assert.equal(views.statusText(client(), NOW), 'Online');
+});
+
 test('every status has a marker', () => {
   for (const change of [{}, { updating: true }, { draining: true }, { memory_paused: true }, { paused: true }, { restarting: true },
-    { state: 'lagging' }, { state: 'lost' }, { state: 'offline' }]) {
+    { state: 'lagging' }, { state: 'lost' }, { state: 'offline' }, { state: 'off' }]) {
     assert.doesNotMatch(String(views.meeple(views.clientStatus(client(change))[0])), /undefined/);
   }
 });

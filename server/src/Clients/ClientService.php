@@ -5,20 +5,24 @@ declare(strict_types=1);
 namespace Botfarm\Server\Clients;
 
 use Botfarm\Common\Clock;
+use Botfarm\Common\Protocol\ClientInfo;
 use Botfarm\Common\Protocol\ClientSettings;
 use Botfarm\Common\Protocol\CommandKind;
 use Botfarm\Common\Protocol\EventLevel;
 use Botfarm\Common\Protocol\ProtocolException;
+use Botfarm\Common\Time;
 use Botfarm\Server\Releases\TargetVersion;
 use Botfarm\Server\Scheduler\RunLifecycle;
 use Botfarm\Server\Store\Clients;
 use Botfarm\Server\Store\Commands;
 use Botfarm\Server\Store\Events;
 use Botfarm\Server\Store\Jobs;
+use Botfarm\Server\Store\Meta;
 use Botfarm\Server\Store\Projects;
 use Botfarm\Server\Store\Record\Client;
 use Botfarm\Server\Store\Releases;
 use Botfarm\Server\Store\Store;
+use Botfarm\Server\Ui\Sync;
 
 /**
  * What the dashboard does to a client (F1): settings, commands, updates, retiring.
@@ -29,13 +33,17 @@ use Botfarm\Server\Store\Store;
 final class ClientService
 {
     /** Settings that may be changed; `worker_budget_mb` is derived (§4.3), not stored. */
-    public const array SETTINGS = ['max_workers', 'projects', 'paused', 'mem_floor_pct', 'offline_buffer_min', 'batch_size_override', 'auto_update'];
+    public const array SETTINGS = ['max_workers', 'projects', 'paused', 'mem_floor_pct', 'offline_buffer_min', 'batch_size_override', 'auto_update', 'power_off'];
 
-    /** Commands to send by hand: `cancel_jobs` belongs to the scheduler, `update_agent` to {@see update()}. */
+    /** Commands to send by hand: `cancel_jobs` belongs to the scheduler, `update_agent` to {@see update()}, `power_off` to {@see powerOff()}. */
     private const array BY_HAND = [
         CommandKind::Drain, CommandKind::Undrain, CommandKind::RestartAgent, CommandKind::FlushSpool,
         CommandKind::PurgeWorkspace, CommandKind::RestartMysql, CommandKind::CollectDiagnostics,
     ];
+
+    /** H6: off for less isn't worth a start; and a clock takes a time of up to a month, far more than is needed. */
+    public const int MIN_OFF_S = 600;
+    public const int MAX_OFF_S = 7 * 86400;
 
     private readonly Clients $clients;
     private readonly Commands $commands;
@@ -55,7 +63,7 @@ final class ClientService
      */
     public static function settingsOf(Client $client): array
     {
-        $all = array_replace(Enrollment::DEFAULT_SETTINGS, ['batch_size_override' => null, 'auto_update' => true], $client->settings);
+        $all = array_replace(Enrollment::DEFAULT_SETTINGS, ['batch_size_override' => null, 'auto_update' => true, 'power_off' => null], $client->settings);
 
         return array_intersect_key($all, array_flip(self::SETTINGS));
     }
@@ -130,6 +138,43 @@ final class ClientService
         }
 
         return $this->send($id, CommandKind::UpdateAgent, ['version' => $release->version, 'sha256' => $release->sha256, 'mode' => $mode]);
+    }
+
+    /**
+     * H6: the client finishes the games it holds, then goes off (or to sleep: its `power_off` setting) and
+     * is started by its own clock. Unlike the other commands it isn't queued for a client that is away:
+     * one that comes back hours later would switch itself off again.
+     *
+     * @param string $until UTC, as on the wire
+     * @return int the command's id
+     * @throws ProtocolException
+     * @throws ClientError
+     */
+    public function powerOff(int $id, string $until): int
+    {
+        if (!Time::isValid($until)) {
+            throw new ProtocolException("power_off.until: expected a UTC time like 2026-12-05T12:00:00Z, got \"{$until}\"");
+        }
+        $client = $this->active($id);
+        $now = $this->clock->now();
+        $mode = ClientSettings::fromArray(self::settingsOf($client), 'settings')->powerOff;
+        if ($mode === null) {
+            throw new ClientError("{$client->name} is set to stay on: choose in its settings how it goes off");
+        }
+        $power = $client->info['power'] ?? null;
+        if ($power !== ClientInfo::POWER_READY) {
+            throw new ClientError("{$client->name} can't start itself again: " . (is_string($power) ? $power : 'run the installer on it once more'));
+        }
+        $state = ClientStatus::of($client, $now, Sync::serverStart(new Meta($this->store), $now))->state;
+        if ($state !== ClientState::Online && $state !== ClientState::Lagging) {
+            throw new ClientError("{$client->name} is {$state->value}");
+        }
+        $seconds = Time::parse($until)->getTimestamp() - $now->getTimestamp();
+        if ($seconds < self::MIN_OFF_S || $seconds > self::MAX_OFF_S) {
+            throw new ClientError('It can be off for 10 minutes to 7 days');
+        }
+
+        return $this->send($id, CommandKind::PowerOff, ['until' => $until, 'mode' => $mode->value]);
     }
 
     /**

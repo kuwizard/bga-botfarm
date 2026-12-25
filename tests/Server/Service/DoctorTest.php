@@ -135,12 +135,14 @@ final class DoctorTest extends StoreTestCase
         $this->enrolled('attic-laptop', 300);
         $this->enrolled('abroad-pc', 90000);
         $this->enrolled('never', null);
+        $this->enrolled('asleep', 7200, ['state' => 'stopping', 'goodbye' => ['reason' => 'power_off', 'until' => Time::format($this->clock->now()->modify('+1 hour'))]]);
 
         $lines = $this->doctor();
         self::assertLine('fail attic-laptop: lost, last heartbeat 5 min ago', $lines);
         self::assertLine('fail attic-laptop: 100.64.0.7 doesn\'t answer `tailscale ping`', $lines);
         self::assertLine('warn abroad-pc: offline, last heartbeat 25 h 0 min ago', $lines);
         self::assertLine('warn abroad-pc: its Tailscale key expires on 2027-06-01', $lines);
+        self::assertLine('ok asleep: switched off from the dashboard, last heartbeat 2 h 0 min ago', $lines);
         self::assertLine('warn never: enrolled, but its agent has never called', $lines);
         self::assertCount(1, array_filter($this->os->ran, static fn(array $c): bool => $c[1] === 'ping'), 'a computer that is off isn\'t pinged');
     }

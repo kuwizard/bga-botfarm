@@ -184,6 +184,74 @@ goodbye_before_network() {
     sudo systemctl daemon-reload
 }
 
+# Off until a time (PLAN.md §9.3, H6): the agent may run this one script as root, and the script checks what it
+# is given. Only for a real computer with a clock that can start it: not WSL, not a rented server.
+allow_power_off() {
+    local file="$SYS/usr/local/sbin/botfarm-power" rule="$SYS/etc/sudoers.d/botfarm-power"
+    ! is_wsl && [ "$(systemd-detect-virt 2>/dev/null)" = none ] && [ -e "$SYS/sys/class/rtc/rtc0/wakealarm" ] || return 0
+    say 'Off until a time'
+    sudo mkdir -p "${file%/*}"
+    # Under another name until it is whole, as root runs it
+    sudo tee "$file.new" >/dev/null <<'POWER'
+#!/bin/bash
+# Botfarm: switches this computer off, or puts it to sleep, until a time. Written by the agent's install.sh,
+# and run by the agent as root through /etc/sudoers.d/botfarm-power.
+#
+#   botfarm-power check            can it?
+#   botfarm-power set <time>       sets the clock and reads it back
+#   botfarm-power off|sleep <time> sets the clock and goes; `sleep` returns when it is awake again
+#
+# <time> is in seconds since 1970. It prints `ok`, or why not, and always exits 0.
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export LC_ALL=C
+RTC=/sys/class/rtc/rtc0
+no() { echo "$*"; exit 0; }
+apart() { local d=$(($1 - $2)); echo "${d#-}"; }
+
+check() {
+    [ -e "$RTC/wakealarm" ] && [ -e "$RTC/since_epoch" ] || no 'this computer has no clock that can start it'
+    command -v rtcwake >/dev/null || no 'rtcwake is missing (package util-linux-extra)'
+    local now up set
+    now=$(date +%s)
+    [ "$(apart "$(cat "$RTC/since_epoch")" "$now")" -le 120 ] || no 'its built-in clock is wrong: `sudo hwclock --systohc` sets it'
+    # What the clock said at the last start. One that was reset (a dead battery, the computer taken apart) says
+    # 2015 or so; the network has corrected it since, but it may lose the next start time just the same
+    set=$(journalctl -k -b 0 -o cat --no-pager 2>/dev/null | sed -n 's/.*setting system clock to .*(\([0-9]*\)).*/\1/p' | head -n 1)
+    read -r up _ </proc/uptime
+    [ -z "$set" ] || { [ "$set" -gt 1797000000 ] && [ "$(apart "$set" $((now - ${up%.*})))" -le 600 ]; } ||
+        no 'its built-in clock was wrong at the last start, so it may not keep a start time: check it, and restart the computer'
+}
+
+arm() {
+    [[ "$1" =~ ^[0-9]{10}$ ]] || no 'a time is needed, in seconds since 1970'
+    local in=$(($1 - $(date +%s))) out
+    [ "$in" -ge 120 ] && [ "$in" -le 2592000 ] || no 'the time must be 2 minutes to 30 days from now'
+    out=$(rtcwake -m no -t "$1" 2>&1) || no "rtcwake: ${out##*$'\n'}"
+    out=$(cat "$RTC/wakealarm")
+    # rtcwake moves it by as much as the two clocks differ
+    [ -n "$out" ] && [ "$(apart "$out" "$1")" -le 120 ] || no 'the clock did not keep the time it was given'
+}
+
+case "$1" in
+    check) check ;;
+    set) check; arm "$2" ;;
+    off) check; arm "$2"; out=$(rtcwake -m off -t "$2" 2>&1) || no "rtcwake: ${out##*$'\n'}" ;;
+    sleep) check; arm "$2"; out=$(rtcwake -m mem -t "$2" 2>&1) || no "rtcwake: ${out##*$'\n'}" ;;
+    *) no 'check, set, off or sleep' ;;
+esac
+echo ok
+POWER
+    sudo chmod 755 "$file.new"
+    sudo mv -f "$file.new" "$file"
+    # sudo skips a file with a dot in its name, so a broken rule never counts: it would lock everybody out
+    printf '%s\n' '# Botfarm: the agent switches this computer off until a time (its install.sh)' \
+        "$(id -un) ALL=(root) NOPASSWD: /usr/local/sbin/botfarm-power" | sudo tee "$rule.new" >/dev/null
+    sudo chmod 440 "$rule.new"
+    sudo visudo -c -f "$rule.new" >/dev/null || { sudo rm -f "$rule.new"; die 'the sudo rule for botfarm-power is not valid here'; }
+    sudo mv -f "$rule.new" "$rule"
+    echo "Can it? $(sudo "$file" check)"
+}
+
 mysqld_version() { LD_LIBRARY_PATH="$MYSQL/lib" "$MYSQL/bin/mysqld" --version 2>/dev/null; }
 link_libaio() {
     # The tarball's mysqld wants libaio.so.1; Ubuntu 24.04 names it libaio.so.1t64. The agent puts mysql/lib
@@ -306,6 +374,7 @@ main() {
     name_on_tailnet
     user_systemd
     goodbye_before_network
+    allow_power_off
     install_mysql
     install_agent
     enroll

@@ -3,7 +3,7 @@ import test from 'node:test';
 import * as parts from '../../../../server/assets/client-views.js';
 
 const NOW = Date.parse('2026-12-05T12:00:00Z');
-const SETTINGS = { max_workers: null, projects: ['*'], paused: false, mem_floor_pct: 12, offline_buffer_min: 60, batch_size_override: null, auto_update: true };
+const SETTINGS = { max_workers: null, projects: ['*'], paused: false, mem_floor_pct: 12, offline_buffer_min: 60, batch_size_override: null, auto_update: true, power_off: null };
 
 const page = (change = {}, client = {}) => ({
   client: { id: 1, name: 'attic-laptop', state: 'online', on_target: true, settings: SETTINGS, metrics: { mem_total_mb: 8192, disk_free_mb: 40960 }, ...client },
@@ -78,6 +78,48 @@ test('command buttons, and the question before the costly ones', () => {
   assert.equal(parts.commandQuestion('restart_mysql', client).title, 'Restart MySQL on attic-laptop?');
   assert.equal(parts.commandSent('drain', client), 'Drain: attic-laptop gets it within 5 seconds');
   assert.match(parts.commandSent('drain', { ...client, state: 'lost' }), /gets it when it is back/);
+});
+
+test('switching off until a time', () => {
+  const ready = (settings = {}, client = {}) => {
+    const data = page({}, { settings: { ...SETTINGS, ...settings }, held: 0, ...client });
+    return { ...data, info: { ...data.info, power: 'ready' } };
+  };
+  assert.match(String(parts.powerForm(ready({ power_off: 'off' }))), /type="time"/);
+  for (const data of [ready(), ready({ power_off: 'off' }, { state: 'off' }), page({}, { settings: { ...SETTINGS, power_off: 'off' } })]) {
+    assert.equal(String(parts.powerForm(data)), '');
+  }
+
+  const now = new Date(2026, 11, 5, 21, 55).getTime();
+  const at = (day, h, m) => new Date(2026, 11, day, h, m).toISOString().replace('.000Z', 'Z');
+  assert.equal(parts.nextTime('22:30', now), at(5, 22, 30));
+  assert.equal(parts.nextTime('22:05', now), at(5, 22, 5));
+  assert.equal(parts.nextTime('22:00', now), at(6, 22, 0), 'less than 10 minutes away: tomorrow');
+  assert.equal(parts.nextTime('08:00', now), at(6, 8, 0));
+
+  const off = parts.powerQuestion(ready({ power_off: 'off' }, { held: 3 }).client, at(5, 22, 30), now);
+  assert.equal(off.title, 'Switch attic-laptop off until 22:30?');
+  assert.match(off.text, /^It finishes the 3 games it holds first\. Then it switches off/);
+  assert.match(parts.powerQuestion(ready({ power_off: 'sleep' }).client, at(5, 22, 30), now).text, /^Then it sleeps/);
+});
+
+test('the settings offer a way to go off only where there is one', () => {
+  const shown = (power, set = null) => {
+    const data = page({}, { settings: { ...SETTINGS, power_off: set } });
+    return String(parts.settings({ ...data, info: { ...data.info, power } }));
+  };
+  assert.match(shown('ready', 'sleep').replace(/\s+/g, ' '), /value="sleep" checked/);
+  assert.match(shown('ready').replace(/\s+/g, ' '), /name="power_off" value="" checked/);
+  assert.doesNotMatch(shown(undefined), /name="power_off"/);
+  assert.match(shown(undefined), /installer hasn’t allowed it/);
+  assert.match(shown('its clock is wrong', 'off'), /name="power_off"/, 'so it can be turned off');
+  assert.match(shown('its clock is wrong'), /from here: its clock is wrong\./);
+
+  const form = new FormData();
+  for (const [key, value] of Object.entries({ workers: 'auto', projects: '*', mem_floor_pct: '12', offline_buffer_min: '60', auto_update: 'yes', power_off: 'off' })) form.set(key, value);
+  assert.deepEqual(parts.settingsChange(form, SETTINGS), { power_off: 'off' });
+  form.set('power_off', '');
+  assert.deepEqual(parts.settingsChange(form, { ...SETTINGS, power_off: 'off' }), { power_off: null });
 });
 
 test('commands and their answers', () => {

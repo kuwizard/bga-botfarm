@@ -39,6 +39,8 @@ final class RoundTripTest extends TestCase
         yield 'heartbeat with the agent\'s clock' => [HeartbeatRequest::class, Fixtures::heartbeat() + ['time' => '2026-12-05T12:00:02Z']];
         yield 'goodbye on shutdown' => [HeartbeatRequest::class, array_replace(Fixtures::heartbeat(), ['state' => 'stopping', 'goodbye' => ['reason' => 'shutdown']])];
         yield 'goodbye to restart' => [HeartbeatRequest::class, array_replace(Fixtures::heartbeat(), ['state' => 'stopping', 'goodbye' => ['reason' => 'restart']])];
+        yield 'goodbye until a time' => [HeartbeatRequest::class, array_replace(Fixtures::heartbeat(), ['state' => 'stopping', 'goodbye' => ['reason' => 'power_off', 'until' => '2026-12-05T22:00:00Z']])];
+        yield 'first heartbeat, with what its clock can do' => [HeartbeatRequest::class, Fixtures::heartbeat() + ['info' => Fixtures::info() + ['power' => 'ready']]];
         yield 'metrics without host, first sample' => [Metrics::class, array_diff_key(array_replace(Fixtures::metrics(), ['cpu_pct' => null, 'mysql_rss_mb' => null]), ['host' => 0])];
         yield 'heartbeat reply' => [HeartbeatResponse::class, Fixtures::heartbeatReply()];
         yield 'heartbeat reply, nothing to do' => [HeartbeatResponse::class, [

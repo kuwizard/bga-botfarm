@@ -64,9 +64,12 @@ export function clientStatus(c) {
   return flags.length > 0 ? flags : ['online'];
 }
 
+/** The status in words: "Off until 22:00, paused". */
+export const statusText = (c, now) => sentence(clientStatus(c).map((s) => (s === 'off' && c.off_until ? `off until ${clock(c.off_until, now)}` : s)).join(', '));
+
 const MARKERS = {
   online: 'up', updating: 'busy', restarting: 'busy', draining: 'busy', paused: 'held', 'paused, low memory': 'held',
-  lagging: 'leaning', lost: 'fallen', offline: 'away',
+  lagging: 'leaning', lost: 'fallen', offline: 'away', off: 'away',
 };
 
 /** The marker is a meeple: standing while the client is here, leaning when late, on its side when gone. */
@@ -123,7 +126,7 @@ export function client(c, target, now, { isPage = false } = {}) {
         ${!isPage && html`<h3><a href="/clients/${c.id}">${c.name}</a></h3>`}
         <p>${c.location !== null && html`${c.location}<br>`}${projects(c.settings.projects)}</p>
       </div>
-      <p class="status"><b class="${MARKERS[status[0]]}">${sentence(status.join(', '))}</b><br>${
+      <p class="status"><b class="${MARKERS[status[0]]}">${statusText(c, now)}</b><br>${
         c.last_seen === null ? 'never seen' : html`seen ${agoTag(c.last_seen, now)}`}</p>
     </header>
     ${isHere && m !== null && html`<dl class="facts">

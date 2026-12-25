@@ -15,4 +15,6 @@ enum ClientState: string
     case Lost = 'lost';
     /** Lost for over 30 min, or said goodbye on shutdown. */
     case Offline = 'offline';
+    /** Switched off or asleep on purpose (H6), until its clock starts it. */
+    case Off = 'off';
 }
