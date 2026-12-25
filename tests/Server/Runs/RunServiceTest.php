@@ -95,6 +95,75 @@ final class RunServiceTest extends BundlesTestCase
         self::assertSame('4-5', $this->service->create(new RunOptions('nemesis', 'new:2'))->run->seeds);
     }
 
+    /**
+     * Has another run take `$seeds` while the games of the first `$times` listings are listed.
+     *
+     * @return \ArrayObject<int, string> their ids
+     */
+    private function takeMeanwhile(string $seeds, int $times): \ArrayObject
+    {
+        /** @var \ArrayObject<int, string> $ids */
+        $ids = new \ArrayObject();
+        $other = new RunService(
+            $this->store, $this->clock, new ProjectRegistry(new Projects($this->store), $this->clock), $this->codeBundles,
+            new Pruner($this->bundles, $this->codes, $this->runs), new FakeLister(), new RunLifecycle($this->store),
+            $this->runs, $this->jobs, new Clients($this->store),
+        );
+        $this->lister->meanwhile = static function (int $call) use ($other, $seeds, $times, $ids): void {
+            if ($call <= $times) {
+                $ids->append($other->create(new RunOptions('nemesis', $seeds))->run->id);
+            }
+        };
+
+        return $ids;
+    }
+
+    public function testNewSeedsTakenByAnotherRunMeanwhileArePickedAgain(): void
+    {
+        $this->takeMeanwhile('new:2', 1);
+
+        $run = $this->service->create(new RunOptions('nemesis', 'new:3'))->run;
+
+        self::assertSame('3-5', $run->seeds);
+        self::assertSame(['1-3', '3-5'], array_column($this->lister->calls, 'seeds'));
+        self::assertEqualsCanonicalizing(['1-2', '3-5'], array_column($this->runs->all(), 'seeds'));
+    }
+
+    public function testReplaceDoesNotFreeTheSeedsTakenMeanwhile(): void
+    {
+        $other = $this->takeMeanwhile('new:2', 1);
+
+        $created = $this->service->create(new RunOptions('nemesis', 'new:2', replace: true));
+
+        self::assertSame('3-4', $created->run->seeds);
+        self::assertSame([$other[0]], $created->replaced); // named once, by the pick that was stored
+    }
+
+    public function testNewSeedsTakenEveryTimeIsAnErrorThatStopsAndStoresNothing(): void
+    {
+        $first = $this->service->create(new RunOptions('nemesis', '100'))->run;
+        $this->lister->calls = [];
+        $this->takeMeanwhile('new:1', RunService::MAX_PICKS);
+
+        try {
+            $this->service->create(new RunOptions('nemesis', 'new:1', replace: true));
+            self::fail('no exception');
+        } catch (RunError $e) {
+            self::assertSame('Other runs of nemesis keep taking the new seeds; try again', $e->getMessage());
+        }
+        self::assertCount(RunService::MAX_PICKS, $this->lister->calls);
+        self::assertSame(RunStatus::Queued, $this->runs->get($first->id)?->status);
+        self::assertCount(1 + RunService::MAX_PICKS, $this->runs->all());
+    }
+
+    public function testNamedSeedsMayBeTakenByAnotherRunMeanwhile(): void
+    {
+        $this->takeMeanwhile('1-2', 1);
+
+        self::assertSame('1-2', $this->service->create(new RunOptions('nemesis', '1-2'))->run->seeds);
+        self::assertCount(1, $this->lister->calls);
+    }
+
     public function testASecondRunInTheSameSecondTakesTheNextOne(): void
     {
         $ids = [];

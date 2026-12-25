@@ -33,6 +33,8 @@ final class RunService
 {
     /** A spec that expands to more games than this is a typo, not a run (`1-99999999`). */
     public const int MAX_SEEDS = 100_000;
+    /** How often `new:` seeds are picked before giving up, when other runs keep taking them meanwhile. */
+    public const int MAX_PICKS = 5;
 
     public function __construct(
         private readonly Store $store,
@@ -72,6 +74,9 @@ final class RunService
      * Snapshots and bundles the repo, picks the seeds, lists the games, and inserts the run with its
      * jobs. Nothing is stopped or stored until the games are listed and the bundle is built.
      *
+     * Listing and bundling take seconds, too long to hold the database. So `new:` seeds are checked again when the run
+     * is stored, and picked anew if another run took one of them meanwhile.
+     *
      * @throws RunError
      * @throws \Botfarm\Server\Projects\ProjectError when the project isn't registered
      */
@@ -82,6 +87,23 @@ final class RunService
         $this->checkSettings($options);
         $only = $options->only === null ? null : self::onlyPattern($options->only);
 
+        for ($pick = 1; ; $pick++) {
+            try {
+                return $this->pickAndStart($project, $options, $env, $only);
+            } catch (SeedsTaken $e) {
+                if ($pick >= self::MAX_PICKS) {
+                    throw $e;
+                }
+            }
+        }
+    }
+
+    /**
+     * @param array<string, string> $env
+     * @throws RunError
+     */
+    private function pickAndStart(Project $project, RunOptions $options, array $env, ?string $only): CreatedRun
+    {
         $seeds = $this->pickSeeds($project, $options->seeds);
         $games = $this->lister->list($project, Seeds::compact($seeds), $env);
         if ($only !== null) {
@@ -93,7 +115,8 @@ final class RunService
             );
         }
 
-        return $this->start($project, $options, $env, $games);
+        // Seeds named one by one may be played again; only `new:` promises they weren't
+        return $this->start($project, $options, $env, $games, fresh: str_starts_with($options->seeds, 'new:') ? $seeds : []);
     }
 
     /**
@@ -119,9 +142,11 @@ final class RunService
     /**
      * @param array<string, string> $env
      * @param non-empty-list<array{name: string, data: list<mixed>, seed: int, env?: ?array<string, string>}> $games
+     * @param list<int> $fresh seeds no run may have taken
      * @throws RunError
+     * @throws SeedsTaken when one did; nothing is stopped or stored then
      */
-    private function start(Project $project, RunOptions $options, array $env, array $games, ?string $bundled = null): CreatedRun
+    private function start(Project $project, RunOptions $options, array $env, array $games, ?string $bundled = null, array $fresh = []): CreatedRun
     {
         try {
             $code = $bundled === null ? $this->bundles->prepare($project) : $this->bundles->existing($project, $bundled);
@@ -129,17 +154,19 @@ final class RunService
             throw new RunError($bundled === null ? "Cannot bundle {$project->name}: {$e->getMessage()}" : $e->getMessage(), 0, $e);
         }
 
-        $replaced = [];
-        if ($options->replace) {
-            foreach ($this->runs->activeIds($project->id) as $id) {
-                if ($this->lifecycle->stop($id, $this->clock->now())) {
-                    $replaced[] = $id;
+        $now = $this->clock->now();
+        // The write lock is held from the check to the insert, so no other run can take the seeds in between
+        [$id, $replaced] = $this->store->transaction(function () use ($project, $code, $options, $env, $games, $fresh, $now): array {
+            // Before the stops: they cancel games, whose seeds would then look free
+            if ($fresh !== [] && array_intersect($fresh, $this->jobs->playedSeeds($project->id)) !== []) {
+                throw new SeedsTaken("Other runs of {$project->name} keep taking the new seeds; try again");
+            }
+            $replaced = [];
+            foreach ($options->replace ? $this->runs->activeIds($project->id) : [] as $active) {
+                if ($this->lifecycle->stop($active, $now)) {
+                    $replaced[] = $active;
                 }
             }
-        }
-
-        $now = $this->clock->now();
-        $id = $this->store->transaction(function () use ($project, $code, $options, $env, $games, $now): string {
             $id = $this->freeId($project->name, $now);
             $this->runs->create(
                 $id, $project->id, $code->id, Seeds::compact(array_column($games, 'seed')), count($games), $now,
@@ -148,7 +175,7 @@ final class RunService
             );
             $this->jobs->insertMany($id, $games);
 
-            return $id;
+            return [$id, $replaced];
         });
         // After the insert, so the new code is among the kept ones
         $this->pruner->prune($project);

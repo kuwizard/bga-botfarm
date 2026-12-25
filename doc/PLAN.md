@@ -915,6 +915,9 @@ fake `list` command, `new:` excluding played seeds, `--only`, `--replace`.
   lands in the same table, so it counts without more code. A spec is `7`, `3,9`, `1-20`, `1-3,7`
   (reversed ranges count down, as in the game repos), at most 100,000 games. The default is seed 1,
   as `bot.php`. The run stores the compact spec of the games it really has (after `--only`).
+- **Two runs created at once don't share `new:` seeds** (2026-12-25): listing and bundling take seconds, so the seeds are
+  checked again in the transaction that inserts the run, and picked anew if another run took one meanwhile (at most
+  `RunService::MAX_PICKS` times, then an error). `--replace`'s stops are in that transaction too, after the check.
 - `ProcessGameLister` runs `bot.list` in the repo on the Mac (not the bundle) with `BOT_SEEDS=<compact>`,
   the manifest's `bot.env`, then the run's `--env`. Every output line must be `{"name","data","seed"}`;
   a stray line (PHPUnit's banner) is an error naming the line.
