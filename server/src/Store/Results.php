@@ -271,4 +271,27 @@ final class Results
     {
         return array_map(JobError::fromRow(...), $this->store->all('SELECT * FROM job_errors WHERE job_id = ? ORDER BY id', [$jobId]));
     }
+
+    /** How many of a client's latest timed games are looked at, and how many of the project's among them count */
+    public const int TIMED_LOOKBACK = 5000;
+    public const int TIMED_GAMES = 100;
+
+    /** How long the client's latest games of the project took on average, in ms; null when it has none lately. */
+    public function averageDurationMs(int $clientId, int $projectId): ?float
+    {
+        $row = $this->store->one(
+            'SELECT AVG(duration_ms) AS ms FROM (
+                 SELECT t.duration_ms FROM (
+                     SELECT job_id, duration_ms, received_at FROM results
+                     WHERE client_id = ? AND duration_ms IS NOT NULL ORDER BY received_at DESC LIMIT ' . self::TIMED_LOOKBACK . '
+                 ) t
+                 JOIN jobs j ON j.id = t.job_id JOIN runs r ON r.id = j.run_id
+                 WHERE r.project_id = ? AND t.duration_ms > 0 ORDER BY t.received_at DESC LIMIT ' . self::TIMED_GAMES . '
+             )',
+            [$clientId, $projectId],
+        );
+        $ms = $row['ms'] ?? null;
+
+        return is_int($ms) || is_float($ms) ? (float) $ms : null;
+    }
 }

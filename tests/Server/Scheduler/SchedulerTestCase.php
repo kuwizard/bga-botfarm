@@ -9,6 +9,7 @@ use Botfarm\Common\Protocol\LeaseRequest;
 use Botfarm\Common\Protocol\LeaseResponse;
 use Botfarm\Common\Protocol\ResultsRequest;
 use Botfarm\Common\Protocol\ResultsResponse;
+use Botfarm\Common\Protocol\ResultStatus;
 use Botfarm\Server\Clients\Enrollment;
 use Botfarm\Server\Scheduler\ResultIngest;
 use Botfarm\Server\Scheduler\RunLifecycle;
@@ -19,7 +20,9 @@ use Botfarm\Server\Store\Jobs;
 use Botfarm\Server\Store\Projects;
 use Botfarm\Server\Store\Record\Client;
 use Botfarm\Server\Store\Record\Job;
+use Botfarm\Server\Store\Results;
 use Botfarm\Server\Store\Runs;
+use Botfarm\Server\Store\JobState;
 use Botfarm\Server\Store\RunStatus;
 use Botfarm\Tests\Common\Protocol\Fixtures;
 use Botfarm\Tests\Server\Store\StoreTestCase;
@@ -119,6 +122,19 @@ abstract class SchedulerTestCase extends StoreTestCase
         );
 
         return $this->getClient($id);
+    }
+
+    /**
+     * The client has played one game of the project, taking this long: what its speed is worked out from. Call it
+     * after the runs a test counts job ids of, since it makes a finished run of its own.
+     */
+    protected function timed(Client $client, string $project, float $seconds): void
+    {
+        $run = $this->makeRun($project, 1);
+        $this->runs->setStatus($run, RunStatus::Done);
+        $id = $this->jobs->idsInState($run, JobState::Pending)[0];
+        $this->jobs->setState([$id], JobState::Done, $this->clock->now());
+        (new Results($this->store))->add($id, $client->id, ResultStatus::Pass, null, $this->clock->now(), (int) round($seconds * 1000));
     }
 
     protected function getClient(int $id): Client

@@ -29,10 +29,10 @@ final class RunClientsTest extends SchedulerTestCase
     }
 
     /** @param list<int> $running the games its workers are at */
-    private function beat(Client $client, array $running = [], float $rate = 10.0): void
+    private function beat(Client $client, array $running = []): void
     {
         (new Clients($this->store))->recordHeartbeat($client->id, $this->clock->now(), [
-            'rate_per_min' => $rate, 'running' => array_map(static fn(int $job): array => ['job' => $job], $running),
+            'running' => array_map(static fn(int $job): array => ['job' => $job], $running),
         ], 'test');
     }
 
@@ -107,7 +107,9 @@ final class RunClientsTest extends SchedulerTestCase
         $msi = $this->agent('msi');
         $run = $this->makeRun('nemesis', 400, ['clients' => ['dell']]);
         $this->beat($dell);
-        $this->beat($msi, rate: 30.0);
+        $this->beat($msi);
+        $this->timed($dell, 'nemesis', 30);
+        $this->timed($msi, 'nemesis', 10); // three times as fast
         self::assertCount(400, $this->leaseIds($this->getClient($dell->id), 600));
         $this->beat($dell, [1]);
         self::assertSame([], $this->leaseIds($this->getClient($msi->id), 100));

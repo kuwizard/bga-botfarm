@@ -73,8 +73,8 @@ final class AwayTest extends SchedulerTestCase
     public function testAClientGetsADayOfWorkAtMost(): void
     {
         $this->makeRun('nemesis', 3000, ['offlineHours' => 1.0]);
-        $client = $this->agent('laptop');
-        $this->beat($client->id, ['rate_per_min' => 1.0]);
+        $client = $this->agent('laptop', ['max_workers' => 2]);
+        $this->timed($client, 'nemesis', 120); // 2 workers at 2 min a game: 1 a minute
         $this->away->start();
 
         self::assertCount(1440, $this->leaseIds($this->getClient($client->id), 0));

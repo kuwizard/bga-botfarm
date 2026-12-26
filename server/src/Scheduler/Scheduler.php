@@ -23,6 +23,7 @@ use Botfarm\Server\Store\Jobs;
 use Botfarm\Server\Store\JobState;
 use Botfarm\Server\Store\Meta;
 use Botfarm\Server\Store\Projects;
+use Botfarm\Server\Store\Results;
 use Botfarm\Server\Store\Record\Client;
 use Botfarm\Server\Store\Record\Run;
 use Botfarm\Server\Store\Runs;
@@ -38,6 +39,8 @@ use Botfarm\Server\Ui\Sync;
  * in whole batches: each batch is `batch_size` jobs of one run (so of one code), and goes to the
  * candidate run that is most behind on fair share at that moment. So one big lease (a prefetch) is
  * split fairly between runs and still batches cleanly on the agent (Pavel, 2026-12-05).
+ *
+ * Once a run has no pending games, a client with a free worker takes some from the one that would finish last.
  */
 final class Scheduler
 {
@@ -66,6 +69,7 @@ final class Scheduler
     private readonly Meta $meta;
     private readonly RunLifecycle $lifecycle;
     private readonly Away $away;
+    private readonly Results $results;
 
     public function __construct(private readonly Store $store, private readonly Clock $clock)
     {
@@ -78,6 +82,7 @@ final class Scheduler
         $this->meta = new Meta($store);
         $this->lifecycle = new RunLifecycle($store);
         $this->away = new Away($store, $clock);
+        $this->results = new Results($store);
     }
 
     public function lease(Client $client, LeaseRequest $request): LeaseResponse
@@ -91,8 +96,10 @@ final class Scheduler
             }
             $isAway = $this->away->isOn();
             $candidates = $this->candidates($client, $settings, $isAway);
+            $all = $candidates;
+            $speeds = new Speeds($this->results);
             $budgets = $this->jobs->leaseBudgetCounts(array_keys($candidates), $client->id);
-            $offlineBudget = $this->offlineDemand($candidates, $client, $budgets);
+            $offlineBudget = $this->offlineDemand($candidates, $client, $budgets, $speeds);
             $ordinaryWant = $request->want;
             $shares = [];
             /** @var array<string, int> $caps how many games of an ordinary run the client may hold */
@@ -102,12 +109,12 @@ final class Scheduler
             foreach ($candidates as $id => $candidate) {
                 if ($candidate->offlineHours !== null) {
                     // Going offline now, a share kept for a computer that is off would never be played
-                    $shares[$id] = $this->share($client, $this->eligible($candidate->run, $candidate->project, $candidate->rules, $isAway ? $present : $members));
+                    $shares[$id] = self::share($client, $this->eligible($candidate->run, $candidate->project, $candidate->rules, $isAway ? $present : $members), $candidate->run->projectId, $speeds);
                     continue;
                 }
                 $fleet = $this->eligible($candidate->run, $candidate->project, $candidate->rules, $present);
                 if (array_any($fleet, static fn(Client $member): bool => $member->id !== $client->id)) {
-                    $caps[$id] = $this->heldCap($client, $settings, $fleet, $budgets[$id] ?? ['pending' => 0, 'leased' => 0]);
+                    $caps[$id] = $this->heldCap($client, $settings, $fleet, $budgets[$id] ?? ['pending' => 0, 'leased' => 0], $candidate->run->projectId, $speeds);
                 }
             }
 
@@ -167,23 +174,79 @@ final class Scheduler
             if ($isAway && $leased === []) {
                 $this->away->took($client);
             }
+            if (!$isAway && $leased === [] && $want > 0 && ($this->jobs->leasedCountsByClient()[$client->id] ?? 0) < self::workers($client, $settings)) {
+                uasort($all, static fn(Candidate $a, Candidate $b): int => self::before($a, $b) ? -1 : 1);
+                foreach ($all as $id => $candidate) {
+                    if ($candidate->offlineHours !== null || ($budgets[$id]['pending'] ?? 0) > 0) {
+                        continue;
+                    }
+                    $ids = $this->rebalance($client, $candidate, $present, $speeds, $now);
+                    if ($ids !== []) {
+                        $leased[$candidate->run->id] = $ids;
+                        $used[$candidate->run->id] = $candidate;
+                        break;
+                    }
+                }
+            }
 
             return $this->reply($leased, $used, $now);
         });
+    }
+
+    /**
+     * §4.5 step 8: moves games of a run with none pending from the client that would finish last to this one, so that
+     * both finish at about the same time. The games being played stay. Their worker is killed with the rest of its
+     * batch and starts them again, so games move only when the holder then finishes at least a game's length sooner.
+     *
+     * @param list<Client> $present
+     * @return list<int> the jobs leased to this client
+     */
+    private function rebalance(Client $client, Candidate $candidate, array $present, Speeds $speeds, \DateTimeImmutable $now): array
+    {
+        $heldBy = $this->jobs->leasedByClient($candidate->run->id);
+        $fleet = $this->eligible($candidate->run, $candidate->project, $candidate->rules, $present);
+        $rates = $speeds->among($fleet, $candidate->run->projectId);
+        if (!isset($rates[$client->id])) {
+            return [];
+        }
+        $mine = count($heldBy[$client->id] ?? []);
+        $minutesLeft = static fn(Client $member): float => count($heldBy[$member->id] ?? []) / $rates[$member->id];
+        $holders = array_values(array_filter($fleet, static fn(Client $member): bool => $member->id !== $client->id && isset($heldBy[$member->id])));
+        usort($holders, static fn(Client $a, Client $b): int => $minutesLeft($b) <=> $minutesLeft($a));
+        foreach ($holders as $holder) {
+            $held = $heldBy[$holder->id];
+            $count = (int) floor((count($held) * $rates[$client->id] - $mine * $rates[$holder->id]) / ($rates[$holder->id] + $rates[$client->id]));
+            $running = $holder->lastHeartbeat['running'] ?? null;
+            $playing = is_array($running) ? array_column($running, 'job') : [];
+            $movable = array_values(array_diff($held, $playing));
+            $count = min($count, count($movable));
+            // A game's length on the holder is its workers over its speed, so this many of its games take as long
+            if ($count < Speeds::workers($holder)) {
+                continue;
+            }
+            $ids = array_slice($movable, -$count);
+            $this->jobs->setState($ids, JobState::Pending);
+            $this->commands->add($holder->id, CommandKind::CancelJobs->value, ['jobs' => $ids], $now);
+            $this->jobs->lease($ids, $client->id, $now->modify('+' . self::LEASE_S . ' seconds'), $now);
+
+            return $ids;
+        }
+
+        return [];
     }
 
     /** @param array<string, Candidate> $candidates
      *  @param array<string, array{pending: int, leased: int, client_leased: int}> $budgets
      *  @return array<string, int> additional requested jobs by run
      */
-    private function offlineDemand(array $candidates, Client $client, array $budgets): array
+    private function offlineDemand(array $candidates, Client $client, array $budgets, Speeds $speeds): array
     {
         $demand = [];
         foreach ($candidates as $candidate) {
             if ($candidate->offlineHours === null) {
                 continue;
             }
-            $rate = $this->clientRate($client);
+            $rate = $speeds->of($client, $candidate->run->projectId);
             $counts = $budgets[$candidate->run->id] ?? ['pending' => 0, 'leased' => 0, 'client_leased' => 0];
             $target = (int) ceil($rate * 60 * $candidate->offlineHours);
             $demand[$candidate->run->id] = min($counts['pending'], max(0, $target - $counts['client_leased']));
@@ -198,13 +261,13 @@ final class Scheduler
      * @param list<Client> $fleet the clients that could play it now, this one among them
      * @param array{pending: int, leased: int, ...} $count
      */
-    private function heldCap(Client $client, ClientSettings $settings, array $fleet, array $count): int
+    private function heldCap(Client $client, ClientSettings $settings, array $fleet, array $count, int $projectId, Speeds $speeds): int
     {
-        $share = $this->share($client, $fleet);
+        $share = self::share($client, $fleet, $projectId, $speeds);
 
         return max(
             self::workers($client, $settings),
-            (int) ceil($this->clientRate($client) * self::MIN_HELD_S / 60),
+            (int) ceil($speeds->of($client, $projectId) * self::MIN_HELD_S / 60),
             (int) ceil(($count['pending'] + $count['leased']) * $share * self::SHARE_HELD),
         );
     }
@@ -321,13 +384,14 @@ final class Scheduler
         }
         $settings = self::settings($client);
         $isAway = $this->away->isOn();
+        $speeds = new Speeds($this->results);
         if ($isAway || $run->offlineHours !== null) {
-            $share = $this->share($client, $isAway ? $here : $this->eligible($run, $project, $rules, $members));
+            $share = self::share($client, $isAway ? $here : $this->eligible($run, $project, $rules, $members), $run->projectId, $speeds);
 
             return max(self::workers($client, $settings), (int) ceil(($count['pending'] + $count['leased']) * $share));
         }
 
-        return count($here) === 1 ? null : $this->heldCap($client, $settings, $here, $count);
+        return count($here) === 1 ? null : $this->heldCap($client, $settings, $here, $count, $run->projectId, $speeds);
     }
 
     /**
@@ -357,29 +421,15 @@ final class Scheduler
     }
 
     /**
-     * The client's part of the fleet's measured throughput (fallback: workers × 2 games/min).
+     * The client's part of the fleet's speed at the project's games ({@see Speeds::among()}).
      *
      * @param list<Client> $fleet
      */
-    private function share(Client $client, array $fleet): float
+    private static function share(Client $client, array $fleet, int $projectId, Speeds $speeds): float
     {
-        $clientRate = 0.0;
-        $fleetRate = 0.0;
-        foreach ($fleet as $member) {
-            $rate = $this->clientRate($member);
-            $fleetRate += $rate;
-            if ($member->id === $client->id) {
-                $clientRate = $rate;
-            }
-        }
+        $rates = $speeds->among($fleet, $projectId);
 
-        return $clientRate <= 0.0 ? 0.0 : $clientRate / $fleetRate; // the fleet's includes it
-    }
-
-    private function clientRate(Client $client): float
-    {
-        $settings = self::settings($client);
-        return $this->clients->ratePerMinute($client) ?? (self::workers($client, $settings) * 2.0);
+        return isset($rates[$client->id]) ? $rates[$client->id] / array_sum($rates) : 0.0;
     }
 
     /**
@@ -530,7 +580,7 @@ final class Scheduler
         return "/api/agent/bundle/vendor/{$key}.tar.gz";
     }
 
-    private static function settings(Client $client): ClientSettings
+    public static function settings(Client $client): ClientSettings
     {
         try {
             return ClientSettings::fromArray($client->settings, "clients.settings of {$client->name}");
@@ -540,7 +590,7 @@ final class Scheduler
     }
 
     /** `max_workers`, or the agent's automatic target (2 × threads, §7.4) when it is null. */
-    private static function workers(Client $client, ClientSettings $settings): int
+    public static function workers(Client $client, ClientSettings $settings): int
     {
         if ($settings->maxWorkers !== null) {
             return $settings->maxWorkers;

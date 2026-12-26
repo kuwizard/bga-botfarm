@@ -387,7 +387,7 @@ agent published) is a script that prints the reason and exits 1.
 
 `rate_per_min` is the agent's rolling games-per-minute estimate over up to 10 minutes, persisted
 across restarts and including pass, fail, error, and cancelled results. Older agents may omit it;
-the server then estimates `workers × 2` games/minute.
+the dashboard then shows 0. The scheduler doesn't use it (§4.5 step 5, 2026-12-26).
 
 `info` is the computer as enroll describes it: `{hostname, os, arch, wsl, cpus, threads, mem_total_mb,
 php_version, php_extensions[], mysql_version, user?, power?}`. `user` is who the agent runs as, for the client page's
@@ -519,7 +519,7 @@ On `lease {want}` from client C:
    by worker count, only by step 5. (`BATCHES_PER_WORKER` was removed, so larger client prefetches apply to all
    runs.) `max_workers` null (auto) is `2 × threads` from enroll (§7.4). Offline-hours demand is
    separately budgeted for those runs and capped by each eligible client's measured throughput
-   share (legacy fallback: workers × 2 games/minute). Its cap is
+   share (speeds as below). Its cap is
    `ceil((pending + leased) × client_rate / eligible_fleet_rate)`, less this client's existing
    leases. Pending plus leased keeps shares stable as pending work shrinks; ceiling handles
    indivisible jobs. This clarifies B4's earlier pending-only cap wording (Pavel, 2026-12-09).
@@ -534,6 +534,13 @@ On `lease {want}` from client C:
    none (2026-12-25). So a run too small to give every client its buffer leaves each with less than
    `offline_buffer_min` of work. Runs with offline hours keep step 4's cap instead: they hand
    out everything at once, because the server is expected to go away.
+   **A client's speed** (2026-12-26) is per project: the games it runs at once × 60 000 / the average `duration_ms`
+   of its latest 100 games of the project (among its latest 5000 timed results). The games it runs at once are the
+   heartbeat's `metrics.workers` while it holds more games than that, else its `max_workers` or auto target. Shares
+   compare measured speeds only when every client of the fleet has one; else all count by their workers. The
+   30 s of work and step 4's offline demand use the client's own, else workers × 2 games/minute. The heartbeat's
+   `rate_per_min` is not used: it counts idle time as slowness, and a client with nothing finished yet looked
+   fastest, so the slowest one took 105 of a Bang run's 320 games.
 6. **Going offline** (Pavel, 2026-12-25; the dashboard's button, for a plane). While it is on, every
    active run is leased by step 4's rule as if it had 24 offline hours (or its own, if more), with the
    shares counted among the clients that may lease now (step 5's fleet). No lease expires, because the
@@ -548,6 +555,13 @@ On `lease {want}` from client C:
    excluded client that is gone, everything is taken. One that may play but is gone, paused or draining
    keeps what it holds. The last client that could play the run by step 1 (online or not) can't be
    excluded, and one that couldn't can't be included.
+8. **Rebalancing at the end** (2026-12-26). A client that asks (`want` above 0), gets nothing by the steps above and
+   holds fewer games than it has workers takes some of a run with none pending, by step 2's order. They come from
+   the client of step 5's fleet that would finish last (held games / speed), as many as let both finish together.
+   The games the last heartbeat's `running` names stay. The rest of a batch may move: `cancel_jobs` kills its
+   worker, which starts the current game again. So games move only if there are at least as many as the holder's
+   workers, that is, it then finishes at least a game's length sooner. They are leased to the asker in the same
+   transaction (`attempt` + 1). Not for runs with offline hours, nor while going offline.
 
 ### 4.6 A structured failure
 
@@ -661,6 +675,8 @@ F5 adds `alerts.state` (`{event, cluster, lost, sent}`: the last ids handled, th
 last sent) and `alerts.off` (a JSON list of the kinds turned off).
 
 **Migration 007** (H7) adds `client_power`: what decides when a client is switched off by itself.
+**Migration 008** adds the partial index `results_timed(client_id, received_at) WHERE duration_ms IS NOT NULL`: each
+lease reads every client's latest game times (§4.5 step 5), and without it reads every result ever stored.
 
 ### 4.8 Wire details (fixed in A2, `common/src/Protocol`)
 

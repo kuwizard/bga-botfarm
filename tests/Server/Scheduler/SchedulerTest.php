@@ -8,10 +8,13 @@ use Botfarm\Common\Protocol\LeaseRequest;
 use Botfarm\Common\Protocol\ProjectCode;
 use Botfarm\Common\Time;
 use Botfarm\Server\Scheduler\Scheduler;
+use Botfarm\Server\Scheduler\Speeds;
 use Botfarm\Server\Service\Ticker;
 use Botfarm\Server\Store\Clients;
+use Botfarm\Server\Store\Commands;
 use Botfarm\Server\Store\JobState;
 use Botfarm\Server\Store\Meta;
+use Botfarm\Server\Store\Record\Client;
 use Botfarm\Server\Store\RunStatus;
 use Botfarm\Server\Store\StoreException;
 
@@ -211,7 +214,7 @@ final class SchedulerTest extends SchedulerTestCase
         $this->makeRun('nemesis', 500);
 
         self::assertCount(500, $this->leaseIds($this->agent('three', ['max_workers' => 3]), 500));
-        self::assertSame([], $this->leaseIds($this->agent('auto'), 1000));
+        self::assertSame([], $this->leaseIds($this->agent('auto'), 0));
     }
 
     /** 2026-12-25: dell and msi took all 3500 games in 3 s, for their hour of buffer; lenovo got none. */
@@ -235,8 +238,9 @@ final class SchedulerTest extends SchedulerTestCase
         $run = $this->makeRun('robinson', 3500);
         $clients = new Clients($this->store);
         $perMinute = ['dell' => 13, 'msi' => 22, 'lenovo' => 4];
+        $threadsOf = ['dell' => 8, 'msi' => 12, 'lenovo' => 4];
         $ids = [];
-        foreach (['dell' => 8, 'msi' => 12, 'lenovo' => 4] as $name => $threads) {
+        foreach ($threadsOf as $name => $threads) {
             $ids[$name] = $this->agent($name, [], ['threads' => $threads])->id;
         }
         $held = array_fill_keys(array_keys($ids), []);
@@ -245,9 +249,11 @@ final class SchedulerTest extends SchedulerTestCase
         for (; $this->jobs->countsByState($run)['done'] < 3500; $minute++) {
             self::assertLessThan(120, $minute, 'the run never ends');
             foreach ($ids as $name => $id) {
-                $rate = $minute === 0 ? null : $perMinute[$name];
-                $clients->recordHeartbeat($id, $this->clock->now(), $rate === null ? [] : ['rate_per_min' => $rate], 'test');
-                $held[$name] = [...$held[$name], ...$this->leaseIds($this->getClient($id), max(0, ($rate ?? 48) * 60 - count($held[$name])))];
+                $clients->recordHeartbeat($id, $this->clock->now(), [], 'test');
+                if ($minute === 1) { // the first games are in: how long each took
+                    $this->timed($this->getClient($id), 'robinson', 2 * $threadsOf[$name] * 60 / $perMinute[$name]);
+                }
+                $held[$name] = [...$held[$name], ...$this->leaseIds($this->getClient($id), max(0, ($minute === 0 ? 48 : $perMinute[$name]) * 60 - count($held[$name])))];
                 if ($held[$name] === []) {
                     $idleSince[$name] ??= $minute;
                 }
@@ -272,8 +278,9 @@ final class SchedulerTest extends SchedulerTestCase
         $slow = $this->agent('slow', ['max_workers' => 6]);
         $quick = $this->agent('quick', ['max_workers' => 1]);
         $this->agent('huge', ['max_workers' => 1000]);
-        $clients->recordHeartbeat($slow->id, $this->clock->now(), ['rate_per_min' => 0], 'test');
-        $clients->recordHeartbeat($quick->id, $this->clock->now(), ['rate_per_min' => 30.0], 'test');
+        $this->timed($slow, 'nemesis', 36000); // next to the others', its share is nothing
+        $this->timed($quick, 'nemesis', 2); // 30 a minute
+        $this->timed($this->getClient($quick->id + 1), 'nemesis', 60); // the third: 1000 a minute
 
         self::assertCount(6, $this->leaseIds($this->getClient($slow->id), 100), 'a game per worker, its share being 0');
         self::assertCount(15, $this->leaseIds($this->getClient($quick->id), 100), '30 s of its 30 a minute');
@@ -328,31 +335,142 @@ final class SchedulerTest extends SchedulerTestCase
         self::assertSame(RunStatus::Running, $this->runStatus($run));
     }
 
-    public function testOfflineHoursShareUsesReportedClientThroughput(): void
+    public function testOfflineHoursShareGoesByHowLongGamesTook(): void
     {
         $this->makeRun('nemesis', 100, ['offlineHours' => 8.0]);
-        $clients = new Clients($this->store);
         $slower = $this->agent('slow', ['max_workers' => 2]);
         $faster = $this->agent('fast', ['max_workers' => 1]);
-        $at = $this->clock->now();
-        $clients->recordHeartbeat($slower->id, $at, ['rate_per_min' => 1.0], 'test');
-        $clients->recordHeartbeat($faster->id, $at, ['rate_per_min' => 9.0], 'test');
+        $this->timed($slower, 'nemesis', 120); // 1 a minute
+        $this->timed($faster, 'nemesis', 15); // 4 a minute
 
-        self::assertSame(range(1, 10), $this->leaseIds($this->getClient($slower->id), 10));
-        self::assertSame(range(11, 100), $this->leaseIds($this->getClient($faster->id), 10));
+        self::assertSame(range(1, 20), $this->leaseIds($this->getClient($slower->id), 10));
+        self::assertSame(range(21, 100), $this->leaseIds($this->getClient($faster->id), 10));
     }
 
-    public function testAFleetThatReportsNoThroughputGetsNothingYet(): void
+    /** Bang, 2026-12-26: what a client says it did in the last 10 min counted its idle time, and no history counted as fast */
+    public function testTheHeartbeatsRateDoesNotDecideTheShares(): void
     {
-        // A guard that lowered its target to 0 reports 0; the next heartbeat says better
-        $this->makeRun('nemesis', 100, ['offlineHours' => 8.0]);
-        $clients = new Clients($this->store);
-        $client = $this->agent('small', ['max_workers' => 1]);
-        $clients->recordHeartbeat($client->id, $this->clock->now(), ['rate_per_min' => 0], 'test');
-        self::assertSame([], $this->leaseIds($this->getClient($client->id), 10));
+        $this->makeRun('nemesis', 400);
+        $idle = $this->agent('oracle', ['max_workers' => 8]);
+        $slow = $this->agent('lenovo', ['max_workers' => 8]);
+        $this->timed($idle, 'nemesis', 20);
+        $this->timed($slow, 'nemesis', 60);
+        (new Clients($this->store))->recordHeartbeat($idle->id, $this->clock->now(), ['rate_per_min' => 1.5], 'test');
 
-        $clients->recordHeartbeat($client->id, $this->clock->now(), ['rate_per_min' => 2.0], 'test');
-        self::assertCount(100, $this->leaseIds($this->getClient($client->id), 10));
+        self::assertCount(150, $this->leaseIds($this->getClient($idle->id), 1000), 'half of its three quarters');
+        self::assertCount(50, $this->leaseIds($this->getClient($slow->id), 1000), 'half of its quarter');
+    }
+
+    public function testUntilAllOfThemHaveFinishedAGameTheyCountByTheirWorkers(): void
+    {
+        $this->makeRun('nemesis', 400);
+        $known = $this->agent('known', ['max_workers' => 4]);
+        $new = $this->agent('new', ['max_workers' => 12]);
+        $this->timed($known, 'nemesis', 10);
+
+        self::assertCount(50, $this->leaseIds($this->getClient($known->id), 1000), 'half of its quarter');
+    }
+
+    /** The memory guard may run fewer workers than the settings allow */
+    public function testASpeedGoesByTheWorkersRunningWhileMoreGamesWait(): void
+    {
+        $client = $this->agent('dell', ['max_workers' => 16]);
+        $clients = new Clients($this->store);
+        $beat = function (int $workers, int $held) use ($clients, $client): int {
+            $clients->recordHeartbeat($client->id, $this->clock->now(), ['metrics' => ['workers' => $workers], 'held' => array_fill(0, $held, 1)], 'test');
+
+            return Speeds::workers($this->getClient($client->id));
+        };
+
+        self::assertSame(11, $beat(11, 26));
+        self::assertSame(16, $beat(2, 2), 'it has no more to run');
+        self::assertSame(16, $beat(0, 5), 'preparing its code');
+    }
+
+    /**
+     * Two workers each. `slow` holds all the games of the run, and takes three times as long over one as `fast`.
+     *
+     * @param list<int> $playing what the slow one's workers are at
+     * @return array{Client, Client} slow, fast
+     */
+    private function allHeldBySlow(int $games, array $playing = [1, 2]): array
+    {
+        $this->makeRun('nemesis', $games);
+        $slow = $this->agent('slow', ['max_workers' => 2]);
+        $fast = $this->agent('fast', ['max_workers' => 2]);
+        self::assertCount($games, $this->jobs->pendingIds('nemesis/20261205-120000', $games));
+        $this->jobs->lease(range(1, $games), $slow->id, $this->clock->now()->modify('+300 seconds'), $this->clock->now());
+        (new Clients($this->store))->recordHeartbeat($slow->id, $this->clock->now(), [
+            'running' => array_map(static fn(int $job): array => ['job' => $job], $playing),
+        ], 'test');
+        $this->timed($slow, 'nemesis', 90);
+        $this->timed($fast, 'nemesis', 30);
+
+        return [$this->getClient($slow->id), $this->getClient($fast->id)];
+    }
+
+    /** @return list<?array<string, mixed>> */
+    private function cancelled(Client $client): array
+    {
+        return array_map(static fn($c): ?array => $c->args, (new Commands($this->store))->recent($client->id, 10));
+    }
+
+    public function testAFreeClientTakesFromTheOneThatWouldFinishLast(): void
+    {
+        [$slow, $fast] = $this->allHeldBySlow(40);
+
+        self::assertSame(range(11, 40), $this->leaseIds($fast, 5), 'three times as fast, so three quarters');
+
+        self::assertSame([['jobs' => range(11, 40)]], $this->cancelled($slow));
+        self::assertSame([$fast->id, JobState::Leased, 2], [$this->job(40)->clientId, $this->job(40)->state, $this->job(40)->attempt]);
+        self::assertSame([], $this->leaseIds($fast, 5), 'it has its workers busy');
+        self::assertSame([], $this->leaseIds($slow, 5), 'and both finish together, so nothing goes back');
+    }
+
+    public function testTheGamesBeingPlayedStayWhereTheyAre(): void
+    {
+        [$slow, $fast] = $this->allHeldBySlow(8, [3, 8]);
+
+        self::assertSame([2, 4, 5, 6, 7], array_slice($this->leaseIds($fast, 5), -5));
+        self::assertSame(JobState::Leased, $this->job(8)->state);
+        self::assertSame($slow->id, $this->job(8)->clientId);
+    }
+
+    /** Its worker starts the game it is at again, so a small gain isn't worth it */
+    public function testNothingMovesUnlessTheHolderWouldFinishAGameSooner(): void
+    {
+        [, $fast] = $this->allHeldBySlow(2, []);
+
+        self::assertSame([], $this->leaseIds($fast, 5), '1 of its 2 would be moved, under its 2 workers');
+    }
+
+    public function testNothingIsTakenByOneThatWantsNothingOrWhileGamesArePending(): void
+    {
+        [$slow, $fast] = $this->allHeldBySlow(40);
+
+        self::assertSame([], $this->leaseIds($fast, 0));
+        $clients = new Clients($this->store);
+        $clients->recordHeartbeat($fast->id, $this->clock->now(), ['state' => 'draining'], 'test');
+        self::assertSame([], $this->leaseIds($this->getClient($fast->id), 5), 'one that takes nothing new');
+        $clients->recordHeartbeat($fast->id, $this->clock->now(), [], 'test');
+        (new Clients($this->store))->recordHeartbeat($slow->id, $this->clock->now(), ['state' => 'draining'], 'test');
+        self::assertSame([], $this->leaseIds($fast, 5), 'a draining one keeps what it has');
+
+        $waiting = $this->makeRun('nemesis', 1000);
+        self::assertSame($waiting, $this->lease($fast, 5)->jobs[0]->run, 'pending games come first');
+        self::assertSame([], $this->cancelled($slow));
+    }
+
+    public function testNothingIsTakenFromARunWithOfflineHoursOrByOneThatMayNotPlayIt(): void
+    {
+        $this->makeRun('nemesis', 40, ['offlineHours' => 8.0]);
+        $this->makeRun('robinson', 40, ['clients' => ['slow']]);
+        $slow = $this->agent('slow');
+        $fast = $this->agent('fast');
+        $this->jobs->lease(range(1, 80), $slow->id, $this->clock->now()->modify('+300 seconds'), $this->clock->now());
+
+        self::assertSame([], $this->leaseIds($fast, 5));
+        self::assertSame([], $this->cancelled($slow));
     }
 
     public function testZeroOrdinaryWantStillChecksOfflineHoursDemand(): void
