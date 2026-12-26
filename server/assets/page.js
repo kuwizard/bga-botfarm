@@ -57,7 +57,8 @@ export function drawList(container, items) {
   while (container.children.length > next.length) container.lastElementChild.remove();
   if (focused !== null && !focused.isConnected) {
     const item = next.find((child) => child.dataset.key === key);
-    (focused.dataset.action === undefined ? item?.querySelector('h3 a') : item?.querySelector(`[data-action="${focused.dataset.action}"]`))?.focus();
+    const same = focused.dataset.action === undefined ? item?.querySelector('h3 a') : item?.querySelector(`[data-action="${focused.dataset.action}"]`);
+    same?.focus({ preventScroll: true }); // whoever scrolled away from it stays where they are
   }
 }
 
