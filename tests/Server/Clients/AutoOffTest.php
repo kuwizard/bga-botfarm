@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Botfarm\Tests\Server\Clients;
 
+use Botfarm\Common\Clock;
 use Botfarm\Common\Log;
 use Botfarm\Common\Protocol\HeartbeatRequest;
 use Botfarm\Common\Protocol\PowerMode;
@@ -103,6 +104,28 @@ final class AutoOffTest extends SchedulerTestCase
         self::assertSame([['until' => '2026-12-05T22:00:00Z', 'mode' => 'off']], $this->told());
         $texts = array_map(static fn($e): string => $e->text, (new Events($this->store))->recent(5, $this->id));
         self::assertContains('dell has had nothing to do for 15 min: told to go off until 2026-12-05T22:00:00Z', $texts);
+    }
+
+    /** The real clock has moved on each time it is read; a frozen one hides a time compared with a later reading. */
+    public function testAClockThatMovesBetweenReadingsStillSwitchesItOff(): void
+    {
+        $this->minutes(29);
+        $this->clock->advance(120);
+        $this->beat();
+        $running = new class ($this->clock) implements Clock {
+            private int $reads = 0;
+
+            public function __construct(private readonly Clock $frozen)
+            {
+            }
+
+            public function now(): \DateTimeImmutable
+            {
+                return $this->frozen->now()->modify('+' . ++$this->reads . ' microseconds');
+            }
+        };
+        (new AutoOff($this->store, $running))->tick($this->getClient($this->id), Time::parse('2026-12-05T11:00:00Z'));
+        self::assertCount(1, $this->told());
     }
 
     public function testAGameStartsTheCountAnew(): void

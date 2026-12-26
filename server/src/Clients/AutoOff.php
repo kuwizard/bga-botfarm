@@ -66,7 +66,7 @@ final class AutoOff
         if ($isIdle !== ($since !== null)) {
             $this->power->setIdleSince($client->id, $isIdle ? $now : null);
         }
-        $plan = $this->plan($client, $serverStartedAt);
+        $plan = $this->plan($client, $serverStartedAt, $now);
         if ($plan === null || $plan['off_at'] === null || $plan['off_at'] > $now || $plan['next_start'] === null) {
             return false;
         }
@@ -86,16 +86,18 @@ final class AutoOff
     /**
      * What will happen to it, for its page.
      *
+     * @param ?\DateTimeImmutable $now the caller's, when it compares `off_at` with it: the real clock moves between two readings
+     *
      * @return ?array{next_start: ?\DateTimeImmutable, off_at: ?\DateTimeImmutable, stays_on: ?string} null when it isn't
      *         set to switch itself off; `off_at`: if nothing comes until then; `stays_on`: why there is no `off_at`
      */
-    public function plan(Client $client, \DateTimeImmutable $serverStartedAt): ?array
+    public function plan(Client $client, \DateTimeImmutable $serverStartedAt, ?\DateTimeImmutable $now = null): ?array
     {
         $settings = self::settings($client);
         if ($settings->offAfterMin === null) {
             return null;
         }
-        $now = $this->clock->now();
+        $now ??= $this->clock->now();
         $power = $this->power->get($client->id);
         $starts = $settings->starts === null ? null : Starts::parse($settings->starts, $settings->startsZone);
         $next = $starts?->next($now);
