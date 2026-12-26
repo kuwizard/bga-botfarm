@@ -1,11 +1,10 @@
 // The client page's 24 h charts: one measure each, on one time axis, so nothing is told apart by colour alone.
 // Pure functions; client.js moves the crosshair.
-import { gb, rate } from './format.js';
+import { gb } from './format.js';
 import { html } from './html.js';
 
 const W = 720;
 const H = 96;
-const RATE_WINDOW_MIN = 10; // as every other games/min on the dashboard
 
 const inGb = (value) => `${gb(value)} GB`;
 const whole = (value) => String(Math.round(value));
@@ -17,7 +16,6 @@ const CHARTS = [
   { key: 'php_rss_mb', title: 'PHP memory', tone: 'blue', show: inGb, top: gbTop },
   { key: 'mysql_rss_mb', title: 'MySQL memory', tone: 'purple', show: inGb, top: gbTop },
   { key: 'workers', title: 'Workers', tone: 'plain', show: whole, top: (max) => Math.max(2, niceTop(max)) },
-  { key: 'games_per_min', title: 'Games/min', tone: 'plain', show: rate, top: (max) => niceTop(Math.max(max, 1)) },
   { key: 'cpu_pct', title: 'CPU', tone: 'plain', show: (value) => `${Math.round(value)}%`, top: () => 100 },
 ];
 
@@ -32,17 +30,6 @@ function gbTop(max) {
   return niceTop(Math.max(max / 1024, 1)) * 1024;
 }
 
-/** Games a minute over the 10 min up to each minute. A minute without a heartbeat had no games. */
-export function gamesPerMin(minutes, games) {
-  let sum = 0;
-  let first = 0;
-  return minutes.map((minute, i) => {
-    sum += games[i];
-    while (minutes[first] <= minute - RATE_WINDOW_MIN) sum -= games[first++];
-    return sum / RATE_WINDOW_MIN;
-  });
-}
-
 /**
  * The metrics as the charts use them.
  *
@@ -51,12 +38,11 @@ export function gamesPerMin(minutes, games) {
  */
 export function prepare(data, client) {
   const to = Math.floor(Date.parse(data.server.time) / 60000);
-  const columns = { ...data, games_per_min: gamesPerMin(data.minutes, data.games) };
   const total = client.metrics?.mem_total_mb ?? 0;
   return {
     minutes: data.minutes, from: to - data.hours * 60, to,
     charts: CHARTS.map(({ top, ...chart }) => {
-      const values = columns[chart.key];
+      const values = data[chart.key];
       const max = values.reduce((a, b) => Math.max(a, b ?? 0), 0);
       const floor = chart.key === 'mem_avail_mb' && total > 0 ? (total * client.settings.mem_floor_pct) / 100 : null;
       return { ...chart, values, floor, top: top(max, total) || 1 };

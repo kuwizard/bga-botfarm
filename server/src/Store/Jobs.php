@@ -320,6 +320,18 @@ final class Jobs
         );
     }
 
+    /** The project the client holds the most games of; null when it holds none. */
+    public function mainProjectOf(int $clientId): ?int
+    {
+        $row = $this->store->one(
+            "SELECT r.project_id AS project FROM jobs j JOIN runs r ON r.id = j.run_id
+             WHERE j.state = 'leased' AND j.client_id = ? GROUP BY r.project_id ORDER BY COUNT(*) DESC, r.project_id LIMIT 1",
+            [$clientId],
+        );
+
+        return $row === null ? null : (new Row($row, 'jobs'))->int('project');
+    }
+
     /** @return array<int, list<int>> the run's leased jobs by the client holding them */
     public function leasedByClient(string $runId): array
     {

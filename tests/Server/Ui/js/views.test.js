@@ -9,14 +9,14 @@ const client = (change = {}) => ({
   memory_paused: false, last_seen: '2026-12-05T11:59:57Z', agent_version: '0123456789', agent_label: 'v3 (0123456789)', on_target: true,
   settings: { max_workers: 8, projects: ['nemesis'], paused: false, mem_floor_pct: 12 },
   metrics: { cpu_pct: 87.5, mem_total_mb: 8192, mem_avail_mb: 2048, swap_used_mb: 0, php_rss_mb: 3072, mysql_rss_mb: 1024, workers: 6 },
-  games_per_min: 12.3, held: 40, running: 6, spooled: 0, sparkline: [], last_event: null, last_warning: null, ...change,
+  relative_speed: 1.6, held: 40, running: 6, spooled: 0, sparkline: [], last_event: null, last_warning: null, ...change,
 });
 
 const run = (change = {}) => ({
   id: 'nemesis/20261205-110000', project: 'nemesis', code: '0123456789', status: 'running', priority: 0, weight: 1, seeds: '1-2000', env: {},
   only: null, clients: null, offline_hours: null, origin: 'cli', note: null, created_at: '2026-12-05T11:00:00Z', started_at: '2026-12-05T11:00:10Z',
   finished_at: null, total: 2000, counts: { pass: 1000, fail: 7, error: 1, leased: 40, pending: 952, cancelled: 0 },
-  by_client: [{ client: 'attic-laptop', pass: 1000, fail: 7 }], rate_per_min: 12, eta: '2026-12-05T13:22:40Z', clusters: [], ...change,
+  by_client: [{ client: 'attic-laptop', pass: 1000, fail: 7 }], eta: '2026-12-05T13:22:40Z', clusters: [], ...change,
 });
 
 /** The text a reader sees, on one line. */
@@ -24,8 +24,8 @@ const text = (html) => String(html).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' '
 const buttons = (html) => [...String(html).matchAll(/data-action="([^"]+)"/g)].map((m) => m[1]);
 
 test('totals', () => {
-  const totals = { games_per_min: 42.25, games_today: 1234, active_runs: 1, clients_online: 2, clients: 3 };
-  assert.equal(text(views.totals({ totals })), '42.3 games/min 1,234 games today 1 active run 2 of 3 clients online');
+  const totals = { games_today: 1234, active_runs: 1, clients_online: 2, clients: 3 };
+  assert.equal(text(views.totals({ totals })), '1,234 games today 1 active run 2 of 3 clients online');
   assert.match(text(views.totals({ totals: { ...totals, active_runs: 2 } })), /2 active runs/);
 });
 
@@ -87,11 +87,12 @@ test('memory parts add up to the whole', () => {
 
 test('a client’s card', () => {
   const shown = text(views.client(client(), '0.1.0', NOW));
-  for (const part of ['attic-laptop', 'attic nemesis', 'Online seen 3 s ago', 'Workers 6 of 8', 'Games/min 12.3', 'CPU 88%',
+  for (const part of ['attic-laptop', 'attic nemesis', 'Online seen 3 s ago', 'Workers 6 of 8', 'Speed 1.6× average', 'CPU 88%',
     '6.0 of 8.0 GB used, 2.0 available', 'PHP 3.0 MySQL 1.0 other 2.0', '40 games held', 'Agent v3 (0123456789)']) {
     assert.ok(shown.includes(part), `"${part}" in "${shown}"`);
   }
   assert.doesNotMatch(shown, /swap|target/);
+  assert.match(text(views.client(client({ relative_speed: null }), '0.1.0', NOW)), /Speed –/);
 });
 
 test('a client’s card, the unusual parts', () => {
@@ -102,7 +103,7 @@ test('a client’s card, the unusual parts', () => {
     last_warning: { at: '2026-12-05T10:00:00Z', level: 'warn', kind: 'mem_low', text: 'Backing off' },
   });
   const shown = text(views.client(c, 'v4 (aaaaaaaaaa)', NOW));
-  for (const part of ['All projects', 'Workers 0 auto', 'Games/min idle', 'CPU …', 'MySQL not measured', 'swap 0.5', '3 results not uploaded yet',
+  for (const part of ['All projects', 'Workers 0 auto', 'Speed idle', 'CPU …', 'MySQL not measured', 'swap 0.5', '3 results not uploaded yet',
     'Agent v3 (0123456789), target is v4 (aaaaaaaaaa)', '2 h ago : Backing off', 'Available memory, last 60 min']) {
     assert.ok(shown.includes(part), `"${part}" in "${shown}"`);
   }
@@ -130,7 +131,7 @@ test('a running run', () => {
   const r = run({ note: 'night', env: { BOT_BRANCH: '1' }, only: '5p', clients: ['mac'], priority: 5, offline_hours: 8 });
   const shown = text(views.run(r, NOW));
   for (const part of ['nemesis/20261205-110000', 'Running', '0123456789', 'night', '1,008 of 2,000 games played', '1,000 passed', '7 failed', '1 errors',
-    '40 running', '952 pending', '12.0 games/min', 'in 1 h 22 min', 'BOT_BRANCH=1, only /5p/, on mac, priority 5, 8 h offline', 'attic-laptop 1,007 7 failed']) {
+    '40 running', '952 pending', 'in 1 h 22 min', 'BOT_BRANCH=1, only /5p/, on mac, priority 5, 8 h offline', 'attic-laptop 1,007 7 failed']) {
     assert.ok(shown.includes(part), `"${part}" in "${shown}"`);
   }
   assert.doesNotMatch(shown, /cancelled/);

@@ -9,7 +9,7 @@ const data = (change = {}) => ({
     id: 'nemesis/20261205-110000', project: 'nemesis', code: '0123456789', seeds: '1-20', env: { BOT_BRANCH: '1' }, finished_at: null,
     counts: { pass: 9, fail: 1, error: 0, leased: 0, pending: 0, cancelled: 0 },
   },
-  clients: [{ client: 'mac', pass: 1200, fail: 3, errors: 2, games_per_min: 12.34, mean_ms: 23411, peak_rss_mb: 150.5 }],
+  clients: [{ client: 'mac', pass: 1200, fail: 3, errors: 2, mean_ms: 23411, peak_rss_mb: 150.5 }],
   tallies: { keys: ['round', 'end'], seeds: '1-10', groups: [
     { label: null, games: 10, failed: 1, counts: [[['2', 4], ['?', 6]], [['allDead', 10]]] },
     { label: 'Branches', games: 2, failed: 0, counts: [[['2', 2]], [['allDead', 2]]] },
@@ -20,12 +20,12 @@ const data = (change = {}) => ({
 const text = (html) => String(html).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 
 test('clients', () => {
-  assert.match(text(views.clients(data())), /mac 1,203 3 2 12\.3 23\.4 s 151 MB$/);
-  assert.match(String(views.clients(data())), /Over the last 10 minutes/);
-  const imported = data({ clients: [{ client: null, pass: 5, fail: 0, errors: 0, games_per_min: null, mean_ms: null, peak_rss_mb: null }] });
+  assert.match(text(views.clients(data())), /mac 1,203 3 2 100% 23\.4 s 151 MB$/);
+  const two = data({ clients: [{ ...data().clients[0], pass: 3, fail: 0 }, { ...data().clients[0], client: 'msi', pass: 1, fail: 0 }] });
+  assert.match(text(views.clients(two)), /mac 3 0 2 75% .* msi 1 0 2 25%/);
+  const imported = data({ clients: [{ client: null, pass: 5, fail: 0, errors: 0, mean_ms: null, peak_rss_mb: null }] });
   imported.run.finished_at = '2026-12-05T11:30:00Z';
-  assert.match(text(views.clients(imported)), /imported 5 0 0 – – –$/);
-  assert.match(String(views.clients(imported)), /first game to its last/);
+  assert.match(text(views.clients(imported)), /imported 5 0 0 100% – –$/);
   assert.match(text(views.clients(data({ clients: [] }))), /^No client/);
 });
 

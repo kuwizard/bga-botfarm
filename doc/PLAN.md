@@ -1440,20 +1440,24 @@ phone). Load the `frontend-design` skill before F2.
   always there; null = unknown:
   ```
   {server: {time, started_at, last_tick}, agent_target, agent_target_label,
-   totals: {games_per_min, games_today, active_runs, clients_online, clients},
+   totals: {games_today, active_runs, clients_online, clients},
    projects: [{name, title, env_allowed[]}],
    clients: [{id, name, location, state: online|lagging|lost|offline, restarting, paused, draining, updating,
               memory_paused, last_seen, agent_version, agent_label, on_target, settings: {all of them}, metrics: {§4.3}|null,
-              games_per_min, held, running, spooled, sparkline: [{minute, mem_avail_mb, swap_used_mb, workers, games}],
+              relative_speed, held, running, spooled, sparkline: [{minute, mem_avail_mb, swap_used_mb, workers, games}],
               last_event: {at, level, kind, text}|null, last_warning}],
    runs: [{id, project, code, status, priority, weight, seeds, env, only, clients, offline_hours, origin, note,
            created_at, started_at, finished_at, total, counts: {pass, fail, error, leased, pending, cancelled},
-           by_client: [{client, pass, fail}], rate_per_min, eta, clusters: [{id, title, status, count}]}],
+           by_client: [{client, pass, fail}], eta, clusters: [{id, title, status, count}]}],
    new_clusters: [{id, project, title, status, count, new, last_seen}],
    away: {since, left, waiting: [client names still taking games], pending}|null, last_sync: {at, clients[], export}|null}
   ```
   Runs are the active ones, newest first, then the last 10 that ended. `by_client.client` null = imported.
   `metrics` of a client that is gone are its last known ones. Clusters stay empty until G1.
+- **No games a minute anywhere** (2026-12-26): a game takes from 11 s to 4 min by the project, so the figure said
+  little. `relative_speed` is the client's speed (§4.5 step 5) at the project it holds the most games of, over the
+  average of the clients that have finished a game of it; null when it holds none, is gone, or has nobody to be
+  compared with. `eta` still goes by the run's games finished in the last 10 min.
 - **The ETag is one counter, not the max of several.** With a max, a bump of a lower counter changes nothing.
   `ui.changes` is raised by SQL triggers (migration 002), so no writer can forget it. The ETag also hashes what
   time alone changes: each client's status, and the minute (rates, sparklines).
@@ -1472,13 +1476,13 @@ phone). Load the `frontend-design` skill before F2.
   in the heartbeat, so the state can't show it.
 
 **F2 · Overview page** (`/`).
-- **Top bar**: total games/min, games done today, active runs, clients online / total, and a
+- **Top bar**: games done today, active runs, clients online / total, and a
   **Sync** button with its last result.
 - **Clients**: one card each, showing
   - a status dot (online, lagging, lost, offline, paused, draining, updating) and the name;
   - the location;
   - projects allowed;
-  - workers running / target, games/min;
+  - workers running / target, speed against the other clients;
   - a memory bar (used, available, swap in red) with the PHP and MySQL RSS split;
   - CPU %;
   - a 60-min sparkline of available memory;
@@ -1507,7 +1511,7 @@ phone). Load the `frontend-design` skill before F2.
 - A hidden tab doesn't poll. When the server doesn't answer, a banner says how old the page is.
 
 **F3 · Run page** (`/runs/{id}`): the header with status and buttons as F2. Then:
-- per-client table: done, failed, errors, games/min, mean duration, peak RSS;
+- per-client table: done, failed, errors, share of the finished games, mean duration, peak RSS;
 - tallies by the manifest's `tally` and `splits`, exactly as `bot.php report()` prints them (port
   the rendering logic: `tally()` with its sort order);
 - failures of this run grouped by cluster, each linked;
@@ -1522,7 +1526,7 @@ phone). Load the `frontend-design` skill before F2.
   ETag counts this run's rows only, because the reply reads every result of the run:
   ```
   {server: {time}, run: {as in the state, with all its clusters}, active: [ids of the project's active runs],
-   clients: [{client, pass, fail, errors, games_per_min, mean_ms, peak_rss_mb}],
+   clients: [{client, pass, fail, errors, mean_ms, peak_rss_mb}],
    players: [{client, state, plays, why_not: text|null}] (every enrolled client; empty once the run ends or is stopping),
    tallies: {keys[], seeds, groups: [{label: null = all games, games, failed, counts: [[[value, games]]] per key}]},
    failures: [{key, cluster: {id, status}|null, title, message, count, games: [{id, name, message, client}]}],
@@ -1535,8 +1539,7 @@ phone). Load the `frontend-design` skill before F2.
   only have an extra "Not stacked", as their games were logged before `stacked` was (a missing key reads as null).
 - The page shows the splits the manifest names. Nemesis's `botfarm.json` now names all six of `bot.php`'s.
 - Failures without a cluster (all, until G1) are grouped by signature. `/failures/{id}` was a placeholder until G3.
-- A client's games/min is over the last 10 min while the run is active, then from its first game handed out to its
-  last one finished, pauses included. Its errors are attempts, not games.
+- A client's share is of the games finished so far, worked out in the page. Its errors are attempts, not games.
 - The histogram's last bar takes the longest 1 % of games when they would flatten the rest.
 - `assets/page.js` has what pages share (drawing, polling, toasts, a run's buttons): F4 starts from it.
 - "Restart on current code" opens the new run's page.
@@ -1546,7 +1549,7 @@ phone). Load the `frontend-design` skill before F2.
 - Measured: the biggest run in the history (7,336 games) takes 81 ms.
 
 **F4 · Client page** (`/clients/{id}`):
-- 24 h charts of available memory with swap, PHP and MySQL RSS, workers, games/min, and CPU;
+- 24 h charts of available memory with swap, PHP and MySQL RSS, workers, and CPU;
 - running jobs with RSS and age;
 - the event log (filter by level);
 - a settings form (max workers, or auto with the computed value shown; projects allowed, as
@@ -1567,7 +1570,7 @@ phone). Load the `frontend-design` skill before F2.
   The page asks once a minute; the rest changes with every heartbeat.
 - **One chart per measure**, seven in all, with one crosshair (pointer or arrow keys). The dashboard's four memory
   colours on one chart can't be told apart by everyone (blue and purple fail for colour-blind readers). A table by the
-  hour has the same numbers. Games/min is over the last 10 min, as everywhere.
+  hour has the same numbers.
 - **The automatic worker count** is computed by the server with the agent's own formula, moved to `Common\WorkerSizing`.
   It assumes the 1 GB MySQL buffer, which nothing can change today, and doesn't know of a cut under memory pressure.
 - The form sends only the settings that were changed, and polls leave it alone while it is being edited.

@@ -80,7 +80,7 @@ final class StateTest extends SchedulerTestCase
             'server' => ['time' => '2026-12-05T12:00:00Z', 'started_at' => '2026-12-05T11:00:00Z', 'last_tick' => null],
             'agent_target' => null,
             'agent_target_label' => null,
-            'totals' => ['games_per_min' => 0, 'games_today' => 0, 'active_runs' => 0, 'clients_online' => 0, 'clients' => 0],
+            'totals' => ['games_today' => 0, 'active_runs' => 0, 'clients_online' => 0, 'clients' => 0],
             'projects' => [], 'clients' => [], 'runs' => [], 'new_clusters' => [], 'away' => null, 'last_sync' => null,
         ], array_replace($this->read(), ['totals' => array_map(intval(...), $this->totals())]));
     }
@@ -105,11 +105,10 @@ final class StateTest extends SchedulerTestCase
             'total' => 20,
             'counts' => ['pass' => 3, 'fail' => 1, 'error' => 0, 'leased' => 11, 'pending' => 5, 'cancelled' => 0],
             'by_client' => [['client' => 'attic-laptop', 'pass' => 2, 'fail' => 1], ['client' => 'mac', 'pass' => 1, 'fail' => 0]],
-            'rate_per_min' => 2.0, // 4 games in the 2 min since it started
             'eta' => '2026-12-05T12:10:00Z', // 16 left at 2 a minute
             'clusters' => [['id' => 1, 'title' => 'LogicException: nothing to pick from @ modules/php/Actions/RevealPlayerObjectives.php', 'status' => 'new', 'count' => 1]],
         ], $run);
-        self::assertEquals(['games_per_min' => 2.0, 'games_today' => 4, 'active_runs' => 1, 'clients_online' => 0, 'clients' => 2], $this->totals());
+        self::assertEquals(['games_today' => 4, 'active_runs' => 1, 'clients_online' => 0, 'clients' => 2], $this->totals());
     }
 
     public function testTheRateCountsTheLastTenMinutesOnly(): void
@@ -121,10 +120,9 @@ final class StateTest extends SchedulerTestCase
         $this->clock->advance(1200);
         $this->send($laptop, $this->wire($jobs[2]));
 
-        self::assertEquals(0.1, $this->item('runs')['rate_per_min']);
 
         $this->clock->advance(700);
-        self::assertEquals([0.0, null], [$this->item('runs')['rate_per_min'], $this->item('runs')['eta']]);
+        self::assertNull($this->item('runs')['eta']);
     }
 
     public function testActiveRunsComeFirstThenTheLastFinishedOnes(): void
@@ -141,7 +139,7 @@ final class StateTest extends SchedulerTestCase
 
         // The oldest finished one is left out
         self::assertSame([$queued, ...array_reverse(array_slice($finished, 1))], array_column($runs, 'id'));
-        self::assertSame(['stopped', 0], [$runs[1]['status'], $runs[1]['rate_per_min']]);
+        self::assertSame('stopped', $runs[1]['status']);
         self::assertSame(1, $runs[1]['counts']['cancelled']);
         self::assertSame(1, $this->totals()['active_runs']);
     }
@@ -185,15 +183,15 @@ final class StateTest extends SchedulerTestCase
 
         self::assertSame(
             ['id', 'name', 'location', 'state', 'off_until', 'restarting', 'paused', 'draining', 'updating', 'memory_paused', 'last_seen', 'agent_version', 'agent_label', 'on_target',
-                'settings', 'metrics', 'games_per_min', 'held', 'running', 'spooled', 'sparkline', 'last_event', 'last_warning'],
+                'settings', 'metrics', 'relative_speed', 'held', 'running', 'spooled', 'sparkline', 'last_event', 'last_warning'],
             array_keys($client),
         );
         self::assertSame(['attic-laptop', 'online', true, true, false, false, false], array_map(
             static fn(string $k): mixed => $client[$k],
             ['name', 'state', 'paused', 'draining', 'updating', 'restarting', 'memory_paused'],
         ));
-        self::assertEquals([3.5, 3, 1, 2, true, '2026-12-05T12:00:00Z'], [
-            $client['games_per_min'], $client['held'], $client['running'], $client['spooled'], $client['on_target'], $client['last_seen'],
+        self::assertEquals([null, 3, 1, 2, true, '2026-12-05T12:00:00Z'], [
+            $client['relative_speed'], $client['held'], $client['running'], $client['spooled'], $client['on_target'], $client['last_seen'],
         ]);
         self::assertEquals([
             'max_workers' => null, 'projects' => ['*'], 'paused' => true, 'mem_floor_pct' => 12, 'offline_buffer_min' => 10,
@@ -211,6 +209,22 @@ final class StateTest extends SchedulerTestCase
         self::assertSame('mem_low', $client['last_warning']['kind']);
     }
 
+    public function testAClientsSpeedIsAgainstTheOthersAtTheGamesItHolds(): void
+    {
+        $laptop = $this->agent('attic-laptop', ['max_workers' => 2]);
+        $mac = $this->agent('mac', ['max_workers' => 2]);
+        $this->agent('new', ['max_workers' => 2]); // no game of it yet: not in the average
+        $this->makeRun('nemesis', 5);
+        $this->leaseIds($laptop, 3);
+        $this->beat($laptop);
+        $this->timed($laptop, 'nemesis', 30);
+        self::assertNull($this->item('clients')['relative_speed'], 'nobody to compare with');
+
+        $this->timed($mac, 'nemesis', 90);
+
+        self::assertSame(1.5, $this->item('clients')['relative_speed']);
+    }
+
     public function testAClientThatIsGonePlaysNothingAndItsSparklineCoversAnHour(): void
     {
         $laptop = $this->agent('attic-laptop');
@@ -219,7 +233,7 @@ final class StateTest extends SchedulerTestCase
 
         $client = $this->item('clients');
 
-        self::assertEquals(['offline', 0.0, 0, []], [$client['state'], $client['games_per_min'], $client['running'], $client['sparkline']]);
+        self::assertEquals(['offline', null, 0, []], [$client['state'], $client['relative_speed'], $client['running'], $client['sparkline']]);
         self::assertIsArray($client['metrics'], 'the last known ones');
     }
 

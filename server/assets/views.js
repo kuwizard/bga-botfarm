@@ -1,5 +1,5 @@
 // The overview's parts as HTML, from `/api/ui/state`. Pure functions: tests/Server/Ui/js drives them under Node.
-import { ago, clock, count, duration, gb, plural, rate } from './format.js';
+import { ago, clock, count, duration, gb, plural, times } from './format.js';
 import { html } from './html.js';
 import { sparkline } from './sparkline.js';
 
@@ -14,7 +14,7 @@ export const agoTag = (iso, now) => html`<time datetime="${iso}" data-ago title=
 export function totals(state) {
   const t = state.totals;
   const item = (value, label) => html`<span><b>${value}</b> ${label}</span>`;
-  return html`${item(rate(t.games_per_min), 'games/min')}${item(count(t.games_today), 'games today')}${
+  return html`${item(count(t.games_today), 'games today')}${
     item(t.active_runs, t.active_runs === 1 ? 'active run' : 'active runs')}${item(`${t.clients_online} of ${t.clients}`, 'clients online')}`;
 }
 
@@ -113,9 +113,9 @@ export function client(c, target, now, { isPage = false } = {}) {
   const isHere = c.state === 'online' || c.state === 'lagging';
   const m = c.metrics;
   const max = c.settings.max_workers;
-  // The agent reports its measured speed also while idle; that isn't what it plays now
   const isPlaying = isHere && (c.running > 0 || (m?.workers ?? 0) > 0);
-  const fact = (label, value) => html`<div><dt>${label}</dt><dd>${value}</dd></div>`;
+  const fact = (label, value, title = null) => html`<div ${title !== null && html`title="${title}"`}><dt>${label}</dt><dd>${value}</dd></div>`;
+  const speed = c.relative_speed === null ? '–' : html`${times(c.relative_speed)} <small>average</small>`;
   const w = c.last_warning;
   const waiting = [c.held > 0 && `${plural(c.held, 'game')} held`, c.spooled > 0 && `${plural(c.spooled, 'result')} not uploaded yet`].filter(Boolean);
 
@@ -131,7 +131,7 @@ export function client(c, target, now, { isPage = false } = {}) {
     </header>
     ${isHere && m !== null && html`<dl class="facts">
       ${fact('Workers', max === null ? html`${m.workers} <small>auto</small>` : html`${m.workers} <small>of ${max}</small>`)}
-      ${fact('Games/min', isPlaying ? rate(c.games_per_min) : 'idle')}
+      ${fact('Speed', isPlaying ? speed : 'idle', 'At the games it is playing now, against the average of the clients that have played that project')}
       ${fact('CPU', m.cpu_pct === null ? '…' : `${Math.round(m.cpu_pct)}%`)}
     </dl>
     ${memory(m)}`}
@@ -176,7 +176,6 @@ function runTimes(run, now) {
     return html`<span>Ended ${clock(run.finished_at, now)}${took}</span>`;
   }
   return html`<span>${run.started_at === null ? `Created ${clock(run.created_at, now)}` : `Started ${clock(run.started_at, now)}`}</span>${
-    run.status !== 'queued' && html`<span>${rate(run.rate_per_min)} games/min</span>`}${
     run.eta !== null && html`<span>Done about ${clock(run.eta, now)}, in ${duration((Date.parse(run.eta) - now) / 1000)}</span>`}`;
 }
 

@@ -45,6 +45,25 @@ final class Speeds
         return $rates;
     }
 
+    /**
+     * The client's speed over the average of those with a finished game of the project, itself among them; null when
+     * it has none, or is the only one. For the dashboard: unlike games a minute, it reads the same in every game.
+     *
+     * @param list<Client> $clients
+     */
+    public function relative(Client $client, array $clients, int $projectId): ?float
+    {
+        $rates = [];
+        foreach ($clients as $member) {
+            $rate = $this->measured($member, $projectId);
+            if ($rate !== null) {
+                $rates[$member->id] = $rate;
+            }
+        }
+
+        return isset($rates[$client->id]) && count($rates) > 1 ? $rates[$client->id] * count($rates) / array_sum($rates) : null;
+    }
+
     /** Games per minute of one client: measured, else {@see guess()}. */
     public function of(Client $client, int $projectId): float
     {

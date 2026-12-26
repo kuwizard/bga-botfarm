@@ -18,16 +18,12 @@ test('scales end on round numbers, and so do their halves', () => {
   assert.deepEqual([0, 1, 1.2, 3, 5, 7, 9, 10, 11, 35, 250].map(charts.niceTop), [1, 1, 2, 4, 6, 8, 10, 10, 20, 40, 400]);
 });
 
-test('games a minute are over the last ten', () => {
-  assert.deepEqual(charts.gamesPerMin([1, 2, 10, 11, 40], [10, 20, 0, 5, 1]), [1, 3, 3, 2.5, 0.1]);
-});
-
 test('each measure has its own scale, and memory the computer’s', () => {
   const { from, to, charts: all } = charts.prepare(metrics([TO - 1]), client);
   assert.deepEqual([from, to], [TO - 1440, TO]);
   assert.deepEqual(all.map((c) => [c.key, c.top, c.floor]), [
     ['mem_avail_mb', 8192, 2048], ['swap_used_mb', 1024, null], ['php_rss_mb', 4096, null], ['mysql_rss_mb', 1024, null],
-    ['workers', 4, null], ['games_per_min', 1, null], ['cpu_pct', 100, null],
+    ['workers', 4, null], ['cpu_pct', 100, null],
   ]);
   const unknown = charts.prepare(metrics([TO - 1], { mem_avail_mb: [0], workers: [0] }), { ...client, metrics: null }).charts;
   assert.deepEqual([unknown[0].top, unknown[0].floor, unknown[4].top], [1, null, 2]);

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fetchClient, fetchMetrics, fetchRun, fetchState, post } from '../../../../server/assets/api.js';
-import { ago, clock, duration, gameTime, gb, mb, plural, rate } from '../../../../server/assets/format.js';
+import { ago, clock, duration, gameTime, gb, mb, plural, times } from '../../../../server/assets/format.js';
 import { html } from '../../../../server/assets/html.js';
 import { sparkline } from '../../../../server/assets/sparkline.js';
 
@@ -14,7 +14,7 @@ test('html escapes values, not its own parts', () => {
 
 test('numbers', () => {
   assert.deepEqual([plural(1, 'game'), plural(0, 'game'), plural(1200, 'game')], ['1 game', '0 games', '1,200 games']);
-  assert.deepEqual([rate(0), rate(12.34), rate(1234.5)], ['0.0', '12.3', '1,235']);
+  assert.deepEqual([times(0.34), times(1), times(1.66)], ['0.3×', '1.0×', '1.7×']);
   assert.deepEqual([gb(7900), mb(1433.6)], ['7.7', '1,434 MB']);
 });
 

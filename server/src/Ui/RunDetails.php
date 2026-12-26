@@ -121,29 +121,17 @@ final class RunDetails
      */
     private function clients(Run $run, array $names, array $errors): array
     {
-        $now = $this->clock->now();
         $tallies = $this->results->tallies([$run->id])[$run->id] ?? [];
         $stats = $this->results->clientStats($run->id);
-        $recent = $this->results->clientCountsSince($run->id, $now->modify('-' . State::RATE_WINDOW_S . ' seconds'));
 
-        return array_map(static function (int $id) use ($run, $now, $names, $errors, $tallies, $stats, $recent): array {
+        return array_map(static function (int $id) use ($names, $errors, $tallies, $stats): array {
             $s = $stats[$id] ?? null;
-            if ($id === Results::IMPORTED_CLIENT) {
-                $rate = null;
-            } elseif ($run->finishedAt === null) {
-                $rate = State::rate($run, $recent[$id] ?? 0, $now);
-            } else {
-                // It ended: the average from the client's first game to its last
-                $seconds = isset($s['first'], $s['last']) ? $s['last']->getTimestamp() - $s['first']->getTimestamp() : 0;
-                $rate = $s !== null && $seconds > 0 ? $s['games'] * 60 / $seconds : null;
-            }
 
             return [
                 'client' => $names[$id] ?? null,
                 'pass' => $tallies[$id]['pass'] ?? 0,
                 'fail' => $tallies[$id]['fail'] ?? 0,
                 'errors' => $errors[$id] ?? 0,
-                'games_per_min' => $rate === null ? null : round($rate, 1),
                 'mean_ms' => isset($s['mean_ms']) ? (int) round($s['mean_ms']) : null,
                 'peak_rss_mb' => $s['peak_rss_mb'] ?? null,
             ];

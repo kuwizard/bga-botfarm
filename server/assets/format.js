@@ -7,7 +7,8 @@ export const count = (n) => whole.format(n);
 /** plural(1, 'game') → "1 game", plural(1200, 'game') → "1,200 games" */
 export const plural = (n, word) => `${count(n)} ${word}${n === 1 ? '' : 's'}`;
 
-export const rate = (n) => (n >= 100 ? count(Math.round(n)) : n.toFixed(1));
+/** 1.6 → "1.6×" */
+export const times = (n) => `${n.toFixed(1)}×`;
 
 /** MB → "7.9" (GB) */
 export const gb = (mb) => (mb / 1024).toFixed(1);

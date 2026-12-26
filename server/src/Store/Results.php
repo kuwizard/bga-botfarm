@@ -162,22 +162,6 @@ final class Results
         return $stats;
     }
 
-    /** @return array<int, int> a run's results received per client id from `$since` on; clients with none are left out */
-    public function clientCountsSince(string $runId, \DateTimeImmutable $since): array
-    {
-        $counts = [];
-        foreach ($this->store->all(
-            'SELECT r.client_id, COUNT(*) AS n FROM results r JOIN jobs j ON j.id = r.job_id
-             WHERE r.received_at >= ? AND j.run_id = ? GROUP BY r.client_id',
-            [Time::format($since), $runId],
-        ) as $row) {
-            $row = new Row($row, 'results');
-            $counts[$row->int('client_id')] = $row->int('n');
-        }
-
-        return $counts;
-    }
-
     /** @return array<string, int> results received per run from `$since` on; runs with none are left out */
     public function countsSince(\DateTimeImmutable $since): array
     {

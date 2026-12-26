@@ -96,18 +96,9 @@ final class RunDetailsTest extends SchedulerTestCase
         $this->send($mac, $this->wire($theirs[0], 'error'));
 
         self::assertEquals([
-            ['client' => 'attic-laptop', 'pass' => 1, 'fail' => 1, 'errors' => 0, 'games_per_min' => 1.0, 'mean_ms' => 12206, 'peak_rss_mb' => 150.5],
-            ['client' => 'mac', 'pass' => 0, 'fail' => 0, 'errors' => 1, 'games_per_min' => 0.0, 'mean_ms' => null, 'peak_rss_mb' => null],
+            ['client' => 'attic-laptop', 'pass' => 1, 'fail' => 1, 'errors' => 0, 'mean_ms' => 12206, 'peak_rss_mb' => 150.5],
+            ['client' => 'mac', 'pass' => 0, 'fail' => 0, 'errors' => 1, 'mean_ms' => null, 'peak_rss_mb' => null],
         ], $this->read($id)['clients']);
-
-        $this->clock->advance(3600);
-        self::assertIsArray($clients = $this->read($id)['clients']);
-        self::assertEquals(0.0, $clients[0]['games_per_min'], 'none in the last 10 minutes');
-
-        // Ended: 2 games between 12:00:00, when they were handed out, and 12:01:00
-        $this->runs->markFinished($id, $this->clock->now());
-        self::assertIsArray($clients = $this->read($id)['clients']);
-        self::assertEquals([2.0, null], array_column($clients, 'games_per_min') + [1 => null]);
     }
 
     public function testImportedGames(): void
@@ -120,7 +111,7 @@ final class RunDetailsTest extends SchedulerTestCase
 
         $page = $this->read($id);
 
-        self::assertSame([['client' => null, 'pass' => 2, 'fail' => 0, 'errors' => 0, 'games_per_min' => null, 'mean_ms' => null, 'peak_rss_mb' => null]], $page['clients']);
+        self::assertSame([['client' => null, 'pass' => 2, 'fail' => 0, 'errors' => 0, 'mean_ms' => null, 'peak_rss_mb' => null]], $page['clients']);
         self::assertSame([null, null], [$page['command'], $page['durations']]);
         self::assertSame([['label' => null, 'games' => 1, 'failed' => 0, 'counts' => [[['2', 1]], [['?', 1]]]]], $page['tallies']['groups'] ?? null);
     }

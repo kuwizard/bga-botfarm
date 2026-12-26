@@ -8,6 +8,7 @@ use Botfarm\Common\Clock;
 use Botfarm\Common\Json;
 use Botfarm\Common\Protocol\EventLevel;
 use Botfarm\Common\Time;
+use Botfarm\Server\Scheduler\Speeds;
 use Botfarm\Server\Clients\ClientService;
 use Botfarm\Server\Clients\ClientState;
 use Botfarm\Server\Clients\ClientStatus;
@@ -123,7 +124,6 @@ final class State
             'agent_target' => $target,
             'agent_target_label' => $target === null ? null : (new Releases($this->store))->label($target),
             'totals' => [
-                'games_per_min' => round(array_sum(array_column($active, 'rate_per_min')), 1),
                 'games_today' => array_sum($this->results->countsSince($now->setTimezone($zone)->setTime(0, 0))),
                 'active_runs' => count($active),
                 'clients_online' => count(array_filter($clients, static fn(array $c): bool => $c['state'] === ClientState::Online->value)),
@@ -172,12 +172,17 @@ final class State
         $releases = new Releases($this->store);
         $held = $this->jobs->leasedCountsByClient();
         $since = $now->modify('-' . self::SPARKLINE_MIN . ' minutes');
+        $speeds = new Speeds($this->results);
+        $fleet = $this->clients->all();
 
-        return array_map(function (Client $client) use ($now, $startedAt, $target, $releases, $held, $since): array {
+        return array_map(function (Client $client) use ($now, $startedAt, $target, $releases, $held, $since, $speeds, $fleet): array {
             $status = ClientStatus::of($client, $now, $startedAt);
             $heartbeat = $client->lastHeartbeat ?? [];
             // The last heartbeat of a client that is gone says what it did then, not what it does now
             $isHere = in_array($status->state, [ClientState::Online, ClientState::Lagging], true);
+
+            $project = $isHere ? $this->jobs->mainProjectOf($client->id) : null;
+            $speed = $project === null ? null : $speeds->relative($client, $fleet, $project);
 
             return [
                 'id' => $client->id,
@@ -196,7 +201,7 @@ final class State
                 'on_target' => $target === null || $client->agentVersion === $target,
                 'settings' => ClientService::settingsOf($client),
                 'metrics' => $heartbeat['metrics'] ?? null,
-                'games_per_min' => $isHere ? round($this->clients->ratePerMinute($client) ?? 0.0, 1) : 0.0,
+                'relative_speed' => $speed === null ? null : round($speed, 1),
                 'held' => $held[$client->id] ?? 0,
                 'running' => $isHere && is_array($heartbeat['running'] ?? null) ? count($heartbeat['running']) : 0,
                 'spooled' => $heartbeat['spooled'] ?? 0,
@@ -267,7 +272,6 @@ final class State
                     array_keys($byClient),
                     $byClient,
                 ),
-                'rate_per_min' => round($rate, 1),
                 'eta' => $run->status === RunStatus::Running && $rate > 0.0
                     ? self::time($now->modify('+' . (int) ceil($left / $rate * 60) . ' seconds'))
                     : null,

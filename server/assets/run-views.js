@@ -1,5 +1,5 @@
 // The run page's parts as HTML, from `/api/ui/runs/<id>`. Pure functions, like views.js.
-import { clock, count, gameTime, mb, plural, rate } from './format.js';
+import { clock, count, gameTime, mb, plural } from './format.js';
 import { html } from './html.js';
 import { sentence } from './views.js';
 
@@ -10,16 +10,17 @@ const clientName = (name) => name ?? 'imported';
 
 export function clients(data) {
   if (data.clients.length === 0) return html`<p class="empty">No client has finished a game of this run yet.</p>`;
-  const isActive = data.run.finished_at === null;
+  const played = data.clients.reduce((sum, c) => sum + c.pass + c.fail, 0);
+  const share = (c) => (played === 0 ? NOTHING : `${Math.round((100 * (c.pass + c.fail)) / played)}%`);
   const orNothing = (value, show) => (value === null ? NOTHING : show(value));
   return html`<div class="scroll"><table>
     <thead><tr><th>Client</th><th class="number">Done</th><th class="number">Failed</th>
       <th class="number" title="Crashes, timeouts, memory kills and setup errors; the game is tried again">Errors</th>
-      <th class="number" title="${isActive ? 'Over the last 10 minutes' : 'From the client’s first game to its last'}">Games/min</th>
+      <th class="number" title="Of the games finished so far">Share</th>
       <th class="number">Mean game</th><th class="number">Peak memory</th></tr></thead>
     <tbody>${data.clients.map((c) => html`<tr><td>${clientName(c.client)}</td><td class="number">${count(c.pass + c.fail)}</td>
       <td class="number ${c.fail > 0 && 'error'}">${count(c.fail)}</td><td class="number ${c.errors > 0 && 'warn'}">${count(c.errors)}</td>
-      <td class="number">${orNothing(c.games_per_min, rate)}</td><td class="number">${orNothing(c.mean_ms, gameTime)}</td>
+      <td class="number">${share(c)}</td><td class="number">${orNothing(c.mean_ms, gameTime)}</td>
       <td class="number">${orNothing(c.peak_rss_mb, mb)}</td></tr>`)}</tbody>
   </table></div>`;
 }
