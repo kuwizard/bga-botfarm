@@ -1488,7 +1488,8 @@ phone). Load the `frontend-design` skill before F2.
   - a 60-min sparkline of available memory;
   - version (amber when it isn't the target);
   - "last seen 3 s ago";
-  - the last warning event.
+  - the last event that needs something done by hand, for 24 hours (`State::ACTION_KINDS`; other
+    warnings are only in the client page's log).
   
   Click through to the client page.
 - **Runs**: one row each, showing project, code, note, and a progress bar segmented

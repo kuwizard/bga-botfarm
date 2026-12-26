@@ -175,7 +175,8 @@ final class StateTest extends SchedulerTestCase
         $this->leaseIds($this->getClient($laptop->id), 3);
         (new Clients($this->store))->setSettings($laptop->id, $laptop->settings);
         $this->beat($laptop, ['state' => 'draining', 'spooled' => 2, 'events' => [
-            ['time' => '2026-12-05T11:59:00Z', 'level' => 'warn', 'kind' => 'mem_low', 'text' => 'Backing off'],
+            ['time' => '2026-12-05T11:59:00Z', 'level' => 'warn', 'kind' => 'disk_low', 'text' => 'Only 900 MB free'],
+            ['time' => '2026-12-05T11:59:10Z', 'level' => 'warn', 'kind' => 'heartbeat_failed', 'text' => 'Heartbeat failed: unreachable'],
             ['time' => '2026-12-05T11:59:30Z', 'level' => 'info', 'kind' => 'recovered', 'text' => 'Fine again'],
         ]]);
 
@@ -206,7 +207,8 @@ final class StateTest extends SchedulerTestCase
         ]], $client['sparkline']);
         self::assertSame(['at' => '2026-12-05T11:59:30Z', 'level' => 'info', 'kind' => 'recovered', 'text' => 'Fine again'], $client['last_event']);
         self::assertIsArray($client['last_warning']);
-        self::assertSame('mem_low', $client['last_warning']['kind']);
+        // Not the later heartbeat_failed: the agent got over that by itself
+        self::assertSame('disk_low', $client['last_warning']['kind']);
     }
 
     public function testAClientsSpeedIsAgainstTheOthersAtTheGamesItHolds(): void

@@ -49,14 +49,9 @@ final class Events
         return array_map(Event::fromRow(...), $this->store->all($sql, $params));
     }
 
-    /** @param list<EventLevel> $levels empty = any */
-    public function last(int $clientId, array $levels = []): ?Event
+    public function last(int $clientId): ?Event
     {
-        $where = $levels === [] ? '' : ' AND level IN (' . Store::placeholders(count($levels)) . ')';
-        $row = $this->store->one(
-            "SELECT * FROM events WHERE client_id = ?{$where} ORDER BY id DESC LIMIT 1",
-            [$clientId, ...array_map(static fn(EventLevel $l): string => $l->value, $levels)],
-        );
+        $row = $this->store->one('SELECT * FROM events WHERE client_id = ? ORDER BY id DESC LIMIT 1', [$clientId]);
 
         return $row === null ? null : Event::fromRow($row);
     }

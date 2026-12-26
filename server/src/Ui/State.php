@@ -6,7 +6,6 @@ namespace Botfarm\Server\Ui;
 
 use Botfarm\Common\Clock;
 use Botfarm\Common\Json;
-use Botfarm\Common\Protocol\EventLevel;
 use Botfarm\Common\Time;
 use Botfarm\Server\Scheduler\Speeds;
 use Botfarm\Server\Clients\ClientService;
@@ -50,6 +49,16 @@ final class State
     public const int FINISHED_RUNS = 10;
     public const int TOP_CLUSTERS = 3;
     public const int NEW_CLUSTERS = 20;
+
+    /**
+     * The events a client's card shows: those that leave something to do by hand. The agent gets over
+     * the others by itself (a heartbeat, a worker, a killed process), and lost or offline is in the
+     * card's status already. The client's page lists them all.
+     */
+    private const array ACTION_KINDS = [
+        'disk_low', 'memory_paused', 'mysql_restart_failed', 'mysql_unavailable', 'power_off_failed',
+        'rollback', 'update_failed', 'worker_start_failed',
+    ];
 
     private readonly Meta $meta;
     private readonly Clients $clients;
@@ -207,7 +216,7 @@ final class State
                 'spooled' => $heartbeat['spooled'] ?? 0,
                 'sparkline' => array_map(self::minute(...), $this->metrics->forClient($client->id, $since)),
                 'last_event' => self::event($this->events->last($client->id)),
-                'last_warning' => self::event($this->events->last($client->id, [EventLevel::Warn, EventLevel::Error])),
+                'last_warning' => self::event($this->events->lastOfKinds($client->id, self::ACTION_KINDS)),
             ];
         }, $clients);
     }

@@ -107,6 +107,8 @@ function projects(allowed) {
   return allowed.length === 0 ? 'No projects allowed' : allowed.join(', ');
 }
 
+const WARNING_SHOWN_MS = 24 * 3600 * 1000;
+
 /** A card of the overview, or the top of the client's own page, which has charts and a log of its own. @param now ms, by the server's clock */
 export function client(c, target, now, { isPage = false } = {}) {
   const status = clientStatus(c);
@@ -116,7 +118,8 @@ export function client(c, target, now, { isPage = false } = {}) {
   const isPlaying = isHere && (c.running > 0 || (m?.workers ?? 0) > 0);
   const fact = (label, value, title = null) => html`<div ${title !== null && html`title="${title}"`}><dt>${label}</dt><dd>${value}</dd></div>`;
   const speed = c.relative_speed === null ? '–' : html`${times(c.relative_speed)} <small>average</small>`;
-  const w = c.last_warning;
+  // An old warning is no news: the client's log still has it
+  const w = c.last_warning !== null && now - Date.parse(c.last_warning.at) < WARNING_SHOWN_MS ? c.last_warning : null;
   const waiting = [c.held > 0 && `${plural(c.held, 'game')} held`, c.spooled > 0 && `${plural(c.spooled, 'result')} not uploaded yet`].filter(Boolean);
 
   return html`<article class="client ${isHere ? '' : 'gone'}" data-key="client-${c.id}">

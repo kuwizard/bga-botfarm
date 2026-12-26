@@ -110,6 +110,12 @@ test('a client’s card, the unusual parts', () => {
   assert.match(text(views.client(client({ settings: { max_workers: 1, projects: [], mem_floor_pct: 12 } }), null, NOW)), /No projects allowed/);
 });
 
+test('a warning leaves the card after 24 hours', () => {
+  const at = (iso) => text(views.client(client({ last_warning: { at: iso, level: 'warn', kind: 'client_lost', text: 'dell is lost' } }), null, NOW));
+  assert.match(at(new Date(NOW - 24 * 3600 * 1000 + 1000).toISOString()), /dell is lost/);
+  assert.doesNotMatch(at(new Date(NOW - 24 * 3600 * 1000).toISOString()), /dell is lost/);
+});
+
 test('a client that is gone shows no old numbers, and one that never called has none', () => {
   assert.doesNotMatch(text(views.client(client({ state: 'offline' }), null, NOW)), /CPU|Memory/);
   const fresh = text(views.client(client({ metrics: null, last_seen: null, agent_version: null }), null, NOW));
